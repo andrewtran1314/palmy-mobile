@@ -99,6 +99,11 @@ public actor AIJobQueue {
             item.status = status
             item.updatedAt = now
             try await repo.update(item)
+            let suggestions = ReminderPlanner.suggestions(
+                item: item, fields: extracted, now: now, timeZone: calendar.timeZone)
+            try await repo.db.queue.write { db in
+                for var suggestion in suggestions { try suggestion.insert(db) }
+            }
             job.state = .done
             try? await update(job)
         } catch let e as ProviderError {
