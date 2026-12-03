@@ -120,6 +120,18 @@ public final class PalmyDatabase: Sendable {
                 t.column("tagId", .text).notNull().indexed()
             }
         }
+        migrator.registerMigration("v2") { db in
+            try db.execute(sql: """
+                CREATE VIRTUAL TABLE itemSearch USING fts5(
+                    itemId UNINDEXED,
+                    title,
+                    summary,
+                    rawText,
+                    fieldValues,
+                    tokenize = 'unicode61 remove_diacritics 2'
+                )
+                """)
+        }
         return migrator
     }
 }
