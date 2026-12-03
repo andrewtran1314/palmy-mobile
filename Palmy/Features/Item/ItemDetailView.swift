@@ -15,6 +15,8 @@ struct ItemDetailView: View {
 
     @State private var editingField: ExtractedField?
     @State private var showViewer = false
+    @State private var viewerIndex = 0
+    @State private var viewerPDF = false
     @State private var confirmDelete = false
     @State private var pickTime = false
     @State private var showAddDate = false
@@ -68,10 +70,12 @@ struct ItemDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showViewer) {
-            if let data = viewModel.firstImageData, let img = UIImage(data: data) {
-                ImageViewer(image: img)
-            }
+        .fullScreenCover(isPresented: $showViewer) {
+            AttachmentViewer(pages: viewModel.pageAttachments,
+                             pdf: viewModel.pdfAttachment,
+                             filesDir: env.filesDir,
+                             startIndex: viewerIndex,
+                             openPDF: viewerPDF)
         }
         .sheet(isPresented: $pickTime) {
             TimePickerSheet(initial: viewModel.suggestedReminder?.fireAt ?? Date()) { date in
@@ -103,8 +107,13 @@ struct ItemDetailView: View {
         .onAppear {
             viewModel.start()
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-PalmyOpenAddDate") {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-PalmyOpenAddDate") {
                 showAddDate = true
+            }
+            if args.contains("-PalmyOpenViewer") {
+                viewerPDF = args.contains("-PalmyOpenPDF")
+                showViewer = true
             }
             #endif
         }
@@ -130,19 +139,7 @@ struct ItemDetailView: View {
                     }
                 }
                 Spacer()
-                if let data = viewModel.firstImageData, let img = UIImage(data: data) {
-                    Button { showViewer = true } label: {
-                        VStack(spacing: 4) {
-                            Image(uiImage: img).resizable().scaledToFill()
-                                .frame(width: 64, height: 84)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
-                                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
-                                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-                            Text("Original").font(.system(size: 11)).foregroundStyle(PalmyTheme.fgMuted)
-                        }
-                    }
-                }
+                attachmentsStrip
             }
             Perforation()
                 .padding(.vertical, 14)
@@ -200,6 +197,84 @@ struct ItemDetailView: View {
         .padding(16)
         .palmyCard()
         .padding(.top, 8)
+    }
+
+    /// Page thumbnails (strip when >1) plus the original-PDF tile when present.
+    @ViewBuilder private var attachmentsStrip: some View {
+        let pages = viewModel.pageAttachments
+        let pdf = viewModel.pdfAttachment
+        if pages.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { i, a in
+                        Button { openViewer(index: i) } label: {
+                            tile(a, badge: "\(i + 1)/\(pages.count)")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if let pdf { pdfTile(pdf) }
+                }
+            }
+        } else if let a = pages.first {
+            Button { openViewer(index: 0) } label: {
+                VStack(spacing: 4) {
+                    tile(a)
+                    Text("Original").font(.system(size: 11)).foregroundStyle(PalmyTheme.fgMuted)
+                }
+            }
+            .buttonStyle(.plain)
+        } else if let pdf {
+            pdfTile(pdf, labelled: true)
+        }
+    }
+
+    private func openViewer(index: Int) {
+        viewerIndex = index
+        viewerPDF = false
+        showViewer = true
+    }
+
+    @ViewBuilder private func pdfTile(_ pdf: Attachment, labelled: Bool = false) -> some View {
+        Button {
+            viewerPDF = true
+            showViewer = true
+        } label: {
+            VStack(spacing: 4) {
+                tile(pdf, badge: "PDF", badgeIsAccent: true)
+                if labelled {
+                    Text("Original").font(.system(size: 11)).foregroundStyle(PalmyTheme.fgMuted)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tile(_ a: Attachment, badge: String? = nil,
+                      badgeIsAccent: Bool = false) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let img = viewModel.thumbnail(for: a) {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    PalmyTheme.accentSoft
+                        .overlay(PalmyIcon(.docs, size: 20).foregroundStyle(PalmyTheme.accent))
+                }
+            }
+            .frame(width: 64, height: 84)
+            .clipped()
+            if let badge {
+                Text(badge)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(badgeIsAccent ? PalmyTheme.accent : PalmyTheme.fg.opacity(0.75),
+                                in: Capsule())
+                    .padding(4)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
     }
 
     private var kindTitle: String {
@@ -363,32 +438,6 @@ struct FieldEditor: View {
             }
         }
         .presentationDetents([.medium])
-    }
-}
-
-// MARK: - Image viewer
-
-struct ImageViewer: View {
-    let image: UIImage
-    @Environment(\.dismiss) private var dismiss
-    @State private var scale: CGFloat = 1
-
-    var body: some View {
-        NavigationStack {
-            Image(uiImage: image)
-                .resizable().scaledToFit()
-                .scaleEffect(scale)
-                .gesture(MagnifyGesture().onChanged { scale = $0.magnification })
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(PalmyTheme.bg)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { dismiss() } label: {
-                            Image(systemName: "xmark").foregroundStyle(PalmyTheme.fg)
-                        }
-                    }
-                }
-        }
     }
 }
 

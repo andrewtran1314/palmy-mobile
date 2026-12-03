@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import GRDB
+import UIKit
+import PDFKit
 import PalmyCore
 
 @Observable
@@ -97,6 +99,71 @@ final class ItemDetailViewModel {
 
     var suggestedReminder: Reminder? { reminders.first { $0.state == .suggested } }
     var scheduledReminder: Reminder? { reminders.first { $0.state == .scheduled } }
+
+    /// Image page attachments, ordered for the strip/viewer.
+    var pageAttachments: [Attachment] {
+        attachments.filter { $0.mime.hasPrefix("image/") }
+            .sorted { $0.pageIndex < $1.pageIndex }
+    }
+
+    /// Original PDF kept by ingestPDF (one per item).
+    var pdfAttachment: Attachment? {
+        attachments.first { $0.mime == "application/pdf" }
+    }
+
+    /// Absolute file URL for an attachment, with filesDir fallback for stale
+    /// absolute paths (containers move on reinstall/restore).
+    func resolvedURL(_ a: Attachment) -> URL? {
+        let stored = URL(fileURLWithPath: a.localPath)
+        if FileManager.default.fileExists(atPath: stored.path) { return stored }
+        guard let filesDir else { return nil }
+        let nested = filesDir.appendingPathComponent(a.itemId.uuidString)
+            .appendingPathComponent(stored.lastPathComponent)
+        if FileManager.default.fileExists(atPath: nested.path) { return nested }
+        let flat = filesDir.appendingPathComponent(stored.lastPathComponent)
+        return FileManager.default.fileExists(atPath: flat.path) ? flat : nil
+    }
+
+    /// Downscaled preview, generated once and cached on disk; the path is
+    /// persisted on the attachment row (`thumbnailPath`).
+    func thumbnail(for a: Attachment) -> UIImage? {
+        if let p = a.thumbnailPath, let img = UIImage(contentsOfFile: p) { return img }
+        guard let url = resolvedURL(a) else { return nil }
+        let thumbURL = url.deletingLastPathComponent()
+            .appendingPathComponent("\(a.id.uuidString)-thumb.jpg")
+        if let img = UIImage(contentsOfFile: thumbURL.path) {
+            persistThumbnailPath(a, thumbURL)
+            return img
+        }
+        guard let img = Self.makeThumbnail(attachment: a, url: url),
+              let data = img.jpegData(compressionQuality: 0.85) else { return nil }
+        try? data.write(to: thumbURL)
+        persistThumbnailPath(a, thumbURL)
+        return img
+    }
+
+    private func persistThumbnailPath(_ a: Attachment, _ url: URL) {
+        guard a.thumbnailPath != url.path else { return }
+        var copy = a
+        copy.thumbnailPath = url.path
+        copy.updatedAt = now()
+        try? db.queue.write { d in try copy.update(d) }
+    }
+
+    static func makeThumbnail(attachment: Attachment, url: URL) -> UIImage? {
+        if attachment.mime == "application/pdf" {
+            guard let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
+            return page.thumbnail(of: CGSize(width: 168, height: 220), for: .mediaBox)
+        }
+        guard let img = UIImage(contentsOfFile: url.path) else { return nil }
+        let maxDim: CGFloat = 220
+        let scale = min(1, maxDim / max(img.size.width, img.size.height))
+        guard scale < 1 else { return img }
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
 
     var firstImageData: Data? {
         guard let path = self.attachments.first?.localPath else { return nil }

@@ -200,4 +200,10 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `trip` | chuyến đi |
 | `trips` | chuyến đi |
 
+| `Photo library` | Thư viện ảnh |
+| `Files` | Tệp |
+| `Save to Files` | Lưu vào Tệp |
+| `Share` | Chia sẻ |
+| `%lld of %lld` | %lld trên %lld |
+
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

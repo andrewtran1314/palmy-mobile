@@ -99,6 +99,12 @@ struct RemindersView: View {
             .presentationDetents([.medium, .large])
         }
         #if DEBUG
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-PalmyEditReminder"),
+               editing == nil, let r = viewModel.reminders.first {
+                editing = r
+            }
+        }
         .onChange(of: viewModel.reminders.count) { _, _ in
             if ProcessInfo.processInfo.arguments.contains("-PalmyEditReminder"),
                editing == nil, let r = viewModel.reminders.first {

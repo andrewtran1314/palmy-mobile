@@ -66,15 +66,15 @@ public struct CaptureService: Sendable {
         var attachments: [Attachment] = []
         #if canImport(PDFKit)
         if let doc = PDFDocument(url: url) {
+            if let data = try? Data(contentsOf: url) {
+                let path = try saveFile(data, itemId: item.id, pageIndex: -1, ext: "pdf")
+                attachments.append(attachment(path: path, mime: "application/pdf",
+                                              data: data, itemId: item.id, pageIndex: -1))
+            }
             let embedded = (0..<doc.pageCount).compactMap { doc.page(at: $0)?.string }
                 .joined(separator: "\n")
             if !embedded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 rawText = embedded
-                if let data = try? Data(contentsOf: url) {
-                    let path = try saveFile(data, itemId: item.id, pageIndex: 0, ext: "pdf")
-                    attachments.append(attachment(path: path, mime: "application/pdf",
-                                                  data: data, itemId: item.id, pageIndex: 0))
-                }
             } else {
                 for index in 0..<doc.pageCount {
                     guard let page = doc.page(at: index) else { continue }

@@ -1,6 +1,7 @@
 import SwiftUI
 import VisionKit
 import UserNotifications
+import GRDB
 import PalmyCore
 
 /// App shell: section content + hidden drawer + bottom capture dock.
@@ -23,6 +24,7 @@ struct RootView: View {
     @State private var scanUnsupported = false
     @State private var typePrefill = ""
     @State private var showShareSheet = false
+    @State private var showFileImporter = false
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
@@ -40,6 +42,7 @@ struct RootView: View {
                             else { scanUnsupported = true }
                         },
                         onPhotos: { sheet = .photos },
+                        onFiles: { showFileImporter = true },
                         onMic: { sheet = .voice },
                         onPaste: { sheet = .paste },
                         onType: { typePrefill = ""; sheet = .type }
@@ -100,6 +103,11 @@ struct RootView: View {
         }
         .sheet(item: $sheet) { s in
             captureSheet(s)
+        }
+        .fileImporter(isPresented: $showFileImporter,
+                      allowedContentTypes: [.pdf, .image],
+                      allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { coordinator?.saveFiles(urls: urls) }
         }
         #if DEBUG
         .onChange(of: showShareSheet) { _, on in
@@ -288,8 +296,17 @@ struct RootView: View {
             let title = args[idx + 1]
             Task {
                 for _ in 0..<120 {
-                    if let item = todayVM?.items.first(where: { $0.title == title }) {
-                        await MainActor.run { detailItemId = item.id }
+                    var found = todayVM?.items.first(where: { $0.title == title })?.id
+                    if found == nil,
+                       let byTitle = try? await env.db.queue.read({ d in
+                           try Item
+                               .filter(Column("title") == title && Column("deletedAt") == nil)
+                               .fetchOne(d)
+                       }) {
+                        found = byTitle.id
+                    }
+                    if let found {
+                        await MainActor.run { detailItemId = found }
                         return
                     }
                     try? await Task.sleep(nanoseconds: 100_000_000)

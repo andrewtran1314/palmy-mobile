@@ -49,6 +49,22 @@ final class CaptureCoordinator {
         }
     }
 
+    /// Files-app import: PDFs keep their original file, images become pages.
+    func saveFiles(urls: [URL]) {
+        Task {
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                if url.pathExtension.lowercased() == "pdf" {
+                    if let item = try? await capture.ingestPDF(url) { afterSave(item.id) }
+                } else if let data = try? Data(contentsOf: url),
+                          let item = try? await capture.capture(images: [data], source: .photo) {
+                    afterSave(item.id)
+                }
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+        }
+    }
+
     func saveText(_ text: String, source: ItemSource = .text) {
         Task {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

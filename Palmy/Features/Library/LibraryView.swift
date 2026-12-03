@@ -377,19 +377,29 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private func thumbnail(_ item: Item) -> some View {
-        if let data = viewModel.thumbnails[item.id], let img = UIImage(data: data) {
-            Image(uiImage: img)
-                .resizable().scaledToFill()
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-        } else {
-            PalmyIcon(Self.kindIcon(item.kind), size: 22)
-                .foregroundStyle(PalmyTheme.accent)
-                .frame(width: 56, height: 56)
-                .background(PalmyTheme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
+        ZStack(alignment: .bottomTrailing) {
+            if let data = viewModel.thumbnails[item.id], let img = UIImage(data: data) {
+                Image(uiImage: img)
+                    .resizable().scaledToFill()
+            } else {
+                PalmyIcon(Self.kindIcon(item.kind), size: 22)
+                    .foregroundStyle(PalmyTheme.accent)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PalmyTheme.accentSoft)
+            }
+            if viewModel.pdfItemIds.contains(item.id) {
+                Text("PDF")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: 4))
+                    .padding(3)
+            }
         }
+        .frame(width: 56, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
     }
 
     static func kindIcon(_ kind: ItemKind) -> PalmyIconName {

@@ -132,6 +132,32 @@ enum DemoData {
             try env.repo.insert(vat, attachments: []); try env.repo.setFields(itemId: vat.id, vatFields)
             try env.repo.insert(passport, attachments: [])
             try env.repo.insert(proc, attachments: [])
+            // 3-page scan + a real PDF for the attachment viewer.
+            var tax = item("Tax return 2024", .document, .ready, created: day(-2, hour: 14))
+            tax.rawText = "Personal income tax return 2024. Taxable income 482,000,000 ₫. Refund due 12,400,000 ₫."
+            try env.repo.insert(tax, attachments: [])
+            try env.repo.setFields(itemId: tax.id, [
+                field(tax.id, "issuedAt", iso(day(-30)), type: .date),
+            ])
+            for page in 0..<3 {
+                if let att = Self.makePageAttachment(itemId: tax.id, pageIndex: page,
+                                                     name: "demo-tax-\(page).png",
+                                                     deviceId: dev, now: now,
+                                                     filesDir: env.filesDir) {
+                    try env.db.queue.write { d in try att.insert(d) }
+                }
+            }
+            var lease = item("Lease agreement", .document, .ready, created: day(-6))
+            lease.rawText = "Residential lease agreement. 12-month term, monthly rent 9,500,000 ₫, deposit two months. Signed by both parties."
+            try env.repo.insert(lease, attachments: [])
+            try env.repo.setFields(itemId: lease.id, [
+                field(lease.id, "issuedAt", iso(day(-90)), type: .date),
+            ])
+            if let att = Self.makePDFAttachment(itemId: lease.id, name: "demo-lease.pdf",
+                                                deviceId: dev, now: now,
+                                                filesDir: env.filesDir) {
+                try env.db.queue.write { d in try att.insert(d) }
+            }
             for (r, fields) in coffeeReceipts {
                 try env.repo.insert(r, attachments: [])
                 try env.repo.setFields(itemId: r.id, fields)
@@ -179,6 +205,8 @@ enum DemoData {
                 (coffee.id, ["coffee"]),
                 (vat.id, ["tax"]),
                 (passport.id, ["passport", "id"]),
+                (tax.id, ["tax"]),
+                (lease.id, ["home"]),
                 (note1.id, ["family"]),
                 (note2.id, ["car"]),
             ] + coffeeReceipts.map { ($0.0.id, ["coffee"]) }
@@ -197,6 +225,14 @@ enum DemoData {
     /// it as the item's first attachment so the "Original" thumbnail appears.
     private static func makeBillAttachment(itemId: UUID, deviceId: String, now: Date,
                                            filesDir: URL) -> Attachment? {
+        makePageAttachment(itemId: itemId, pageIndex: 0, name: "demo-elec.png",
+                           deviceId: deviceId, now: now, filesDir: filesDir)
+    }
+
+    /// Renders a simple demo page image and registers it as an attachment.
+    private static func makePageAttachment(itemId: UUID, pageIndex: Int, name: String,
+                                           deviceId: String, now: Date,
+                                           filesDir: URL) -> Attachment? {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 320))
         let data = renderer.pngData { ctx in
             UIColor.white.setFill()
@@ -208,14 +244,51 @@ enum DemoData {
             }
             UIColor.black.setFill()
             ctx.fill(CGRect(x: 20, y: 24, width: 90, height: 10))
+            UIColor(white: 0.55, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 200, y: 296, width: 24, height: 12)) // page mark
         }
-        let path = filesDir.appendingPathComponent("demo-elec.png")
+        let path = filesDir.appendingPathComponent(name)
         do { try data.write(to: path) } catch { return nil }
         return Attachment(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                           deviceId: deviceId, itemId: itemId, localPath: path.path,
                           mime: "image/png", byteSize: data.count,
                           sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
-                          pageIndex: 0, thumbnailPath: nil, remoteKey: nil)
+                          pageIndex: pageIndex, thumbnailPath: nil, remoteKey: nil)
+    }
+
+    /// A real 2-page embedded-text PDF so the viewer exercises PDFKit.
+    private static func makePDFAttachment(itemId: UUID, name: String,
+                                          deviceId: String, now: Date,
+                                          filesDir: URL) -> Attachment? {
+        let bounds = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let data = UIGraphicsPDFRenderer(bounds: bounds).pdfData { ctx in
+            let pages: [[String]] = [
+                ["RESIDENTIAL LEASE AGREEMENT", "",
+                 "Property: 24 Ngõ Huế, Hai Bà Trưng, Hà Nội",
+                 "Tenant: Chí Quang", "Term: 12 months",
+                 "Monthly rent: 9,500,000 ₫", "Deposit: two months"],
+                ["SIGNATURES", "", "Landlord: ______________",
+                 "Tenant:   ______________", "Date: ____ / ____ / ______"],
+            ]
+            for lines in pages {
+                ctx.beginPage()
+                var y: CGFloat = 72
+                for line in lines {
+                    let isTitle = line == line.uppercased() && !line.isEmpty && y < 200
+                    let font = isTitle ? UIFont.boldSystemFont(ofSize: 20)
+                                       : UIFont.systemFont(ofSize: 14)
+                    line.draw(at: CGPoint(x: 72, y: y), withAttributes: [.font: font])
+                    y += isTitle ? 40 : 30
+                }
+            }
+        }
+        let path = filesDir.appendingPathComponent(name)
+        do { try data.write(to: path) } catch { return nil }
+        return Attachment(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                          deviceId: deviceId, itemId: itemId, localPath: path.path,
+                          mime: "application/pdf", byteSize: data.count,
+                          sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                          pageIndex: -1, thumbnailPath: nil, remoteKey: nil)
     }
 }
 #endif

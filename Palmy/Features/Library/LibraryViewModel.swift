@@ -39,6 +39,7 @@ final class LibraryViewModel {
     private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
     private(set) var tagsByItem: [UUID: [Tag]] = [:]
     private(set) var thumbnails: [UUID: Data] = [:]
+    private(set) var pdfItemIds: Set<UUID> = []
     private(set) var topTags: [String] = []
     private(set) var allItemsCount = 0
 
@@ -75,7 +76,8 @@ final class LibraryViewModel {
                 .order(Column("createdAt").desc).fetchAll(d)
             let fields = try ExtractedField.filter(Column("deletedAt") == nil).fetchAll(d)
             let attachments = try Attachment
-                .filter(Column("deletedAt") == nil && Column("pageIndex") == 0).fetchAll(d)
+                .filter(Column("deletedAt") == nil)
+                .fetchAll(d)
             let itemTags = try ItemTag.filter(Column("deletedAt") == nil).fetchAll(d)
             let tags = try Tag.filter(Column("deletedAt") == nil).fetchAll(d)
             return (items, fields, attachments, itemTags, tags)
@@ -104,13 +106,16 @@ final class LibraryViewModel {
                 self.topTags = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
                     .prefix(8).map(\.key)
                 var thumbs: [UUID: Data] = [:]
+                var pdfs = Set<UUID>()
                 for a in attachments {
-                    if thumbs[a.itemId] == nil,
+                    if a.mime == "application/pdf" { pdfs.insert(a.itemId); continue }
+                    if a.pageIndex == 0, thumbs[a.itemId] == nil,
                        let data = try? Data(contentsOf: URL(fileURLWithPath: a.localPath)) {
                         thumbs[a.itemId] = data
                     }
                 }
                 self.thumbnails = thumbs
+                self.pdfItemIds = pdfs
                 self.applySearch()
             })
     }

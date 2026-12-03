@@ -5,6 +5,7 @@ import SwiftUI
 struct CaptureDock: View {
     var onScan: () -> Void = {}
     var onPhotos: () -> Void = {}
+    var onFiles: () -> Void = {}
     var onMic: () -> Void = {}
     var onPaste: () -> Void = {}
     var onType: () -> Void = {}
@@ -13,7 +14,17 @@ struct CaptureDock: View {
         HStack {
             HStack(spacing: 20) {
                 item(icon: .scan, label: "Scan", action: onScan)
-                item(icon: .photos, label: "Photos", action: onPhotos)
+                Menu {
+                    Button("Photo library", action: onPhotos)
+                    Button("Files", action: onFiles)
+                } label: {
+                    VStack(spacing: 2) {
+                        PalmyIcon(.photos, size: 22)
+                        Text("Photos").font(.system(size: 9.5)).foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
             }
             Spacer()
             HStack(spacing: 20) {

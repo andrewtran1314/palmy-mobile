@@ -72,3 +72,4 @@ Single style: Stroke Rounded. Selected = same glyph on an accentSoft circle.
 | bell | notification-01 |
 | calendar | calendar-01 |
 | receipt | receipt-text |
+Viewer toolbar (Group 4): share → `share-linear` (`share.svg`), save to Files → `import-linear` (`import.svg`).

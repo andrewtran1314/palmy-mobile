@@ -8,7 +8,7 @@ public enum PalmyIconName: String, CaseIterable {
     case today, reminders, bills, travel, docs, notes, meetings, library
     case search, settings, scan, photos, paste, type, mic
     case calendar, receipt, send, close, add
-    case globe, bell, trash
+    case globe, bell, trash, share, `import`
 }
 
 public struct PalmyIcon: View {
