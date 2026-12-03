@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Palmy — v2 · Marigold Pocket</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #FAF9F7;
+    --surface: #FFFFFF;
+    --surfaceRaised: #FFFFFF;
+    --fg: #1A1814;
+    --fgMuted: #625D55;
+    --border: #ECE9E3;
+    --accent: #F2A900;
+    --onAccent: #1A1814;
+    --danger: #C4321C;
+  }
+  [data-theme="dark"] {
+    --bg: #121110;
+    --surface: #1B1A18;
+    --surfaceRaised: #24221F;
+    --fg: #EDEAE4;
+    --fgMuted: #A39E95;
+    --border: #2E2B27;
+    --accent: #FFC233;
+    --onAccent: #1A1814;
+    --danger: #FF7B63;
+  }
+  .themed {
+    --accentSoft: color-mix(in srgb, var(--accent) 28%, var(--bg));
+    --dangerSoft: color-mix(in srgb, var(--danger) 14%, var(--bg));
+    --paperShadow: 0 1px 0 var(--border), 0 6px 14px color-mix(in srgb, var(--fg) 7%, transparent);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { background: rgba(0,0,0,0.06); }
+  body { font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+         padding: 40px 28px; -webkit-font-smoothing: antialiased; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px 4px; color: rgba(0,0,0,0.72); }
+  .dir-note { font-size: 13px; color: rgba(0,0,0,0.60); margin: 0 0 26px 4px; max-width: 1100px; }
+  .row { display: flex; gap: 24px; margin-bottom: 46px; }
+  figure { display: flex; flex-direction: column; gap: 10px; }
+  figcaption { font-size: 12px; color: rgba(0,0,0,0.55); text-align: center; }
+  .disp { font-family: "Be Vietnam Pro", -apple-system, sans-serif; }
+
+  /* ---------- device chrome ---------- */
+  .frame {
+    width: 390px; height: 844px; border-radius: 54px;
+    border: 3px solid rgba(0,0,0,0.85);
+    background: var(--bg); color: var(--fg);
+    position: relative; overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.14);
+    flex-shrink: 0;
+  }
+  .statusbar {
+    height: 54px; padding: 14px 30px 0;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 15px; font-weight: 600;
+  }
+  .statusbar .sicons { display: flex; align-items: center; gap: 6px; }
+  .homeind {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    width: 134px; height: 5px; border-radius: 3px; background: var(--fg); z-index: 30;
+  }
+  svg.ic { stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+  /* ---------- left rail ---------- */
+  .rail {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 64px;
+    background: var(--surface); border-right: 0.5px solid var(--border);
+    display: flex; flex-direction: column; align-items: center;
+    top: 54px; padding-top: 10px; z-index: 5;
+  }
+  .ritem {
+    width: 56px; height: 56px; margin: 2px 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; position: relative;
+  }
+  .ritem .ilabel { font-size: 11px; letter-spacing: -0.01em; color: var(--fgMuted); }
+  .ritem.sel .ilabel { color: var(--fg); font-weight: 600; }
+  .ritem svg { width: 26px; height: 26px; }
+  .rail .spacer { flex: 1; }
+  .soon {
+    position: absolute; top: 0px; right: 4px; z-index: 2;
+    font-size: 8px; font-weight: 600; color: var(--fg);
+    border-radius: 6px; padding: 0 5px; line-height: 12px;
+    background: var(--accentSoft);
+  }
+
+  /* pocket icons: ink stroke + offset soft blob (riso misregistration) */
+  .picon { position: relative; width: 24px; height: 24px; flex-shrink: 0; }
+  .picon svg { width: 100%; height: 100%; stroke: var(--fg); fill: none;
+    stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  .picon .blob {
+    position: absolute; left: 6px; top: 8px; right: 3px; bottom: 0;
+    border-radius: 46% 54% 58% 42% / 52% 44% 56% 48%;
+    background: var(--accentSoft); z-index: -1;
+  }
+  .ritem.sel .picon::before {
+    content: ""; position: absolute; left: -9px; top: -5px; width: 44px; height: 36px;
+    border-radius: 18px; background: var(--accent); z-index: -1;
+  }
+  .ritem.sel .blob { display: none; }
+  .ritem.sel .mascot-av::before {
+    content: ""; position: absolute; left: -7px; top: -4px; width: 44px; height: 36px;
+    border-radius: 18px; background: var(--accent); z-index: -1;
+  }
+  .mascot-av { position: relative; }
+  .picon.big { width: 48px; height: 48px; }
+  .picon.big .blob { left: 12px; top: 15px; right: 6px; bottom: 1px; }
+  .picon.big svg { stroke-width: 2.5; }
+
+  /* ---------- main column ---------- */
+  .main { position: absolute; left: 64px; right: 0; top: 54px; bottom: 0; padding: 0 16px; }
+  .dateline { font-size: 14px; color: var(--fgMuted); margin-top: 6px; }
+  .askbar {
+    margin-top: 8px; height: 40px; border-radius: 20px;
+    background: var(--surface); border: 0.5px solid var(--border);
+    display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    color: var(--fgMuted); font-size: 15px;
+  }
+  .askbar svg { width: 18px; height: 18px; }
+
+  /* Palmy says */
+  .palmysays { display: flex; gap: 10px; margin-top: 18px; align-items: flex-end; }
+  .bubble {
+    background: var(--surfaceRaised); border-radius: 12px; border-top-left-radius: 4px;
+    padding: 11px 13px; box-shadow: var(--paperShadow); flex: 1; position: relative;
+  }
+  .bubble::before {
+    content: ""; position: absolute; left: -4px; bottom: 12px; width: 10px; height: 10px;
+    background: var(--surfaceRaised); transform: rotate(45deg);
+    border-radius: 2px;
+  }
+  .bubble .bt { font-family: "Be Vietnam Pro", sans-serif; font-size: 16px; font-weight: 600; line-height: 1.35; }
+  .chips { display: flex; gap: 8px; margin-top: 9px; }
+  .chip {
+    height: 36px; border-radius: 8px; padding: 0 14px; white-space: nowrap;
+    display: flex; align-items: center; font-size: 14px; font-weight: 600;
+  }
+  .chip.fill { background: var(--accent); color: var(--onAccent); }
+  .chip.outline { border: 1.5px solid var(--border); color: var(--fg); }
+  .pager { display: flex; gap: 5px; margin-top: 8px; }
+  .pager i { width: 5px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--fgMuted) 40%, transparent); }
+  .pager i.on { background: var(--fgMuted); }
+
+  /* This week — shelf of paper */
+  .sect { margin-top: 20px; }
+  .sectlabel { font-size: 15px; font-weight: 600; margin: 0 4px 10px; }
+  .shelf { display: flex; align-items: flex-start; margin: 0 -16px 0 4px; overflow: hidden; }
+  .paper { box-shadow: var(--paperShadow); position: relative; flex-shrink: 0; }
+
+  .receipt {
+    width: 140px; height: 176px; background: var(--surfaceRaised); padding: 16px 12px 14px;
+      mask:
+      conic-gradient(from 135deg at top, rgba(0,0,0,0), #000 1deg 89deg, rgba(0,0,0,0) 90deg) 0 0 / 14px 7px repeat-x,
+      conic-gradient(from -45deg at bottom, rgba(0,0,0,0), #000 1deg 89deg, rgba(0,0,0,0) 90deg) 0 100% / 14px 7px repeat-x,
+      linear-gradient(#000, #000) 0 7px / 100% calc(100% - 14px) no-repeat;
+  }
+  .receipt .rv { font-size: 11.5px; color: var(--fgMuted); }
+  .receipt .ramt { font-family: "Be Vietnam Pro", sans-serif; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; white-space: nowrap; }
+  .receipt .rsub { font-size: 11.5px; color: var(--fgMuted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .receipt .rbig { font-family: "Be Vietnam Pro", sans-serif; font-size: 32px; font-weight: 700; margin-top: 8px; }
+  .receipt .rbigl { font-size: 12px; color: var(--fgMuted); }
+
+  .stamp {
+    position: absolute; top: -9px; right: -16px;
+    transform: rotate(-8deg);
+    border: 2px solid var(--danger); border-radius: 4px;
+    color: var(--danger); background: var(--dangerSoft);
+    font-family: "Be Vietnam Pro", sans-serif; font-weight: 700; font-size: 13px;
+    letter-spacing: 0.08em; padding: 2px 8px;
+    filter: url(#roughEdge);
+  }
+
+  .bpass {
+    width: 140px; height: 176px; background: var(--surfaceRaised); padding: 14px 12px 12px;
+    border-radius: 10px; position: relative;
+      }
+  .bpass::before, .bpass::after {
+    content: ""; position: absolute; top: 62%; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--bg); transform: translateY(-50%);
+  }
+  .bpass::before { left: -7px; }
+  .bpass::after { right: -7px; }
+  .bpass .tearline { border-top: 1.5px dashed color-mix(in srgb, var(--fgMuted) 45%, transparent); margin: 10px -12px 8px; }
+  .bpass .route { font-family: "Be Vietnam Pro", sans-serif; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bpass .bwhen { font-size: 11.5px; color: var(--fgMuted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .bpass .bname { font-size: 11.5px; color: var(--fgMuted); }
+
+  .page {
+    width: 100%; background: var(--surfaceRaised); border-radius: 8px;
+    padding: 12px; position: relative;
+  }
+  .page.fold::after {
+    content: ""; position: absolute; top: 0; right: 0;
+    width: 0; height: 0;
+    border-style: solid; border-width: 0 16px 16px 0;
+    border-color: transparent var(--bg) transparent transparent;
+    border-radius: 0 8px 0 0;
+  }
+  .page.fold::before {
+    content: ""; position: absolute; top: 0; right: 0; z-index: 1;
+    width: 0; height: 0;
+    border-style: solid; border-width: 16px 0 0 16px;
+    border-color: transparent transparent transparent color-mix(in srgb, var(--fg) 10%, var(--surfaceRaised));
+  }
+
+  .sticky {
+    background: var(--surfaceRaised); border-radius: 8px; padding: 12px;
+    position: relative; min-height: 92px;
+  }
+  .sticky::after {
+    content: ""; position: absolute; bottom: 0; right: 0;
+    width: 0; height: 0;
+    border-style: solid; border-width: 0 0 14px 14px;
+    border-color: transparent transparent color-mix(in srgb, var(--fg) 12%, var(--surfaceRaised)) transparent;
+    border-radius: 0 0 8px 0;
+  }
+
+  .masonry { columns: 2; column-gap: 10px; margin-left: 4px; margin-right: -4px; }
+  .masonry > * { break-inside: avoid; margin-bottom: 10px; }
+  .mtitle { font-size: 13.5px; font-weight: 600; }
+  .msub { font-size: 11.5px; color: var(--fgMuted); margin-top: 3px; }
+  .squig { display: block; margin-top: 5px; }
+  .squig path { stroke: var(--fgMuted); fill: none; stroke-width: 1.75; stroke-linecap: round; }
+
+  .procrow { display: flex; align-items: center; gap: 10px; height: 72px; margin: 0 4px 10px -4px; padding: 0 14px; }
+  .procrow .mtitle { white-space: nowrap; }
+  .pline { height: 2px; border-radius: 1px; background: var(--accentSoft); margin-top: 10px; overflow: hidden; }
+  .pline i { display: block; width: 38%; height: 100%; border-radius: 1px; background: var(--accent); }
+
+  /* bottom dock */
+  .dock {
+    position: absolute; left: 76px; right: 12px; bottom: 26px; height: 64px;
+    background: var(--surface); border-radius: 32px;
+    border: 0.5px solid var(--border);
+    box-shadow: var(--paperShadow);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px; z-index: 10;
+  }
+  .dock .dgrp { display: flex; gap: 18px; align-items: center; }
+  .dock .ditem { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--fg); }
+  .dock .ditem span { font-size: 9.5px; color: var(--fgMuted); }
+  .dock .micbig {
+    width: 64px; height: 64px; border-radius: 32px;
+    background: var(--accent); color: var(--onAccent);
+    display: flex; align-items: center; justify-content: center;
+    margin-top: -12px; box-shadow: var(--paperShadow);
+  }
+  .dock .micbig svg { width: 28px; height: 28px; stroke: var(--onAccent); }
+
+  /* ---------- voice sheet ---------- */
+  .behind { position: absolute; inset: 0; }
+  .scrim { position: absolute; left: 0; right: 0; top: 0; height: 60px; background: rgba(0,0,0,0.4); z-index: 8; }
+  .vsheet {
+    position: absolute; left: 0; right: 0; top: 60px; bottom: 0; z-index: 9;
+    background: var(--surface); border-radius: 18px 18px 0 0;
+    display: flex; flex-direction: column;
+    padding: 10px 24px 34px;
+  }
+  .vsheet .mascot-wrap { position: relative; margin-top: 12px; }
+  .ring {
+    position: absolute; left: 50%; top: 56%;
+    border: 1.5px solid var(--accent); border-radius: 50%;
+    opacity: 0;
+  }
+  .transcript {
+    font-family: "Be Vietnam Pro", sans-serif; font-size: 24px; font-weight: 600;
+    line-height: 1.4; margin-top: 26px; text-align: left;
+  }
+  .transcript .dim { color: var(--fgMuted); }
+  .writslip {
+    margin-top: 24px; text-align: left;
+  }
+  .vactions { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .savebtn {
+    width: 100%; height: 52px; border-radius: 12px; background: var(--accent);
+    color: var(--onAccent); font-size: 17px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Be Vietnam Pro", sans-serif;
+  }
+  .editlink { font-size: 15px; color: var(--fg); font-weight: 600; }
+  .langchip {
+    font-size: 12px; color: var(--fgMuted);
+    border: 0.5px solid var(--border); border-radius: 14px; padding: 4px 12px;
+    background: var(--surface);
+  }
+
+  .grabber { width: 36px; height: 5px; border-radius: 3px;
+    background: color-mix(in srgb, var(--fgMuted) 40%, transparent); margin: 0 auto; }
+
+  /* ---------- item detail receipt ---------- */
+  .navbar {
+    height: 44px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 16px; position: relative; z-index: 6;
+  }
+  .back { display: flex; align-items: center; gap: 2px; font-weight: 500; }
+  .back svg.ic { width: 20px; height: 20px; stroke-width: 2; }
+  .navicons { display: flex; gap: 18px; align-items: center; }
+  .navicons svg { width: 21px; height: 21px; }
+
+  .bigreceipt-wrap { position: relative; margin: 14px 20px 0; }
+  .peekphoto {
+    position: absolute; top: -14px; right: 24px; width: 110px; height: 78px;
+    background: var(--surfaceRaised);
+    border-radius: 6px; transform: rotate(4deg);
+    box-shadow: var(--paperShadow);
+    padding: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 0;
+  }
+  .peekphoto i { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--fgMuted) 35%, transparent); }
+  .peekphoto i:nth-child(2){width:75%} .peekphoto i:nth-child(3){width:55%}
+  .origchip {
+    position: absolute; bottom: -7px; left: 10px;
+    font-size: 9px; font-weight: 600; color: var(--fgMuted);
+    background: var(--surface); border: 0.5px solid var(--border);
+    border-radius: 6px; padding: 1px 6px;
+  }
+  .bigreceipt {
+    position: relative; background: var(--surfaceRaised); padding: 24px 18px 20px;
+    box-shadow: var(--paperShadow);
+      mask:
+      conic-gradient(from 135deg at top, rgba(0,0,0,0), #000 1deg 89deg, rgba(0,0,0,0) 90deg) 0 0 / 16px 8px repeat-x,
+      conic-gradient(from -45deg at bottom, rgba(0,0,0,0), #000 1deg 89deg, rgba(0,0,0,0) 90deg) 0 100% / 16px 8px repeat-x,
+      linear-gradient(#000, #000) 0 8px / 100% calc(100% - 16px) no-repeat;
+  }
+  .bigreceipt .vendor { font-size: 14px; color: var(--fgMuted); }
+  .bigreceipt .rtitle { font-family: "Be Vietnam Pro", sans-serif; font-size: 17px; font-weight: 600; margin-top: 3px; }
+  .bigreceipt .amt { font-family: "Be Vietnam Pro", sans-serif; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 12px 0 14px; }
+  .rline { display: flex; align-items: baseline; font-size: 14px; margin-top: 9px; }
+  .rline .l { color: var(--fgMuted); }
+  .rline .dots { flex: 1; border-bottom: 1.5px dotted color-mix(in srgb, var(--fgMuted) 45%, transparent); margin: 0 6px; transform: translateY(-3px); }
+  .rline .v { font-variant-numeric: tabular-nums; }
+  .checkline { display: flex; align-items: center; gap: 4px; justify-content: flex-end; font-size: 12px; color: var(--fgMuted); margin-top: 4px; }
+  .checkline svg { width: 13px; height: 13px; }
+
+  .peekwrap { position: relative; margin: -16px 20px 0; display: flex; align-items: flex-end; gap: 8px; z-index: 5; }
+  .peekbubble {
+    background: var(--surfaceRaised); border-radius: 12px; border-top-left-radius: 4px;
+    padding: 10px 12px; box-shadow: var(--paperShadow); flex: 1;
+  }
+  .peekbubble .pb { font-family: "Be Vietnam Pro", sans-serif; font-size: 14.5px; font-weight: 600; }
+
+  /* ---------- notes ---------- */
+  .notes-title { font-family: "Be Vietnam Pro", sans-serif; font-size: 32px; font-weight: 700; margin: 6px 4px 2px; }
+  .notes-count { font-size: 13px; color: var(--fgMuted); margin: 0 4px 14px; }
+  .sticky .wave { display: flex; gap: 3px; align-items: center; height: 26px; margin: 8px 0 4px; }
+  .sticky .wave i { width: 3px; border-radius: 2px; background: var(--accent); }
+  .vdur { font-size: 12px; color: var(--fgMuted); font-variant-numeric: tabular-nums; }
+  .emptywrap { display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: 150px; }
+  .emptywrap .et { font-family: "Be Vietnam Pro", sans-serif; font-size: 20px; font-weight: 600; margin-top: 22px; }
+  .emptywrap .es { font-size: 14px; color: var(--fgMuted); margin-top: 6px; max-width: 220px; }
+
+  /* ---------- strips below ---------- */
+  .strip { margin: 30px 0 10px; }
+  .strip h2 { font-size: 14px; font-weight: 600; color: rgba(0,0,0,0.72); margin: 0 0 16px 4px; }
+  .states { display: flex; gap: 40px; }
+  .state { text-align: center; }
+  .state .cap { font-size: 12px; color: rgba(0,0,0,0.55); margin-top: 10px; }
+  .iconstrip { display: flex; gap: 26px; flex-wrap: wrap; max-width: 1500px; }
+  .iconcell { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .iconcell .icap { font-size: 10.5px; color: rgba(0,0,0,0.55); }
+  .iconrow { display: flex; gap: 14px; align-items: flex-end; }
+
+  /* ---------- mascot animations ---------- */
+  .m-eyes, .m-sprout, .m-body, .m-obj, .m-z, .m-scan, .m-ringg { transform-box: fill-box; }
+  @media (prefers-reduced-motion: no-preference) {
+    .anim-idle .m-eyes { transform-origin: center; animation: blink 4s infinite; }
+    .anim-idle .m-sprout { transform-origin: bottom center; animation: sway 4s ease-in-out infinite; }
+    .anim-listen .m-body { transform-origin: bottom center; animation: lean 2.2s ease-in-out infinite; }
+    .anim-listen .m-ring1 { animation: ring 2.2s ease-out infinite; }
+    .anim-listen .m-ring2 { animation: ring 2.2s ease-out .7s infinite; }
+    .anim-listen .m-ring3 { animation: ring 2.2s ease-out 1.4s infinite; }
+    .anim-read .m-eyes { transform-origin: center; animation: lookside 2.6s ease-in-out infinite; }
+    .anim-read .m-scan { animation: scanline 2.6s ease-in-out infinite; }
+    .anim-happy .m-body { transform-origin: bottom center; animation: squash 2.4s ease-in-out infinite; }
+    .anim-sleepy .m-z.z1 { animation: drift 3s ease-out infinite; }
+    .anim-sleepy .m-z.z2 { animation: drift 3s ease-out 1s infinite; }
+    .anim-sleepy .m-z.z3 { animation: drift 3s ease-out 2s infinite; }
+  }
+  @keyframes blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+  @keyframes sway { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes lean { 0%,100% { transform: rotate(0deg) translateY(0); } 50% { transform: rotate(2deg) translateY(2px); } }
+  @keyframes ring { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
+  @keyframes lookside { 0%,100% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+  @keyframes scanline { 0% { transform: translateY(-14px); opacity: 0; } 15% { opacity: .9; } 85% { opacity: .9; } 100% { transform: translateY(16px); opacity: 0; } }
+  @keyframes squash { 0%,60%,100% { transform: scale(1,1); } 70% { transform: scale(0.94,0.92); } 82% { transform: scale(1.03,1.06); } 92% { transform: scale(0.99,1.0); } }
+  @keyframes drift { 0% { transform: translate(0,0); opacity: 0; } 20% { opacity: .8; } 100% { transform: translate(6px,-18px); opacity: 0; } }
+  @media (prefers-reduced-motion: no-preference) { .pline i { animation: slide 1.6s ease-in-out infinite; } }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+</style>
+</head>
+<body class="themed">
+
+<!-- SVG defs: pocket icon set (24 grid, 1.75 stroke, hand-drawn) + rough-edge filter -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <filter id="roughEdge"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.4"/></filter>
+
+    <symbol id="i-today" viewBox="0 0 24 24">
+      <path d="M4 14.5c0-1 .8-2 1.8-2h12.4c1 0 1.8 1 1.8 2v3.3c0 1.2-1 2.2-2.1 2.2H6.1c-1.1 0-2.1-1-2.1-2.2z"/>
+      <path d="M8.3 12.3a3.8 3.9 0 0 1 7.5-.2"/>
+      <path d="M12 5.2v1.6"/><path d="M6.8 7l1.1 1.2"/><path d="M17.2 7l-1.1 1.2"/>
+    </symbol>
+    <symbol id="i-bills" viewBox="0 0 24 24">
+      <path d="M6 4.6l1.9 1.2 2-1.3 2 1.3 2.1-1.2 1.9 1.2V19l-1.9-1.1-2.1 1.2-2-1.2-2 1.2L6 19z"/>
+      <path d="M9 9.2h6"/><path d="M9 12.4h4.2"/><path d="M9 15.6h5"/>
+    </symbol>
+    <symbol id="i-travel" viewBox="0 0 24 24">
+      <path d="M3.6 8.2a1.8 1.9 0 0 1 1.9-1.9h13a1.8 1.9 0 0 1 1.9 1.9v2.1a1.7 1.7 0 0 0 0 3.4v2.1a1.8 1.9 0 0 1-1.9 1.9h-13a1.8 1.9 0 0 1-1.9-1.9v-2.1a1.7 1.7 0 0 0 0-3.4z"/>
+      <path d="M15.5 6.4v11" stroke-dasharray="2.2 2.6"/>
+      <path d="M6.8 10.6h4.6"/><path d="M6.8 13.4h3.4"/>
+    </symbol>
+    <symbol id="i-docs" viewBox="0 0 24 24">
+      <path d="M7.2 3.8h7l3.6 3.7v12a1.6 1.6 0 0 1-1.6 1.6H7.2a1.6 1.6 0 0 1-1.6-1.6V5.4a1.6 1.6 0 0 1 1.6-1.6z"/>
+      <path d="M14 3.9v3.6h3.7"/>
+      <path d="M11.6 9.8l2.4-2.4 1.2 1.2-2.4 2.4-1.5.3z"/>
+      <path d="M8.6 14.6h6.8"/><path d="M8.6 17.4h4.6"/>
+    </symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24">
+      <path d="M5.2 4.4h13.6v13.2l-4.4 2.2H5.2z"/>
+      <path d="M18.8 17.6l-4.4 2.2v-2.6c0-.9.7-1.5 1.6-1.5h2.8"/>
+      <path d="M8.4 9h7.2"/><path d="M8.4 12.4h4.8"/>
+    </symbol>
+    <symbol id="i-taker" viewBox="0 0 24 24">
+      <path d="M4 6.6c0-1.3 1-2.3 2.3-2.3h7.4c1.3 0 2.3 1 2.3 2.3v3c0 1.3-1 2.3-2.3 2.3H11l-2.8 2.6v-2.6H6.3c-1.3 0-2.3-1-2.3-2.3z"/>
+      <path d="M6.4 8.2v1.8"/><path d="M8.8 7.4v3.4"/><path d="M11.2 8.6v1"/>
+      <path d="M14.5 15.8c1.6-.9 2.8-1 4.5-.6 1.1.2 1.6 1.3 1.3 2.3-.4 1.2-1.7 1.8-3 1.9"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <path d="M10.8 4.6a6.2 6.2 0 1 0 .1 12.4 6.2 6.2 0 0 0-.1-12.4z"/>
+      <path d="M15.8 15.6l4.1 4.2"/>
+      <path d="M17.4 4.2l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/>
+    </symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <path d="M12 5.6a6.4 6.4 0 1 0 0 12.8 6.4 6.4 0 0 0 0-12.8z"/>
+      <path d="M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z"/>
+      <path d="M12 5.6v-1.9"/><path d="M18.6 12h1.9"/><path d="M12 20.3v-1.9"/><path d="M3.5 12h1.9"/>
+    </symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24">
+      <path d="M4 8.4V5.6c0-.9.7-1.6 1.6-1.6h2.8"/><path d="M15.6 4h2.8c.9 0 1.6.7 1.6 1.6v2.8"/>
+      <path d="M20 15.6v2.8c0 .9-.7 1.6-1.6 1.6h-2.8"/><path d="M8.4 20H5.6c-.9 0-1.6-.7-1.6-1.6v-2.8"/>
+      <path d="M8.8 8.6h6.4v6.8H8.8z"/>
+    </symbol>
+    <symbol id="i-photos" viewBox="0 0 24 24">
+      <path d="M4.8 5.4h10.8a1.2 1.2 0 0 1 1.2 1.2v9.6a1.2 1.2 0 0 1-1.2 1.2H4.8a1.2 1.2 0 0 1-1.2-1.2V6.6a1.2 1.2 0 0 1 1.2-1.2z"/>
+      <path d="M7.6 8.4a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/>
+      <path d="M3.8 14.4l3.4-3 3.6 3 2.4-2 3.4 2.8"/>
+      <path d="M19.2 8.4l1.2.1a1.2 1.2 0 0 1 1.2 1.2v8.2a1.2 1.2 0 0 1-1.2 1.2h-9.6"/>
+    </symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24">
+      <path d="M8.4 5.2H6.6a1.6 1.6 0 0 0-1.6 1.6v11.8a1.6 1.6 0 0 0 1.6 1.6h10.8a1.6 1.6 0 0 0 1.6-1.6V6.8a1.6 1.6 0 0 0-1.6-1.6h-1.8"/>
+      <path d="M9.2 3.6h5.6v2.8H9.2z"/>
+      <path d="M9 11h6"/><path d="M9 14.4h4"/>
+    </symbol>
+    <symbol id="i-type" viewBox="0 0 24 24">
+      <path d="M4.4 19.4c2-2.4 4-4.8 6-7.2l3-3.4a2.2 2.2 0 0 1 3.1 3.1l-3.4 3-7.2 6-1.7.3z"/>
+      <path d="M12.6 7.4l3 3"/>
+      <path d="M4 20.2c1.6-.4 3-.4 4.4 0 1.2.3 2.6.3 3.8-.2"/>
+    </symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24">
+      <path d="M12 3.4a3 3 0 0 1 3 3v4.6a3 3 0 0 1-6 .2V6.4a3 3 0 0 1 3-3z"/>
+      <path d="M6.2 11.4a5.8 5.8 0 0 0 11.6 0"/>
+      <path d="M12 17.2v3.2"/><path d="M9 20.4h6.2"/>
+    </symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24">
+      <path d="M12 4c3.4.2 5.2 2.8 5.2 6.2 0 2.4.8 3.8 1.6 5H5.2c.8-1.2 1.6-2.6 1.6-5C6.8 6.8 8.6 4.2 12 4z"/>
+      <path d="M10.2 18.6a1.9 1.9 0 0 0 3.6 0"/>
+      <path d="M17.8 5l1.4-1.2 1 1-1.2 1.4"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- ======== MASCOT SNIPPETS (as HTML templates cloned by JS) ======== -->
+<template id="m-idle">
+  <svg viewBox="0 0 120 120" class="anim-idle">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="22" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(18 22 80)"/>
+      <ellipse cx="98" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(-18 98 80)"/>
+      <g class="m-obj">
+        <rect x="46" y="78" width="28" height="22" rx="3" fill="var(--surfaceRaised)" stroke="var(--border)" stroke-width="1"/>
+        <path d="M50 85h20M50 89.5h14M50 94h17" stroke="var(--fgMuted)" stroke-width="1.4" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <ellipse cx="46" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <ellipse cx="74" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <circle cx="44" cy="54" r="1.8" fill="var(--surface)"/>
+      <circle cx="72" cy="54" r="1.8" fill="var(--surface)"/>
+    </g>
+    <path d="M54 73 Q60 77.5 66 73" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+  </svg>
+</template>
+
+<template id="m-listen">
+  <svg viewBox="0 0 120 120" class="anim-listen">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="30" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(32 30 80)"/>
+      <ellipse cx="90" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(-32 90 80)"/>
+      <g class="m-obj">
+        <circle cx="60" cy="88" r="9" fill="var(--surfaceRaised)" stroke="var(--fg)" stroke-width="1.75"/>
+        <path d="M60 97v6" stroke="var(--fg)" stroke-width="1.75" stroke-linecap="round"/>
+        <path d="M55 103h10" stroke="var(--fg)" stroke-width="1.75" stroke-linecap="round"/>
+        <circle class="m-ringg m-ring1" cx="60" cy="88" r="14" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+        <circle class="m-ringg m-ring2" cx="60" cy="88" r="14" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+        <circle class="m-ringg m-ring3" cx="60" cy="88" r="14" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+      </g>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <ellipse cx="46" cy="57" rx="6" ry="8.5" fill="var(--fg)"/>
+      <ellipse cx="74" cy="57" rx="6" ry="8.5" fill="var(--fg)"/>
+      <circle cx="44" cy="53.5" r="1.8" fill="var(--surface)"/>
+      <circle cx="72" cy="53.5" r="1.8" fill="var(--surface)"/>
+    </g>
+    <ellipse cx="60" cy="75" rx="3.2" ry="4" fill="var(--fg)"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+  </svg>
+</template>
+
+<template id="m-read">
+  <svg viewBox="0 0 120 120" class="anim-read">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="24" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(20 24 80)"/>
+      <ellipse cx="96" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(-20 96 80)"/>
+      <g class="m-obj">
+        <rect x="40" y="80" width="30" height="24" rx="3" fill="var(--surfaceRaised)" stroke="var(--border)" stroke-width="1"/>
+        <path d="M44 87h22M44 91.5h15M44 96h19" stroke="var(--fgMuted)" stroke-width="1.4" stroke-linecap="round"/>
+        <rect class="m-scan" x="42" y="88" width="26" height="2.5" rx="1.2" fill="var(--accent)"/>
+        <circle cx="82" cy="74" r="11" fill="var(--surfaceRaised)" stroke="var(--fg)" stroke-width="1.75" opacity="0.9"/>
+        <path d="M90 82l8 8" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <ellipse cx="46" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <ellipse cx="74" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <circle cx="44" cy="54" r="1.8" fill="var(--surface)"/>
+      <circle cx="72" cy="54" r="1.8" fill="var(--surface)"/>
+    </g>
+    <path d="M54 74 Q60 76 66 74" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+  </svg>
+</template>
+
+<template id="m-happy">
+  <svg viewBox="0 0 120 120" class="anim-happy">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="18" cy="72" rx="7" ry="12" fill="var(--accent)" transform="rotate(55 18 72)"/>
+      <ellipse cx="102" cy="72" rx="7" ry="12" fill="var(--accent)" transform="rotate(-55 102 72)"/>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <path d="M40 62 Q46 53 52 62" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M68 62 Q74 53 80 62" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+    </g>
+    <path d="M52 70 Q60 78 68 70" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="35" cy="68" rx="7" ry="4.2" fill="var(--danger)" opacity="0.3"/>
+    <ellipse cx="85" cy="68" rx="7" ry="4.2" fill="var(--danger)" opacity="0.3"/>
+  </svg>
+</template>
+
+<template id="m-sleepy">
+  <svg viewBox="0 0 120 120" class="anim-sleepy">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="22" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(18 22 80)"/>
+      <ellipse cx="98" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(-18 98 80)"/>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <path d="M41 60 Q46 64 51 60" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <path d="M69 60 Q74 64 79 60" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    </g>
+    <ellipse cx="60" cy="74" rx="2.6" ry="3.2" fill="var(--fg)"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <g fill="var(--fgMuted)">
+      <text class="m-z z1" x="90" y="40" font-size="14" font-weight="700" font-family="Be Vietnam Pro">z</text>
+      <text class="m-z z2" x="98" y="30" font-size="11" font-weight="700" font-family="Be Vietnam Pro">z</text>
+      <text class="m-z z3" x="104" y="48" font-size="9" font-weight="700" font-family="Be Vietnam Pro">z</text>
+    </g>
+  </svg>
+</template>
+
+<!-- ======== shared snippets ======== -->
+<template id="sb">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sicons">
+      <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="0.8" fill="currentColor"/><rect x="4.5" y="5" width="3" height="6" rx="0.8" fill="currentColor"/><rect x="9" y="3" width="3" height="8" rx="0.8" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" rx="0.8" fill="currentColor"/></svg>
+      <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 3.5a10 10 0 0 1 13 0"/><path d="M4 6.4a6.5 6.5 0 0 1 8 0"/><path d="M6.6 9.2a2.8 2.8 0 0 1 2.8 0"/></svg>
+      <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity="0.4"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity="0.4"/></svg>
+    </span>
+  </div>
+</template>
+
+<template id="rail">
+  <div class="rail">
+    <div class="ritem" data-rail="today"><span class="mascot-av" data-mascot="idle" data-size="32"></span><span class="ilabel">Today</span></div>
+    <div class="ritem" data-rail="bills"><span class="picon"><span class="blob"></span><svg><use href="#i-bills"/></svg></span><span class="ilabel">Bills</span></div>
+    <div class="ritem" data-rail="travel"><span class="picon"><span class="blob"></span><svg><use href="#i-travel"/></svg></span><span class="ilabel">Travel</span></div>
+    <div class="ritem" data-rail="docs"><span class="picon"><span class="blob"></span><svg><use href="#i-docs"/></svg></span><span class="ilabel">Docs</span></div>
+    <div class="ritem" data-rail="notes"><span class="picon"><span class="blob"></span><svg><use href="#i-notes"/></svg></span><span class="ilabel">Notes</span></div>
+    <div class="ritem" data-rail="taker"><span class="soon">Soon</span><span class="picon"><span class="blob"></span><svg><use href="#i-taker"/></svg></span><span class="ilabel" style="font-size:10.5px">Meetings</span></div>
+    <div class="spacer"></div>
+    <div class="ritem"><span class="picon"><span class="blob"></span><svg><use href="#i-search"/></svg></span><span class="ilabel">Search</span></div>
+    <div class="ritem" style="margin-bottom:14px"><span class="picon"><span class="blob"></span><svg><use href="#i-settings"/></svg></span><span class="ilabel">Settings</span></div>
+  </div>
+</template>
+
+<template id="dock">
+  <div class="dock">
+    <div class="dgrp">
+      <div class="ditem"><span class="picon"><span class="blob"></span><svg><use href="#i-scan"/></svg></span><span>Scan</span></div>
+      <div class="ditem"><span class="picon"><span class="blob"></span><svg><use href="#i-photos"/></svg></span><span>Photos</span></div>
+    </div>
+    <div class="micbig"><span class="picon"><svg><use href="#i-mic"/></svg></span></div>
+    <div class="dgrp">
+      <div class="ditem"><span class="picon"><span class="blob"></span><svg><use href="#i-paste"/></svg></span><span>Paste</span></div>
+      <div class="ditem"><span class="picon"><span class="blob"></span><svg><use href="#i-type"/></svg></span><span>Type</span></div>
+    </div>
+  </div>
+</template>
+
+<!-- ======== SCREEN: TODAY ======== -->
+<template id="scr-today">
+  <div class="main">
+    <div class="dateline">Thursday, 3 December</div>
+    <div class="askbar"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m20 20-3.8-3.8"/></svg>Ask Palmy or search…</div>
+    <div class="palmysays">
+      <div data-mascot="idle" data-size="56"></div>
+      <div>
+        <div class="bubble">
+          <div class="bt">Your water bill was due Tuesday. Paid it already?</div>
+          <div class="chips"><div class="chip fill">Mark paid</div><div class="chip outline">Remind tonight</div></div>
+        </div>
+        <div class="pager"><i class="on"></i><i></i></div>
+      </div>
+    </div>
+    <div class="sect">
+      <div class="sectlabel">This week</div>
+      <div class="shelf">
+        <div class="paper receipt" style="transform:rotate(-1.5deg);margin-right:-12px">
+          <div class="stamp">LATE</div>
+          <div class="rv">Water bill · Hawacom</div>
+          <div class="ramt">186,000 ₫</div>
+          <div class="rsub">Was due Tue, 1 Dec</div>
+        </div>
+        <div class="paper receipt" style="transform:rotate(1.2deg);margin-right:-12px;z-index:1">
+          <div class="rv">Electricity · EVN Hà Nội</div>
+          <div class="ramt">1,284,500 ₫</div>
+          <div class="rsub">Due Mon 7</div>
+          <div class="rbig">4 <span class="rbigl">days</span></div>
+        </div>
+        <div class="paper bpass" style="transform:rotate(-1deg);margin-right:-12px;z-index:2">
+          <div class="bname">Flight VN 255</div>
+          <div class="route">HAN → SGN</div>
+          <div class="tearline"></div>
+          <div class="bwhen">Tue 8 · 07:30</div>
+        </div>
+        <div class="paper receipt" style="transform:rotate(1.5deg);z-index:3">
+          <div class="rv">Internet · FPT</div>
+          <div class="ramt">265,000 ₫</div>
+          <div class="rsub">Due Sat 12</div>
+        </div>
+      </div>
+    </div>
+    <div class="sect">
+      <div class="sectlabel">Just dropped in</div>
+      <div class="page paper procrow">
+        <div data-mascot="read" data-size="40"></div>
+        <div style="flex:1"><div class="mtitle">Reading your scan…</div><div class="pline"><i></i></div></div>
+      </div>
+      <div class="masonry">
+        <div class="page fold paper" style="transform:rotate(-1deg)">
+          <div class="mtitle">VAT invoice</div>
+          <div class="msub">Điện Máy Xanh</div>
+          <div class="msub" style="display:flex;align-items:center;gap:4px"><svg class="ic" style="width:12px;height:12px" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>Check the amount</div>
+          <svg class="squig" width="90" height="6" viewBox="0 0 90 6"><path d="M2 3 C10 1 18 5 26 3 S42 1 50 3 S66 5 74 3 S86 2 88 3"/></svg>
+        </div>
+        <div class="page paper" style="transform:rotate(0.8deg)">
+          <div class="rv" style="font-size:11.5px;color:var(--fgMuted)">Highlands Coffee</div>
+          <div class="ramt" style="font-family:'Be Vietnam Pro';font-size:19px;font-weight:700;margin-top:3px">89,000 ₫</div>
+          <div class="msub">Today, 08:12</div>
+        </div>
+        <div class="page fold paper" style="transform:rotate(-0.6deg)">
+          <div class="mtitle">Passport</div>
+          <div class="msub">Document · Yesterday</div>
+          <svg style="margin-top:8px" width="16" height="12" viewBox="0 0 16 12"><rect x="1" y="1" width="14" height="4" rx="1.5" fill="var(--accentSoft)"/><rect x="3" y="7" width="10" height="2" rx="1" fill="color-mix(in srgb, var(--fgMuted) 30%, transparent)"/></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- ======== SCREEN: VOICE ======== -->
+<template id="scr-voice">
+  <div class="vsheet">
+    <div class="grabber"></div>
+    <div style="display:flex;justify-content:center;margin-top:10px"><div data-mascot="listen" data-size="120"></div></div>
+    <div class="transcript">“Nhắc tôi đóng tiền <span class="dim">internet trước ngày 12”</span></div>
+    <div class="paper writslip page" style="transform:rotate(-0.8deg);width:100%">
+      <div style="font-family:'Be Vietnam Pro';font-size:15px;font-weight:700">Pay internet · FPT Telecom</div>
+      <div class="msub" style="font-size:13px;margin-top:5px">Fri, 11 Dec · 09:00</div>
+      <div class="msub">1 day before it's due</div>
+      <svg class="squig" width="110" height="6" viewBox="0 0 110 6"><path d="M2 3 C12 1 22 5 32 3 S52 1 62 3 S82 5 92 3 S104 2 108 3"/></svg>
+    </div>
+    <div style="display:flex;justify-content:flex-start;margin-top:14px"><div class="langchip">Language: Tiếng Việt</div></div>
+    <div class="vactions">
+      <div class="savebtn">Save</div>
+      <div class="editlink">Edit</div>
+    </div>
+  </div>
+</template>
+
+<!-- ======== SCREEN: DETAIL ======== -->
+<template id="scr-detail">
+  <div class="navbar">
+    <span class="back"><svg class="ic" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Today</span>
+    <span class="navicons">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+    </span>
+  </div>
+  <div class="bigreceipt-wrap">
+    <div class="peekphoto"><i></i><i></i><i></i><div class="origchip">Original</div></div>
+    <div class="bigreceipt">
+      <div class="vendor">EVN Hà Nội</div>
+      <div class="rtitle">Electricity bill · November 2026</div>
+      <div class="amt">1,284,500 ₫</div>
+      <div class="rline"><span class="l">Due date</span><span class="dots"></span><span class="v">Mon, 7 Dec 2026</span></div>
+      <div class="rline"><span class="l">Billing period</span><span class="dots"></span><span class="v">1–30 Nov</span></div>
+      <div class="rline"><span class="l">Issued</span><span class="dots"></span><span class="v">30 Nov 2026</span></div>
+      <div class="checkline">
+        <svg width="64" height="6" viewBox="0 0 64 6"><path d="M2 3 C10 1 18 5 26 3 S42 1 50 3 S60 4 62 3" stroke="var(--fgMuted)" fill="none" stroke-width="1.75" stroke-linecap="round"/></svg>
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+        Check this
+      </div>
+    </div>
+  </div>
+  <div class="peekwrap">
+    <div data-mascot="idle" data-size="28"></div>
+    <div class="peekbubble">
+      <div class="pb">Remind you Saturday at 9?</div>
+      <div class="chips"><div class="chip fill">Yes</div><div class="chip outline">Pick a time</div></div>
+    </div>
+  </div>
+  <div style="margin:26px 22px 0">
+    <div style="font-size:13px;color:var(--fgMuted)">Added Today, 08:40 · Scanned</div>
+    <div style="display:flex;gap:22px;margin-top:12px;font-size:14px;font-weight:600">
+      <span>Mark paid</span><span style="color:var(--danger)">Delete</span>
+    </div>
+  </div>
+</template>
+
+<!-- ======== SCREEN: NOTES ======== -->
+<template id="scr-notes">
+  <div class="main">
+    <div class="notes-title">Notes</div>
+    <div class="notes-count">4 notes</div>
+    <div class="masonry">
+      <div class="sticky paper" style="transform:rotate(-1.2deg);min-height:110px">
+        <div class="mtitle">Ideas for Tết gifts</div>
+        <div class="msub" style="font-size:12.5px;margin-top:5px;line-height:1.45">Tea for bố, scarf for mẹ</div>
+      </div>
+      <div class="sticky paper" style="transform:rotate(0.9deg)">
+        <div class="mtitle">Car service at Honda Mỹ Đình</div>
+        <div class="msub" style="font-size:12.5px;margin-top:5px;line-height:1.45">Ask about brake pads</div>
+      </div>
+      <div class="sticky paper" style="transform:rotate(0.7deg)">
+        <div class="mtitle">Book list</div>
+        <div class="msub" style="font-size:12.5px;margin-top:5px;line-height:1.45">Sapiens, Atomic Habits</div>
+      </div>
+      <div class="sticky paper" style="transform:rotate(-0.8deg)">
+        <div class="mtitle">Voice note</div>
+        <div class="wave"><i style="height:8px"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:20px"></i><i style="height:10px"></i><i style="height:24px"></i><i style="height:14px"></i><i style="height:18px"></i><i style="height:8px"></i><i style="height:15px"></i><i style="height:6px"></i></div>
+        <div class="vdur">0:18</div>
+        <div class="msub" style="font-size:12px;margin-top:5px">“Gọi lại cho anh Tuấn về hợp đồng…”</div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- ======== SCREEN: NOTES EMPTY ======== -->
+<template id="scr-notes-empty">
+  <div class="main">
+    <div class="notes-title">Notes</div>
+    <div class="notes-count">0 notes</div>
+    <div class="emptywrap">
+      <div data-mascot="sleepy" data-size="120"></div>
+      <div class="et">No notes yet.</div>
+      <div class="es">Hold the mic and just talk.</div>
+    </div>
+  </div>
+</template>
+
+<h1>Direction v2 — Marigold Pocket</h1>
+<p class="dir-note">Your things are physical objects in a warm pocket, looked after by a small creature.</p>
+
+<div class="row themed">
+  <figure><div class="frame" data-screen="today"></div><figcaption>Today — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="voice"></div><figcaption>Voice capture — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="detail"></div><figcaption>Item detail — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="notes"></div><figcaption>Notes — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="notes-empty"></div><figcaption>Notes empty — Light</figcaption></figure>
+</div>
+<div class="row themed" data-theme="dark">
+  <figure><div class="frame" data-screen="today"></div><figcaption>Today — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="voice"></div><figcaption>Voice capture — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="detail"></div><figcaption>Item detail — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="notes"></div><figcaption>Notes — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="notes-empty"></div><figcaption>Notes empty — Dark</figcaption></figure>
+</div>
+
+<div class="strip themed">
+  <h2>Palmy states</h2>
+  <div class="states">
+    <div class="state"><div data-mascot="idle" data-size="120"></div><div class="cap">idle — blinks, sprout sways</div></div>
+    <div class="state"><div data-mascot="listen" data-size="120"></div><div class="cap">listening — leans in, mic rings pulse</div></div>
+    <div class="state"><div data-mascot="read" data-size="120"></div><div class="cap">reading — eyes track, scan line passes</div></div>
+    <div class="state"><div data-mascot="happy" data-size="120"></div><div class="cap">happy — squash &amp; stretch, ^ ^ eyes</div></div>
+    <div class="state"><div data-mascot="sleepy" data-size="120"></div><div class="cap">sleepy — eyes closed, z drifts</div></div>
+  </div>
+</div>
+
+<div class="strip themed">
+  <h2>Icons — normal + selected, 24 / 48 pt</h2>
+  <div class="iconstrip" id="iconstrip"></div>
+</div>
+
+<script>
+  // assemble frames
+  const tpl = (id) => document.getElementById(id).content.cloneNode(true);
+  const mascots = { idle:"m-idle", listen:"m-listen", read:"m-read", happy:"m-happy", sleepy:"m-sleepy" };
+  function fillMascots(root) {
+    for (const el of root.querySelectorAll("[data-mascot]")) {
+      const n = document.createElement("div");
+      n.className = el.className;
+      n.style.width = n.style.height = el.dataset.size + "px";
+      n.appendChild(tpl(mascots[el.dataset.mascot]));
+      const svg = n.querySelector("svg");
+      svg.setAttribute("width", el.dataset.size);
+      svg.setAttribute("height", el.dataset.size);
+      el.replaceWith(n);
+    }
+  }
+  function buildRail(sel) { const r = tpl("rail"); if (sel) r.querySelector(`[data-rail="${sel}"]`).classList.add("sel"); return r; }
+
+  for (const frame of document.querySelectorAll(".frame")) {
+    const kind = frame.dataset.screen;
+    frame.appendChild(tpl("sb"));
+    if (kind === "today" || kind === "notes" || kind === "notes-empty") {
+      frame.appendChild(buildRail(kind === "today" ? "today" : "notes"));
+    }
+    if (kind === "voice") {
+      const behind = document.createElement("div");
+      behind.className = "behind";
+      behind.appendChild(tpl("sb").cloneNode(true));
+      behind.appendChild(buildRail("today"));
+      behind.appendChild(tpl("scr-today"));
+      fillMascots(behind);
+      frame.appendChild(behind);
+      const scrim = document.createElement("div");
+      scrim.className = "scrim";
+      frame.appendChild(scrim);
+      frame.appendChild(tpl("scr-voice"));
+    } else {
+      frame.appendChild(tpl("scr-" + kind));
+      if (kind === "today") frame.appendChild(tpl("dock"));
+    }
+    const hi = document.createElement("div");
+    hi.className = "homeind";
+    frame.appendChild(hi);
+    fillMascots(frame);
+  }
+
+  // mascot strips
+  for (const el of document.querySelectorAll(".state [data-mascot]")) {
+    const size = el.dataset.size;
+    el.appendChild(tpl(mascots[el.dataset.mascot]));
+    const svg = el.querySelector("svg");
+    svg.setAttribute("width", size); svg.setAttribute("height", size);
+  }
+
+  // icon strip
+  const icons = ["today","bills","travel","docs","notes","taker","search","settings","scan","photos","paste","type","mic","bell"];
+  const names = { today:"Today", bills:"Bills", travel:"Travel", docs:"Docs", notes:"Notes", taker:"Note taker",
+                  search:"Search", settings:"Settings", scan:"Scan", photos:"Photos", paste:"Paste", type:"Type", mic:"Mic", bell:"Bell" };
+  const strip = document.getElementById("iconstrip");
+  for (const id of icons) {
+    const cell = document.createElement("div");
+    cell.className = "iconcell";
+    cell.innerHTML = `
+      <div class="iconrow">
+        <span class="picon"><span class="blob"></span><svg><use href="#i-${id}"/></svg></span>
+        <span class="picon sel"><span class="blob"></span><svg><use href="#i-${id}"/></svg></span>
+        <span class="picon big"><span class="blob"></span><svg><use href="#i-${id}"/></svg></span>
+        <span class="picon big sel"><span class="blob"></span><svg><use href="#i-${id}"/></svg></span>
+      </div>
+      <div class="icap">${names[id]}</div>`;
+    strip.appendChild(cell);
+  }
+</script>
+</body>
+</html>

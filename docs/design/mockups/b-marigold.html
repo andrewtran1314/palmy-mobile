@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Palmy — B · Marigold</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #FAF9F7;
+    --surface: #FFFFFF;
+    --surfaceRaised: #FFFFFF;
+    --fg: #1A1814;
+    --fgMuted: #625D55;
+    --border: #ECE9E3;
+    --accent: #F2A900;
+    --onAccent: #1A1814;
+    --danger: #C4321C;
+    --r-sm: 8px; --r-md: 12px; --r-lg: 18px;
+  }
+  [data-theme="dark"] {
+    --bg: #121110;
+    --surface: #1B1A18;
+    --surfaceRaised: #24221F;
+    --fg: #EDEAE4;
+    --fgMuted: #A39E95;
+    --border: #2E2B27;
+    --accent: #FFC233;
+    --onAccent: #1A1814;
+    --danger: #FF7B63;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { background: rgba(0,0,0,0.06); }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    padding: 40px 28px;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 14px 4px; color: rgba(0,0,0,0.72); }
+  .dir-note { font-size: 13px; color: rgba(0,0,0,0.60); margin: -8px 0 22px 4px; max-width: 900px; }
+  .row { display: flex; gap: 28px; margin-bottom: 44px; }
+  figure { display: flex; flex-direction: column; gap: 10px; }
+  figcaption { font-size: 12px; color: rgba(0,0,0,0.55); text-align: center; letter-spacing: .02em; }
+
+  .display { font-family: "Be Vietnam Pro", -apple-system, sans-serif; }
+
+  /* ---------- device ---------- */
+  .frame {
+    width: 390px; height: 844px; border-radius: 54px;
+    border: 3px solid rgba(0,0,0,0.85);
+    background: var(--bg); color: var(--fg);
+    position: relative; overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0,0,0,.14);
+  }
+  .statusbar {
+    height: 50px; padding: 12px 30px 0;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 15px; font-weight: 600;
+  }
+  .statusbar .sicons { display: flex; align-items: center; gap: 6px; }
+  .li > .licon:first-child { flex: 0 0 auto; }
+  svg.ic { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+  .largetitle {
+    font-family: "Be Vietnam Pro", -apple-system, sans-serif;
+    font-size: 34px; font-weight: 600; letter-spacing: -0.015em;
+    padding: 6px 16px 6px;
+  }
+
+  .scroll { padding: 0 16px; }
+  .section { margin-top: 6px; }
+  .sectlabel {
+    font-size: 15px; font-weight: 600;
+    color: var(--fg); padding: 0 12px 4px;
+  }
+  .sectlabel.overdue { color: var(--danger); }
+  .group {
+    background: var(--surface); border: 0.5px solid var(--border);
+    border-radius: var(--r-md); overflow: hidden;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .li {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 8px 16px; min-height: 50px;
+  }
+  .li > div:first-child { flex: 1; min-width: 0; }
+  .li + .li { border-top: 0.5px solid var(--border); }
+  .t { font-family: "Be Vietnam Pro", sans-serif; font-size: 16px; font-weight: 500;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 13px; color: var(--fgMuted); margin-top: 3px;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .right { text-align: right; flex-shrink: 0; }
+  .amount {
+    font-family: "Be Vietnam Pro", sans-serif;
+    font-size: 18px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .due { font-size: 12px; color: var(--fgMuted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .due.over { color: var(--danger); }
+  .review { display: flex; align-items: center; gap: 5px; color: var(--fgMuted); font-size: 13px; }
+  .review svg.ic { width: 15px; height: 15px; }
+
+  .skel { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .skel .bar { height: 12px; border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--fgMuted) 22%, transparent); }
+  .skel .w60 { width: 60%; } .skel .w35 { width: 35%; }
+  .skelnote { font-size: 13px; color: var(--fgMuted); margin-top: 2px; }
+
+  /* Next up card — the single bold element */
+  .nextup {
+    background: var(--accent); color: var(--onAccent);
+    border-radius: var(--r-md); padding: 12px 16px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .nextup .nlabel { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  .nextup .ntitle { font-family: "Be Vietnam Pro", sans-serif; font-size: 17px; font-weight: 600; margin-top: 4px; }
+  .nextup .nbig { font-family: "Be Vietnam Pro", sans-serif; font-size: 34px; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .nextup .nsub { font-size: 13px; margin-top: 4px; opacity: .85; font-variant-numeric: tabular-nums; }
+
+  .fab {
+    position: absolute; right: 16px; bottom: 96px;
+    width: 56px; height: 56px; border-radius: 28px;
+    background: var(--accent); color: var(--onAccent);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 20%, transparent);
+  }
+  .fab svg.ic { width: 26px; height: 26px; }
+
+  .tabbar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 83px;
+    background: var(--surface); border-top: 0.5px solid var(--border);
+    display: flex; padding: 10px 8px 0;
+  }
+  .tab {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    gap: 4px; font-size: 10.5px; color: var(--fgMuted);
+  }
+  .tab.sel .pill {
+    background: var(--accent); color: var(--onAccent);
+    border-radius: 999px; padding: 3px 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .homeind {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    width: 134px; height: 5px; border-radius: 3px; background: var(--fg);
+  }
+
+  /* ---------- capture sheet ---------- */
+  .behind { position: absolute; inset: 0; }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,0.38); }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    background: var(--surface); border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding: 10px 0 30px;
+    box-shadow: 0 -8px 30px rgba(0,0,0,0.18);
+  }
+  .grabber { width: 36px; height: 5px; border-radius: 3px;
+    background: color-mix(in srgb, var(--fgMuted) 40%, transparent); margin: 0 auto 12px; }
+  .sheet-title { font-family: "Be Vietnam Pro", sans-serif; font-size: 20px; font-weight: 600; padding: 4px 20px 12px; }
+  .sheet .li { min-height: 52px; }
+  .li + .li { border-top: 0.5px solid var(--border); }
+  .sheet .licon { color: var(--fg); flex-shrink: 0; }
+  .sheet .clip { font-size: 13px; color: var(--fgMuted); margin-top: 2px; }
+  .sheet-foot { font-size: 12px; color: var(--fgMuted); text-align: center; padding: 14px 32px 0; }
+
+  /* ---------- detail ---------- */
+  .navbar {
+    height: 44px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 16px;
+  }
+  .back { display: flex; align-items: center; gap: 2px; color: var(--fg); font-weight: 500; text-decoration: underline; }
+  [data-theme="dark"] .back, [data-theme="dark"] .navicons { color: var(--accent); text-decoration: none; }
+  .back svg.ic { width: 20px; height: 20px; stroke-width: 2; }
+  .navicons { display: flex; gap: 18px; color: var(--fg); align-items: center; }
+  .navicons svg.ic { width: 21px; height: 21px; }
+
+  .dhead { display: flex; gap: 14px; padding: 8px 16px 4px; align-items: center; }
+  .dhead .meta { flex: 1; }
+  .dhead .title { font-family: "Be Vietnam Pro", sans-serif; font-size: 24px; font-weight: 600; }
+  .dhead .subtitle { font-size: 14px; color: var(--fgMuted); margin-top: 4px; }
+  .paper {
+    width: 74px; height: 98px; border-radius: var(--r-sm);
+    background: var(--surfaceRaised); border: 0.5px solid var(--border);
+    padding: 10px 8px; display: flex; flex-direction: column; gap: 6px;
+    flex-shrink: 0;
+  }
+  .paper i { display: block; height: 4px; border-radius: 2px;
+    background: color-mix(in srgb, var(--fgMuted) 30%, transparent); }
+  .paper i:nth-child(2) { width: 80%; } .paper i:nth-child(3) { width: 65%; }
+  .paper i:nth-child(4) { width: 90%; } .paper i:nth-child(5) { width: 50%; }
+
+  .fields .li { min-height: 48px; }
+  .fname { font-size: 14px; color: var(--fgMuted); }
+  .fval { font-family: "Be Vietnam Pro", sans-serif; font-size: 16px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+  .check {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: var(--fgMuted); font-weight: 400;
+  }
+  .check svg.ic { width: 13px; height: 13px; }
+
+  .remcard {
+    background: var(--surfaceRaised); border: 0.5px solid var(--border);
+    border-radius: var(--r-lg); padding: 14px 16px; margin-top: 20px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .remcard .rt { font-family: "Be Vietnam Pro", sans-serif; font-size: 16px; font-weight: 600; }
+  .remcard .rs { font-size: 13px; color: var(--fgMuted); margin-top: 3px; }
+  .rembtns { display: flex; gap: 10px; margin-top: 14px; }
+  .btn-p {
+    flex: 1; height: 44px; border-radius: var(--r-md); background: var(--accent);
+    color: var(--onAccent); display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 600;
+  }
+  .btn-s {
+    flex: 1; height: 44px; border-radius: var(--r-md);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 600; color: var(--fg);
+    background: color-mix(in srgb, var(--fgMuted) 12%, transparent);
+  }
+</style>
+</head>
+<body>
+<h1>Direction B — Marigold</h1>
+<p class="dir-note">A bright, warm daily companion; the boldness is a single marigold "Next up" card at the top of Home.</p>
+
+<!-- ============================ HOME ============================ -->
+<template id="home">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sicons">
+      <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="0.8" fill="currentColor"/><rect x="4.5" y="5" width="3" height="6" rx="0.8" fill="currentColor"/><rect x="9" y="3" width="3" height="8" rx="0.8" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" rx="0.8" fill="currentColor"/></svg>
+      <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 3.5a10 10 0 0 1 13 0"/><path d="M4 6.4a6.5 6.5 0 0 1 8 0"/><path d="M6.6 9.2a2.8 2.8 0 0 1 2.8 0"/></svg>
+      <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity="0.4"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity="0.4"/></svg>
+    </span>
+  </div>
+  <div class="largetitle">Home</div>
+  <div class="scroll">
+    <div class="nextup">
+      <div class="nlabel">Next up</div>
+      <div class="ntitle">Electricity bill · EVN Hà Nội</div>
+      <div class="nbig">in 4 days</div>
+      <div class="nsub">Due Mon, 7 Dec · 1,284,500 ₫</div>
+    </div>
+    <div class="section">
+      <div class="sectlabel overdue">Overdue</div>
+      <div class="group">
+        <div class="li">
+          <div><div class="t">Water bill</div><div class="sub">Hawacom</div></div>
+          <div class="right"><div class="amount">186,000 ₫</div><div class="due over">Was due Tue, 1 Dec</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="section">
+      <div class="sectlabel">Coming up</div>
+      <div class="group">
+        <div class="li">
+          <div><div class="t">Flight VN 255</div><div class="sub">Hanoi → Ho Chi Minh City</div></div>
+          <div class="right"><div class="due" style="font-size:13px;color:var(--fg)">Tue, 8 Dec · 07:30 (HAN)</div></div>
+        </div>
+        <div class="li">
+          <div><div class="t">Internet</div><div class="sub">FPT Telecom</div></div>
+          <div class="right"><div class="amount">265,000 ₫</div><div class="due">Due Sat, 12 Dec</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="section">
+      <div class="sectlabel">Recently added</div>
+      <div class="group">
+        <div class="li">
+          <div class="skel"><div class="bar w60"></div><div class="bar w35"></div></div>
+          <div class="skelnote">Reading your scan…</div>
+        </div>
+        <div class="li">
+          <div><div class="t">Highlands Coffee</div><div class="sub">Receipt</div></div>
+          <div class="right"><div class="amount">89,000 ₫</div><div class="due">Today, 08:12</div></div>
+        </div>
+        <div class="li">
+          <div><div class="t">VAT invoice</div><div class="sub">Điện Máy Xanh · <svg class="ic" style="width:13px;height:13px;display:inline-block;vertical-align:-2px" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg> Needs review</div></div>
+        </div>
+        <div class="li">
+          <div><div class="t">Passport</div><div class="sub">Document</div></div>
+          <div class="right"><div class="due">Yesterday</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="fab"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></div>
+  <div class="tabbar">
+    <div class="tab sel"><span class="pill"><svg class="ic" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>Home</span></div>
+    <div class="tab"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search</div>
+    <div class="tab"><svg class="ic" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Reminders</div>
+  </div>
+  <div class="homeind"></div>
+</template>
+
+<!-- ============================ SHEET ============================ -->
+<template id="sheet">
+  <div class="grabber"></div>
+  <div class="sheet-title">Add to Palmy</div>
+  <div class="li">
+    <div class="licon"><svg class="ic" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></div>
+    <div class="t" style="flex:1">Scan document</div>
+  </div>
+  <div class="li">
+    <div class="licon"><svg class="ic" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></div>
+    <div class="t" style="flex:1">Choose photos</div>
+  </div>
+  <div class="li">
+    <div class="licon"><svg class="ic" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg></div>
+    <div style="flex:1"><div class="t">Paste</div><div class="clip">Mã đặt chỗ: QH7K2P…</div></div>
+  </div>
+  <div class="li">
+    <div class="licon"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
+    <div class="t" style="flex:1">Write a note</div>
+  </div>
+  <div class="sheet-foot">Works offline. Palmy reads it when you're back online.</div>
+</template>
+
+<!-- ============================ DETAIL ============================ -->
+<template id="detail">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sicons">
+      <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="0.8" fill="currentColor"/><rect x="4.5" y="5" width="3" height="6" rx="0.8" fill="currentColor"/><rect x="9" y="3" width="3" height="8" rx="0.8" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" rx="0.8" fill="currentColor"/></svg>
+      <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 3.5a10 10 0 0 1 13 0"/><path d="M4 6.4a6.5 6.5 0 0 1 8 0"/><path d="M6.6 9.2a2.8 2.8 0 0 1 2.8 0"/></svg>
+      <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity="0.4"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity="0.4"/></svg>
+    </span>
+  </div>
+  <div class="navbar">
+    <span class="back"><svg class="ic" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Home</span>
+    <span class="navicons">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+    </span>
+  </div>
+  <div class="dhead">
+    <div class="meta">
+      <div class="title">Electricity bill</div>
+      <div class="subtitle">EVN Hà Nội · November 2026</div>
+    </div>
+    <div class="paper"><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div class="scroll">
+    <div class="section fields">
+      <div class="sectlabel">Details</div>
+      <div class="group">
+        <div class="li"><span class="fname">Amount</span><span class="fval" style="font-weight:600">1,284,500 VND</span></div>
+        <div class="li"><span class="fname">Due date</span><span class="fval">Mon, 7 Dec 2026</span></div>
+        <div class="li"><span class="fname">Vendor</span><span class="fval">EVN Hà Nội</span></div>
+        <div class="li"><span class="fname">Billing period</span><span class="fval">1–30 Nov</span></div>
+        <div class="li">
+          <span class="fname">Issued</span>
+          <span class="fval">30 Nov 2026&nbsp;&nbsp;<span class="check"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>Check this</span></span>
+        </div>
+      </div>
+    </div>
+    <div class="remcard">
+      <div class="rt">Remind me Sat, 5 Dec at 09:00</div>
+      <div class="rs">2 days before the due date</div>
+      <div class="rembtns">
+        <div class="btn-p">Add reminder</div>
+        <div class="btn-s">Not now</div>
+      </div>
+    </div>
+  </div>
+  <div class="homeind"></div>
+</template>
+
+<div class="row">
+  <figure><div class="frame" data-screen="home"></div><figcaption>Home — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="capture"></div><figcaption>Capture — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="detail"></div><figcaption>Item detail — Light</figcaption></figure>
+</div>
+<div class="row" data-theme="dark">
+  <figure><div class="frame" data-screen="home"></div><figcaption>Home — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="capture"></div><figcaption>Capture — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="detail"></div><figcaption>Item detail — Dark</figcaption></figure>
+</div>
+
+<script>
+  const home = document.getElementById("home");
+  const sheet = document.getElementById("sheet");
+  const detail = document.getElementById("detail");
+  for (const frame of document.querySelectorAll(".frame")) {
+    const kind = frame.dataset.screen;
+    if (kind === "home" || kind === "capture") {
+      const behind = document.createElement("div");
+      behind.className = "behind";
+      behind.appendChild(home.content.cloneNode(true));
+      frame.appendChild(behind);
+      if (kind === "capture") {
+        const scrim = document.createElement("div");
+        scrim.className = "scrim";
+        frame.appendChild(scrim);
+        const sh = document.createElement("div");
+        sh.className = "sheet";
+        sh.appendChild(sheet.content.cloneNode(true));
+        frame.appendChild(sh);
+      }
+    } else {
+      frame.appendChild(detail.content.cloneNode(true));
+    }
+  }
+</script>
+</body>
+</html>

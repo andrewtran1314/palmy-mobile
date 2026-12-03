@@ -1,0 +1,146 @@
+# Palmy v2 direction — "Marigold Pocket"
+
+Owner feedback on round 1: Marigold colours are right; the layout is a default list and not beautiful enough. Wants it beautiful from day one, a mascot, non-classic icons, a left sidebar for sections (Notes, Note taker, …), a voice button to save by speaking, and real creativity beyond default buttons.
+
+One line: **your things are physical objects in a warm pocket, looked after by a small creature.** Bills look like torn receipts, flights like boarding passes, notes like sticky notes. Palmy, the mascot, talks to you about what needs attention.
+
+## Round 3 overrides (owner feedback on round 2 — these win over sections below)
+
+Owner: mascot is good; components feel too cartoonish; sidebar should normally be hidden; icons not good enough — find better, more beautiful ones.
+
+**R3.1 Navigation: hidden drawer, not a fixed rail.** Replaces section 4.
+- Hidden by default. Content gets the full 390 width.
+- Open by tapping the Palmy avatar (36 pt, top-left of the Today header, idle state) or swiping right from the left edge on root screens (no conflict with Back, root screens have none).
+- Drawer: 300 pt panel from the left, `surface`, content behind dims (fg 30%) and shifts right 24 pt. Header: Palmy 40 + "Palmy" + "Thursday, 3 December". Rows 52 pt: icon 24 + label 17 + trailing count in fgMuted (Bills 3, Travel 1, Docs 2, Notes 4); "Meetings" row with a "Soon" pill. Current row: accentSoft background, radius 12. Footer rows: Search, Settings.
+- Category screens (Notes etc.) show the Palmy avatar top-left too, so the drawer is always one tap away.
+
+**R3.2 Tone down: refined paper, one playful character.** The mascot is the only cartoon element. Everything else is calm, precise, premium.
+- No rotations on any card. No rough-edged stamps. No pencil squiggles. No curled corners.
+- Bills keep one paper cue only: a thin perforation line (dashed `border`, with two 6 pt semicircle notches at its ends) separating the amount area from the meta area. No zigzag edges.
+- Boarding pass keeps its side notches + dashed tear line (functional, elegant).
+- Notes are plain cards: radius 12, hairline border, title 16/600 + 2–3 lines body. The voice note card keeps its waveform (accent bars) + duration.
+- Overdue = a status pill "Overdue · 2 days" (12/600, danger text on dangerSoft), not a stamp. "Check this" = small pill (fgMuted text on border-tinted fill) with an info icon.
+- Shadows: hairline border + `0 1px 2px` fg/6 only. Radius family 8 / 12 / 18.
+- Palmy-says bubble: `surfaceRaised`, hairline border, radius 18 with a 6 pt tail; text 16/600 BVP; chips 36 pt. Mascot 44 beside it.
+- This week shelf: cards 168×140, upright, 12 pt gap, third card peeks. Card: kind label 12 fgMuted with icon 16, title 15/600, amount 22/600 BVP tabular, bottom row "Mon 7" left + countdown "in 4 days" right (accent-ink: fg 600 on accentSoft pill for ≤ 7 days).
+- Just dropped in: one consistent 2-column grid, equal card heights per row (no masonry), processing card full width with the reading mascot 40.
+- Item detail: the receipt becomes a clean card (radius 18) with the perforation line under the amount; dotted leaders stay (they read well); original photo is a thumbnail (64×84, radius 8) top-right of the card, tap to open.
+- Dock: stays (surface pill, raised marigold mic) — it's the signature interaction.
+
+**R3.3 Icons: pick from proven, beautiful libraries.** Drop the hand-drawn set. Build a comparison sheet of 3 candidate libraries rendered with the same 16 glyphs (Today, Bills, Travel, Docs, Notes, Meetings, Search, Settings, Scan, Photos, Paste, Type, Mic, Bell, Calendar, Receipt), each in normal and selected state, at 24 and 32 pt, light + dark, plus one Today frame using that set:
+- **Solar** (480 Design, CC BY 4.0) — "Bold Duotone" for selected, "Linear" for normal. Duotone layer in accent.
+- **Phosphor** (MIT) — "Duotone" for selected, "Regular" for normal; official SwiftUI package.
+- **Hugeicons Free** (MIT) — "Stroke Rounded"; selected = same glyph with accentSoft circle behind.
+Source the SVGs via the Iconify API (`https://api.iconify.design/<prefix>/<name>.svg`, prefixes `solar`, `ph`, `hugeicons`), saved locally under `docs/design/mockups/icons/<set>/`. Owner picks one set; the app ships only that set (SVG → asset catalog, template rendering).
+
+Mode: still Operate, so every creative choice must make the information faster to read, not slower. Information order on Today stays: needs attention → this week → just added.
+
+## 1. Tokens (Marigold, unchanged hexes + roles)
+
+| Role | Light | Dark |
+|---|---|---|
+| bg | `#FAF9F7` | `#121110` |
+| surface | `#FFFFFF` | `#1B1A18` |
+| surfaceRaised (paper) | `#FFFFFF` | `#24221F` |
+| fg (ink) | `#1A1814` | `#EDEAE4` |
+| fgMuted | `#625D55` | `#A39E95` |
+| border | `#ECE9E3` | `#2E2B27` |
+| accent (marigold) | `#F2A900` | `#FFC233` |
+| onAccent | `#1A1814` | `#1A1814` |
+| danger | `#C4321C` | `#FF7B63` |
+
+No new hexes. Derived tints only via `color-mix` of these tokens:
+- `accentSoft` = accent 28% over bg (icon blobs, selected rail item, mascot shadow)
+- `dangerSoft` = danger 14% over bg (late stamp fill)
+- `paperShadow` = `0 1px 0 border, 0 6px 14px` fg/7 — the only shadow, used on paper objects so they sit on the desk.
+
+Type: **Be Vietnam Pro** (600/700) for titles, amounts, countdowns and the mascot's speech; **SF Pro Text** for body and fields. Scale 12/14/16/20/24/32/40. Amounts and dates tabular.
+
+Radius: 8 controls, 12 cards, 18 sheets; paper objects use their own shapes (below), not generic radius.
+
+## 2. Mascot — Palmy
+
+- Body: a soft marigold seed/mochi shape (slightly wider at the bottom, like it is sitting), flat `accent` fill, no outline.
+- A single small palm-leaf sprout on top, drawn as an ink (`fg`) line with an `accent` leaf — this is the silhouette people remember.
+- Face: two ink oval eyes, a tiny mouth line; blush = `danger` at 25%.
+- Two stubby arms that hold things (a slip, a mic, a magnifier). Arms are what make it useful, not decorative: it holds the thing the screen is about.
+- Sizes: 28 (inline avatar), 56 (speech row), 120 (voice screen, empty states).
+- States (each a separate drawing + loop, all respect reduced motion):
+  - **idle**: blinks every ~4 s, sprout sways 3°.
+  - **listening**: leans forward, eyes wide, 3 concentric rings pulse from the mic it holds, amplitude follows the voice level.
+  - **reading** (processing a capture): eyes move left-right behind a tiny magnifier, a scan line passes over the slip it holds.
+  - **happy** (saved / done): squash 0.92 → stretch 1.06 → settle, eyes become `^ ^`.
+  - **sleepy** (empty states, night): eyes closed lines, small "z" drifting.
+- Implementation in the app: drawn in SwiftUI `Shape`/`Canvas`, animated with `PhaseAnimator`/`KeyframeAnimator` and springs. No Rive/Lottie dependency in MVP (can swap to a Rive state machine later if we hire an illustrator).
+
+## 3. Icons — custom "pocket" set
+
+Not a stock library. A small custom set drawn on a 24 grid:
+- 1.75 px ink stroke, round caps/joins, slightly imperfect hand-drawn curves (no perfect circles).
+- Each icon has one `accentSoft` blob drawn offset 2 px down-right behind the stroke, like a riso print slightly off-register. Selected state: blob becomes full `accent`.
+- Set: Today (sun rising out of a pocket), Bills (receipt with zigzag tear), Travel (boarding pass with notch), Docs (page with folded corner and a clip), Notes (sticky note with curled corner), Meetings / Note taker (two overlapping speech bubbles with a waveform), Search (magnifier with a sparkle), Settings (a small knob/dial, not a gear), Scan (corner brackets around a page), Photos (two stacked polaroids), Paste (clipboard with a tab), Type (pencil writing a squiggle), Mic (round mic with a sound wave), Bell (bell with a tiny tick).
+- Fallback when a glyph is missing: Phosphor (official SwiftUI package), Regular weight, re-coloured to the same stroke + blob treatment. Never mix in SF Symbols for content icons (system chrome like the back chevron can stay native).
+
+## 4. Navigation — left rail
+
+- A slim left rail, 64 pt wide, full height, `surface` with a hairline right border. Always visible on Today and category screens; hidden on Item detail and Voice.
+- Top: Palmy mascot avatar (28) = Today. Then: Bills, Travel, Docs, Notes, Note taker. Bottom: Search, Settings.
+- Each item: 48×56 target, icon + 11 pt label under it. Selected: full accent blob + label in fg 600. Others: label fgMuted.
+- Note taker shows a small "Soon" tag (meetings are phase 3); tapping it opens a teaser with the sleepy mascot, not a dead end.
+- The rail is fixed in MVP (no collapse).
+- Rationale vs. iOS bottom tabs: the owner asked for a sidebar; we keep thumb reach by putting all capture actions in the bottom dock (section 6), so the rail is for browsing, not for frequent actions.
+
+## 5. Today (Home) — a desk, not a list
+
+Main column (390 − 64 = 326 pt wide, 16 pt side padding):
+
+1. **Header**: small date line "Thursday, 3 December" (fgMuted, 14), then the **Ask bar**: a pill "Ask Palmy or search…" with the search icon (opens Search).
+2. **Palmy says** (needs attention): mascot (56, idle, holding a tiny slip) beside a speech bubble on `surfaceRaised`:
+   - "Your water bill was due Tuesday. Paid it already?" — buttons as two inline chips: "Mark paid" (accent fill) · "Remind tonight" (outline).
+   - Under it a second, smaller bubble that can be swiped: "Electricity is due Monday. I'll remind you Saturday at 9." — chip "Sounds good" · "Change".
+   - The bubble is the overdue + suggested-reminder UI. One bubble visible at a time, a "1 of 2" dot pager.
+3. **This week** — a horizontal shelf of paper objects (scrolls sideways, cards ~150×190, slightly overlapping by 12 pt, each rotated −1.5°…+1.5°):
+   - Water bill: receipt slip with zigzag top edge, big "186,000 ₫", rubber stamp "LATE" — rotated −8°, `danger` 2 px border + `dangerSoft` fill, slightly rough edge. (The stamp is the only ALL-CAPS word in the app; it's a stamp, not a label.)
+   - Electricity bill: receipt slip, "1,284,500 ₫", "Mon 7", countdown "4 days" in Be Vietnam Pro 32.
+   - Flight VN 255: boarding pass with side notches and dashed tear line, "HAN → SGN", "Tue 8 · 07:30".
+   - Internet: receipt slip, "265,000 ₫", "Sat 12".
+4. **Just dropped in** — a 2-column staggered grid (masonry heights by content):
+   - Processing: a slip held by the mascot in **reading** state, "Reading your scan…".
+   - Highlands Coffee: small receipt, "89,000 ₫", "08:12".
+   - VAT invoice (Điện Máy Xanh): page with folded corner, a pencil-squiggle underline under "Check the amount" (fgMuted).
+   - Passport: document page with a clip, "Yesterday".
+5. **Bottom dock** (thumb zone, floats 12 pt above the home indicator, spans the main column): a `surface` pill with Scan · Photos on the left, a large 64 pt marigold **Mic** in the middle that rises 12 pt above the pill, Paste · Type on the right. Tap mic = start listening; press-and-hold = talk while held. Light haptic on start/stop.
+
+## 6. Voice capture
+
+Full-screen sheet over the dimmed desk (no blur):
+- Big mascot (120) in **listening** state holding the mic, rings follow the voice.
+- Live transcript in Be Vietnam Pro 24, words appear as spoken: "Nhắc tôi đóng tiền internet trước ngày 12".
+- Below, Palmy's understanding as a paper object being "written": a reminder slip "Pay internet · FPT Telecom" / "Fri, 11 Dec · 09:00" / "1 day before it's due".
+- Actions: "Save" (accent, big, bottom) and "Edit" (text), plus a small "Language: Tiếng Việt" switcher chip.
+- When saved: mascot **happy**, the slip flies down into the desk (the one orchestrated motion in the app).
+
+## 7. Item detail — the paper itself
+
+- The bill is shown as one big receipt (zigzag top and bottom edges) on the desk, with the scanned photo peeking behind it (tap to flip to the original).
+- Inside the receipt: vendor "EVN Hà Nội", title "Electricity bill · November 2026", the amount huge (Be Vietnam Pro 40), then receipt lines with dotted leaders: Due date ……… Mon, 7 Dec 2026 / Billing period ……… 1–30 Nov / Issued ……… 30 Nov 2026 with a pencil squiggle under it + "Check this".
+- A stamp "Reminder · Sat 5 Dec 09:00" in ink outline sits on the receipt once added; before that, Palmy (28) peeks from the receipt edge with a bubble "Remind you Saturday at 9?" chips "Yes" · "Pick a time".
+- Top: native back chevron "Today", share, more.
+
+## 8. Notes (a category screen)
+
+- Rail selected = Notes. Title "Notes" (Be Vietnam Pro 32) + count.
+- Sticky notes in a 2-column staggered grid, paper `surfaceRaised`, curled corner, slight rotation, handwritten-feel is NOT used — text stays SF Pro (readability).
+- Content: "Ideas for Tết gifts — tea for bố, scarf for mẹ", "Car service at Honda Mỹ Đình, ask about brake pads", "Book list: Sapiens, Atomic Habits", a voice note card with a waveform and "0:18" and its transcript first line "Gọi lại cho anh Tuấn về hợp đồng…".
+- Empty-state preview (small inset frame or as a 2nd variant): sleepy mascot "No notes yet. Hold the mic and just talk." 
+
+## 9. Motion
+
+- UI: SwiftUI springs (response 0.35, damping 0.85), transform/opacity only, 200–350 ms.
+- One orchestrated moment: a new capture drops into the desk (slip falls in with a little rotation and the shelf makes room).
+- Mascot loops are subtle and stop when the screen is not visible; Reduce Motion → static poses.
+- Haptics: mic start/stop, Save, Mark paid.
+
+## 10. What we deliberately keep standard
+
+Native back gesture and chevron, native share sheet, native date/time pickers, system text fields and keyboard, Dynamic Type, VoiceOver labels on every paper object ("Electricity bill, 1,284,500 dong, due Monday 7 December, in 4 days").

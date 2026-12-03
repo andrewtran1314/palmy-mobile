@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Palmy — v3 · Marigold Pocket (refined)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #FAF9F7; --surface: #FFFFFF; --surfaceRaised: #FFFFFF;
+    --fg: #1A1814; --fgMuted: #625D55; --border: #ECE9E3;
+    --accent: #F2A900; --onAccent: #1A1814; --danger: #C4321C;
+  }
+  [data-theme="dark"] {
+    --bg: #121110; --surface: #1B1A18; --surfaceRaised: #24221F;
+    --fg: #EDEAE4; --fgMuted: #A39E95; --border: #2E2B27;
+    --accent: #FFC233; --onAccent: #1A1814; --danger: #FF7B63;
+  }
+  .themed {
+    --accentSoft: color-mix(in srgb, var(--accent) 28%, var(--bg));
+    --dangerSoft: color-mix(in srgb, var(--danger) 14%, var(--bg));
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { background: rgba(0,0,0,0.06); }
+  body { font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; padding: 40px 28px; -webkit-font-smoothing: antialiased; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px 4px; color: rgba(0,0,0,0.72); }
+  .dir-note { font-size: 13px; color: rgba(0,0,0,0.60); margin: 0 0 26px 4px; max-width: 1100px; }
+  .row { display: flex; gap: 24px; margin-bottom: 46px; }
+  figure { display: flex; flex-direction: column; gap: 10px; }
+  figcaption { font-size: 12px; color: rgba(0,0,0,0.55); text-align: center; }
+
+  .frame { width: 390px; height: 844px; border-radius: 54px; border: 3px solid rgba(0,0,0,0.85);
+    background: var(--bg); color: var(--fg); position: relative; overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.14); flex-shrink: 0; }
+  .statusbar { height: 54px; padding: 14px 30px 0; display: flex; align-items: center; justify-content: space-between;
+    font-size: 15px; font-weight: 600; }
+  .statusbar .sicons { display: flex; align-items: center; gap: 6px; }
+  .homeind { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    width: 134px; height: 5px; border-radius: 3px; background: var(--fg); z-index: 30; }
+  svg.ic { stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+  .hcard { background: var(--surfaceRaised); border: 0.5px solid var(--border); border-radius: 12px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent); }
+
+  .main { position: absolute; left: 0; right: 0; top: 54px; bottom: 0; padding: 0 16px; }
+  .hdrow { display: flex; align-items: center; gap: 12px; }
+  .dateline { font-size: 14px; color: var(--fgMuted); }
+  .askbar { margin-top: 12px; height: 40px; border-radius: 20px; background: var(--surface);
+    border: 0.5px solid var(--border); display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    color: var(--fgMuted); font-size: 15px; }
+
+  .palmysays { display: flex; gap: 10px; margin-top: 14px; align-items: flex-end; }
+  .bubble { background: var(--surfaceRaised); border: 0.5px solid var(--border); border-radius: 18px;
+    padding: 12px 14px; flex: 1; position: relative; }
+  .bubble::before { content: ""; position: absolute; left: -5px; bottom: 14px; width: 12px; height: 12px;
+    background: var(--surfaceRaised); transform: rotate(45deg); border-radius: 3px;
+    border-left: 0.5px solid var(--border); border-bottom: 0.5px solid var(--border); }
+  .bubble .bt { font-family: "Be Vietnam Pro", sans-serif; font-size: 16px; font-weight: 600; line-height: 1.35; }
+  .chips { display: flex; gap: 8px; margin-top: 10px; }
+  .chip { height: 36px; border-radius: 8px; padding: 0 14px; white-space: nowrap;
+    display: flex; align-items: center; font-size: 14px; font-weight: 600; }
+  .chip.fill { background: var(--accent); color: var(--onAccent); }
+  .chip.outline { border: 1px solid var(--border); color: var(--fg); }
+  .pager { display: flex; gap: 5px; margin-top: 8px; }
+  .pager i { width: 5px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--fgMuted) 40%, transparent); }
+  .pager i.on { background: var(--fgMuted); }
+
+  .sect { margin-top: 16px; }
+  .sectlabel { font-size: 15px; font-weight: 600; margin: 0 4px 8px; }
+  .shelf { display: flex; gap: 12px; margin-right: -16px; overflow: hidden; padding-left: 4px; }
+  .wcard { width: 168px; height: 140px; flex-shrink: 0; padding: 12px; display: flex; flex-direction: column; }
+  .kindrow { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fgMuted); }
+  .wcard .wt { font-size: 15px; font-weight: 600; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wcard .wamt { font-family: "Be Vietnam Pro", sans-serif; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .wcard .wbot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+  .wcard .wdate { font-size: 12px; color: var(--fgMuted); font-variant-numeric: tabular-nums; }
+  .countpill { font-size: 12px; font-weight: 600; color: var(--fg);
+    background: var(--accentSoft); border-radius: 10px; padding: 3px 8px; font-variant-numeric: tabular-nums; }
+  .overduepill { display: inline-flex; align-items: center; font-size: 12px; font-weight: 600;
+    color: var(--danger); background: var(--dangerSoft); border-radius: 10px; padding: 3px 8px; margin-top: 6px; }
+  .route { font-family: "Be Vietnam Pro", sans-serif; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .jcard { padding: 12px; min-height: 76px; }
+  .jcard .jt { font-size: 15px; font-weight: 600; }
+  .jcard .js { font-size: 12px; color: var(--fgMuted); margin-top: 3px; }
+  .jcard .jamt { font-family: "Be Vietnam Pro", sans-serif; font-size: 17px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .checkpill { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600;
+    color: var(--fgMuted); background: color-mix(in srgb, var(--border) 55%, var(--surfaceRaised));
+    border-radius: 9px; padding: 2px 8px; margin-top: 7px; }
+  .checkpill svg { width: 12px; height: 12px; }
+  .procrow { display: flex; align-items: center; gap: 10px; height: 66px; padding: 0 14px; margin-bottom: 10px; }
+  .pline { height: 2px; border-radius: 1px; background: var(--accentSoft); margin-top: 10px; overflow: hidden; }
+  .pline i { display: block; width: 38%; height: 100%; border-radius: 1px; background: var(--accent); }
+
+  .dock { position: absolute; left: 12px; right: 12px; bottom: 26px; height: 64px;
+    background: var(--surface); border-radius: 32px; border: 0.5px solid var(--border);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 20px; z-index: 10; }
+  .dock .dgrp { display: flex; gap: 20px; align-items: center; }
+  .dock .ditem { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--fg); }
+  .dock .ditem span { font-size: 9.5px; color: var(--fgMuted); }
+  .dock .micbig { width: 64px; height: 64px; border-radius: 32px; background: var(--accent); color: var(--onAccent);
+    display: flex; align-items: center; justify-content: center; margin-top: -12px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent); }
+
+  .scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--fg) 30%, transparent); z-index: 14; }
+  .shift { transform: translateX(24px); }
+  .drawer { position: absolute; left: 0; top: 0; bottom: 0; width: 300px; z-index: 15;
+    background: var(--surface); display: flex; flex-direction: column; padding: 54px 12px 0;
+    border-right: 0.5px solid var(--border); }
+  .drawer .dhead { display: flex; align-items: center; gap: 10px; padding: 10px 12px 16px; }
+  .drawer .dhead .dn { font-family: "Be Vietnam Pro"; font-size: 20px; font-weight: 700; }
+  .drawer .dhead .dd { font-size: 12.5px; color: var(--fgMuted); margin-top: 2px; }
+  .drow { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 12px; border-radius: 12px; }
+  .drow .dl { font-size: 17px; flex: 1; }
+  .drow .cnt { font-size: 13px; color: var(--fgMuted); font-variant-numeric: tabular-nums; }
+  .drow.sel { background: var(--accentSoft); }
+  .drow.sel .dl { font-weight: 600; }
+  .drow .soonp { font-size: 10px; font-weight: 600; color: var(--fg); background: var(--accentSoft);
+    border-radius: 8px; padding: 2px 8px; }
+  .dfoot { margin-top: auto; border-top: 0.5px solid var(--border); padding-top: 8px; margin-bottom: 20px; }
+  .selic { display: inline-flex; }
+  .selic svg [opacity], .selic svg [fill-opacity] { fill: var(--accent) !important; opacity: 1 !important; fill-opacity: 1 !important; }
+
+  .vscrim { position: absolute; left: 0; right: 0; top: 0; height: 60px;
+    background: color-mix(in srgb, var(--fg) 30%, transparent); z-index: 8; }
+  .vsheet { position: absolute; left: 0; right: 0; top: 60px; bottom: 0; z-index: 9;
+    background: var(--surface); border-radius: 18px 18px 0 0; display: flex; flex-direction: column;
+    padding: 10px 24px 34px; }
+  .grabber { width: 36px; height: 5px; border-radius: 3px;
+    background: color-mix(in srgb, var(--fgMuted) 40%, transparent); margin: 0 auto; }
+  .transcript { font-family: "Be Vietnam Pro", sans-serif; font-size: 24px; font-weight: 600;
+    line-height: 1.4; margin-top: 26px; text-align: left; }
+  .transcript .dim { color: var(--fgMuted); }
+  .writslip { margin-top: 24px; padding: 14px; }
+  .vactions { margin-top: auto; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .savebtn { width: 100%; height: 52px; border-radius: 12px; background: var(--accent); color: var(--onAccent);
+    font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    font-family: "Be Vietnam Pro", sans-serif; }
+  .editlink { font-size: 15px; color: var(--fg); font-weight: 600; }
+  .langchip { font-size: 12px; color: var(--fgMuted); border: 0.5px solid var(--border);
+    border-radius: 14px; padding: 4px 12px; background: var(--surface); }
+
+  .navbar { height: 44px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 16px; position: relative; z-index: 6; }
+  .back { display: flex; align-items: center; gap: 2px; font-weight: 500; }
+  .back svg.ic { width: 20px; height: 20px; stroke-width: 2; }
+  .navicons { display: flex; gap: 18px; align-items: center; }
+  .navicons svg { width: 21px; height: 21px; }
+  .bigcard { margin: 12px 20px 0; border-radius: 18px; padding: 16px 16px 14px; position: relative; }
+  .thumb { position: absolute; top: 14px; right: 14px; width: 64px; height: 84px; border-radius: 8px;
+    background: var(--surfaceRaised); border: 0.5px solid var(--border); padding: 9px;
+    display: flex; flex-direction: column; gap: 5px; }
+  .thumb i { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--fgMuted) 35%, transparent); }
+  .thumb i:nth-child(2){width:75%} .thumb i:nth-child(3){width:55%}
+  .thumb .origchip { position: absolute; bottom: -7px; left: 8px; font-size: 9px; font-weight: 600;
+    color: var(--fgMuted); background: var(--surface); border: 0.5px solid var(--border);
+    border-radius: 6px; padding: 1px 6px; }
+  .bigcard .vendor { font-size: 14px; color: var(--fgMuted); }
+  .bigcard .rtitle { font-family: "Be Vietnam Pro"; font-size: 17px; font-weight: 600; margin-top: 3px; max-width: 230px; }
+  .bigcard .amt { font-family: "Be Vietnam Pro"; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 12px 0 6px; }
+  .perf { position: relative; border-top: 1.5px dashed var(--border); margin: 12px -16px 8px; }
+  .perf::before, .perf::after { content: ""; position: absolute; top: -7px; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--bg); border: 0.5px solid var(--border); }
+  .perf::before { left: -6.5px; } .perf::after { right: -6.5px; }
+  .rline { display: flex; align-items: baseline; font-size: 14px; margin-top: 9px; }
+  .rline .l { color: var(--fgMuted); }
+  .rline .dots { flex: 1; border-bottom: 1.5px dotted color-mix(in srgb, var(--fgMuted) 45%, transparent); margin: 0 6px; transform: translateY(-3px); }
+  .rline .v { font-variant-numeric: tabular-nums; }
+  .peekwrap { position: relative; margin: -14px 20px 0; display: flex; align-items: flex-end; gap: 8px; z-index: 5; }
+  .peekbubble { background: var(--surfaceRaised); border: 0.5px solid var(--border); border-radius: 18px;
+    border-top-left-radius: 6px; padding: 10px 12px; flex: 1; box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent); }
+  .peekbubble .pb { font-family: "Be Vietnam Pro"; font-size: 14.5px; font-weight: 600; }
+
+  .notes-head { display: flex; align-items: center; gap: 12px; }
+  .notes-title { font-family: "Be Vietnam Pro"; font-size: 32px; font-weight: 700; }
+  .notes-count { font-size: 13px; color: var(--fgMuted); margin: 6px 4px 14px; }
+  .sticky .wave { display: flex; gap: 3px; align-items: center; height: 26px; margin: 8px 0 4px; }
+  .sticky .wave i { width: 3px; border-radius: 2px; background: var(--accent); }
+  .vdur { font-size: 12px; color: var(--fgMuted); font-variant-numeric: tabular-nums; }
+
+  .strip { margin: 30px 0 10px; }
+  .strip h2 { font-size: 14px; font-weight: 600; color: rgba(0,0,0,0.72); margin: 0 0 16px 4px; }
+  .states { display: flex; gap: 40px; }
+  .state { text-align: center; }
+  .state .cap { font-size: 12px; color: rgba(0,0,0,0.55); margin-top: 10px; }
+
+  .m-eyes, .m-sprout, .m-body, .m-obj, .m-z, .m-scan, .m-ringg { transform-box: fill-box; }
+  @media (prefers-reduced-motion: no-preference) {
+    .anim-idle .m-eyes { transform-origin: center; animation: blink 4s infinite; }
+    .anim-idle .m-sprout { transform-origin: bottom center; animation: sway 4s ease-in-out infinite; }
+    .anim-listen .m-body { transform-origin: bottom center; animation: lean 2.2s ease-in-out infinite; }
+    .anim-listen .m-ring1 { animation: ring 2.2s ease-out infinite; }
+    .anim-listen .m-ring2 { animation: ring 2.2s ease-out .7s infinite; }
+    .anim-listen .m-ring3 { animation: ring 2.2s ease-out 1.4s infinite; }
+    .anim-read .m-eyes { transform-origin: center; animation: lookside 2.6s ease-in-out infinite; }
+    .anim-read .m-scan { animation: scanline 2.6s ease-in-out infinite; }
+    .anim-happy .m-body { transform-origin: bottom center; animation: squash 2.4s ease-in-out infinite; }
+    .anim-sleepy .m-z.z1 { animation: drift 3s ease-out infinite; }
+    .anim-sleepy .m-z.z2 { animation: drift 3s ease-out 1s infinite; }
+    .anim-sleepy .m-z.z3 { animation: drift 3s ease-out 2s infinite; }
+    .pline i { animation: slide 1.6s ease-in-out infinite; }
+  }
+  @keyframes blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+  @keyframes sway { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes lean { 0%,100% { transform: rotate(0deg) translateY(0); } 50% { transform: rotate(2deg) translateY(2px); } }
+  @keyframes ring { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
+  @keyframes lookside { 0%,100% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+  @keyframes scanline { 0% { transform: translateY(-14px); opacity: 0; } 15% { opacity: .9; } 85% { opacity: .9; } 100% { transform: translateY(16px); opacity: 0; } }
+  @keyframes squash { 0%,60%,100% { transform: scale(1,1); } 70% { transform: scale(0.94,0.92); } 82% { transform: scale(1.03,1.06); } 92% { transform: scale(0.99,1.0); } }
+  @keyframes drift { 0% { transform: translate(0,0); opacity: 0; } 20% { opacity: .8; } 100% { transform: translate(6px,-18px); opacity: 0; } }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+</style>
+</head>
+<body class="themed">
+<template id="m-idle">
+  <svg viewBox="0 0 120 120" class="anim-idle">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="22" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(18 22 80)"/>
+      <ellipse cx="98" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(-18 98 80)"/>
+      <g class="m-obj">
+        <rect x="46" y="78" width="28" height="22" rx="3" fill="var(--surfaceRaised)" stroke="var(--border)" stroke-width="1"/>
+        <path d="M50 85h20M50 89.5h14M50 94h17" stroke="var(--fgMuted)" stroke-width="1.4" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <ellipse cx="46" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <ellipse cx="74" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <circle cx="44" cy="54" r="1.8" fill="var(--surface)"/>
+      <circle cx="72" cy="54" r="1.8" fill="var(--surface)"/>
+    </g>
+    <path d="M54 73 Q60 77.5 66 73" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+  </svg>
+</template>
+
+<template id="m-listen">
+  <svg viewBox="0 0 120 120" class="anim-listen">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="30" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(32 30 80)"/>
+      <ellipse cx="90" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(-32 90 80)"/>
+      <g class="m-obj">
+        <circle cx="60" cy="88" r="9" fill="var(--surfaceRaised)" stroke="var(--fg)" stroke-width="1.75"/>
+        <path d="M60 97v6" stroke="var(--fg)" stroke-width="1.75" stroke-linecap="round"/>
+        <path d="M55 103h10" stroke="var(--fg)" stroke-width="1.75" stroke-linecap="round"/>
+        <circle class="m-ringg m-ring1" cx="60" cy="88" r="14" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+        <circle class="m-ringg m-ring2" cx="60" cy="88" r="14" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+        <circle class="m-ringg m-ring3" cx="60" cy="88" r="14" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+      </g>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <ellipse cx="46" cy="57" rx="6" ry="8.5" fill="var(--fg)"/>
+      <ellipse cx="74" cy="57" rx="6" ry="8.5" fill="var(--fg)"/>
+      <circle cx="44" cy="53.5" r="1.8" fill="var(--surface)"/>
+      <circle cx="72" cy="53.5" r="1.8" fill="var(--surface)"/>
+    </g>
+    <ellipse cx="60" cy="75" rx="3.2" ry="4" fill="var(--fg)"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+  </svg>
+</template>
+
+<template id="m-read">
+  <svg viewBox="0 0 120 120" class="anim-read">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="24" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(20 24 80)"/>
+      <ellipse cx="96" cy="80" rx="7" ry="11" fill="var(--accent)" transform="rotate(-20 96 80)"/>
+      <g class="m-obj">
+        <rect x="40" y="80" width="30" height="24" rx="3" fill="var(--surfaceRaised)" stroke="var(--border)" stroke-width="1"/>
+        <path d="M44 87h22M44 91.5h15M44 96h19" stroke="var(--fgMuted)" stroke-width="1.4" stroke-linecap="round"/>
+        <rect class="m-scan" x="42" y="88" width="26" height="2.5" rx="1.2" fill="var(--accent)"/>
+        <circle cx="82" cy="74" r="11" fill="var(--surfaceRaised)" stroke="var(--fg)" stroke-width="1.75" opacity="0.9"/>
+        <path d="M90 82l8 8" stroke="var(--fg)" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <ellipse cx="46" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <ellipse cx="74" cy="57" rx="5.5" ry="7.5" fill="var(--fg)"/>
+      <circle cx="44" cy="54" r="1.8" fill="var(--surface)"/>
+      <circle cx="72" cy="54" r="1.8" fill="var(--surface)"/>
+    </g>
+    <path d="M54 74 Q60 76 66 74" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+  </svg>
+</template>
+
+<template id="m-happy">
+  <svg viewBox="0 0 120 120" class="anim-happy">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="18" cy="72" rx="7" ry="12" fill="var(--accent)" transform="rotate(55 18 72)"/>
+      <ellipse cx="102" cy="72" rx="7" ry="12" fill="var(--accent)" transform="rotate(-55 102 72)"/>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <path d="M40 62 Q46 53 52 62" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M68 62 Q74 53 80 62" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+    </g>
+    <path d="M52 70 Q60 78 68 70" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <ellipse cx="35" cy="68" rx="7" ry="4.2" fill="var(--danger)" opacity="0.3"/>
+    <ellipse cx="85" cy="68" rx="7" ry="4.2" fill="var(--danger)" opacity="0.3"/>
+  </svg>
+</template>
+
+<template id="m-sleepy">
+  <svg viewBox="0 0 120 120" class="anim-sleepy">
+    <g class="m-body">
+      <path d="M60 26 C82 26 99 40 102 62 C104 80 98 94 84 100 C76 103.5 44 103.5 36 100 C22 94 16 80 18 62 C21 40 38 26 60 26 Z" fill="var(--accent)"/>
+      <ellipse cx="42" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="78" cy="103" rx="9" ry="4" fill="color-mix(in srgb, var(--accent) 88%, var(--fg))"/>
+      <ellipse cx="22" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(18 22 80)"/>
+      <ellipse cx="98" cy="80" rx="8" ry="12" fill="var(--accent)" transform="rotate(-18 98 80)"/>
+    </g>
+    <g class="m-sprout">
+      <path d="M60 26 C59 21 57 17 54 13" stroke="var(--fg)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M54 14 C45 7 32 9 24 20 C35 24 50 21 54 14 Z" fill="var(--accent)" stroke="var(--fg)" stroke-width="1.5"/>
+    </g>
+    <g class="m-eyes">
+      <path d="M41 60 Q46 64 51 60" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <path d="M69 60 Q74 64 79 60" stroke="var(--fg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    </g>
+    <ellipse cx="60" cy="74" rx="2.6" ry="3.2" fill="var(--fg)"/>
+    <ellipse cx="35" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <ellipse cx="85" cy="68" rx="6.5" ry="3.8" fill="var(--danger)" opacity="0.25"/>
+    <g fill="var(--fgMuted)">
+      <text class="m-z z1" x="90" y="40" font-size="14" font-weight="700" font-family="Be Vietnam Pro">z</text>
+      <text class="m-z z2" x="98" y="30" font-size="11" font-weight="700" font-family="Be Vietnam Pro">z</text>
+      <text class="m-z z3" x="104" y="48" font-size="9" font-weight="700" font-family="Be Vietnam Pro">z</text>
+    </g>
+  </svg>
+</template>
+
+<!-- ======== shared snippets ======== -->
+<template id="sb">
+  <div class="statusbar">
+    <span>9:41</span>
+    <span class="sicons">
+      <svg width="17" height="11" viewBox="0 0 17 11"><rect x="0" y="7" width="3" height="4" rx="0.8" fill="currentColor"/><rect x="4.5" y="5" width="3" height="6" rx="0.8" fill="currentColor"/><rect x="9" y="3" width="3" height="8" rx="0.8" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" rx="0.8" fill="currentColor"/></svg>
+      <svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1.5 3.5a10 10 0 0 1 13 0"/><path d="M4 6.4a6.5 6.5 0 0 1 8 0"/><path d="M6.6 9.2a2.8 2.8 0 0 1 2.8 0"/></svg>
+      <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity="0.4"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity="0.4"/></svg>
+    </span>
+  </div>
+</template><template id="scr-today">
+  <div class="main">
+    <div class="hdrow"><span data-mascot="idle" data-size="36" style="display:block;width:36px;height:36px"></span><span class="dateline">Thursday, 3 December</span></div>
+    <div class="askbar"><svg width="18" height="18" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><circle cx="11.5" cy="11.5" r="9.5"/><path d="M18.2168 18.2178L21.9994 22.0004"/></g></svg>Ask Palmy or search…</div>
+    <div class="palmysays">
+      <div data-mascot="idle" data-size="44"></div>
+      <div>
+        <div class="bubble">
+          <div class="bt">Your water bill was due Tuesday. Paid it already?</div>
+          <div class="chips"><div class="chip fill">Mark paid</div><div class="chip outline">Remind tonight</div></div>
+        </div>
+        <div class="pager"><i class="on"></i><i></i></div>
+      </div>
+    </div>
+    <div class="sect">
+      <div class="sectlabel">This week</div>
+      <div class="shelf">
+        <div class="wcard hcard">
+          <div class="kindrow"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M7.24502 2H16.755C17.9139 2 18.4933 2 18.9606 2.16261C19.8468 2.47096 20.5425 3.18719 20.842 4.09946C21 4.58055 21 5.17705 21 6.37006V20.3742C21 21.2324 20.015 21.6878 19.3919 21.1176C19.0258 20.7826 18.4742 20.7826 18.1081 21.1176L17.625 21.5597C16.9834 22.1468 16.0166 22.1468 15.375 21.5597C14.7334 20.9726 13.7666 20.9726 13.125 21.5597C12.4834 22.1468 11.5166 22.1468 10.875 21.5597C10.2334 20.9726 9.26659 20.9726 8.625 21.5597C7.98341 22.1468 7.01659 22.1468 6.375 21.5597L5.8919 21.1176C5.52583 20.7826 4.97417 20.7826 4.6081 21.1176C3.985 21.6878 3 21.2324 3 20.3742V6.37006C3 5.17705 3 4.58055 3.15795 4.09946C3.45748 3.18719 4.15322 2.47096 5.03939 2.16261C5.50671 2 6.08614 2 7.24502 2Z"/><path d="M10.5 11L17 11"/><path d="M7 11H7.5"/><path d="M7 7.5H7.5"/><path d="M7 14.5H7.5"/><path d="M10.5 7.5H17"/><path d="M10.5 14.5H17"/></g></svg>Water bill</div>
+          <div class="wamt">186,000 ₫</div>
+          <span class="overduepill">Overdue · 2 days</span>
+          <div class="wbot"><span class="wdate">Hawacom</span></div>
+        </div>
+        <div class="wcard hcard">
+          <div class="kindrow"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M7.24502 2H16.755C17.9139 2 18.4933 2 18.9606 2.16261C19.8468 2.47096 20.5425 3.18719 20.842 4.09946C21 4.58055 21 5.17705 21 6.37006V20.3742C21 21.2324 20.015 21.6878 19.3919 21.1176C19.0258 20.7826 18.4742 20.7826 18.1081 21.1176L17.625 21.5597C16.9834 22.1468 16.0166 22.1468 15.375 21.5597C14.7334 20.9726 13.7666 20.9726 13.125 21.5597C12.4834 22.1468 11.5166 22.1468 10.875 21.5597C10.2334 20.9726 9.26659 20.9726 8.625 21.5597C7.98341 22.1468 7.01659 22.1468 6.375 21.5597L5.8919 21.1176C5.52583 20.7826 4.97417 20.7826 4.6081 21.1176C3.985 21.6878 3 21.2324 3 20.3742V6.37006C3 5.17705 3 4.58055 3.15795 4.09946C3.45748 3.18719 4.15322 2.47096 5.03939 2.16261C5.50671 2 6.08614 2 7.24502 2Z"/><path d="M10.5 11L17 11"/><path d="M7 11H7.5"/><path d="M7 7.5H7.5"/><path d="M7 14.5H7.5"/><path d="M10.5 7.5H17"/><path d="M10.5 14.5H17"/></g></svg>Electricity</div>
+          <div class="wamt">1,284,500 ₫</div>
+          <div class="wbot"><span class="wdate">Mon 7</span><span class="countpill">in 4 days</span></div>
+        </div>
+        <div class="wcard hcard">
+          <div class="kindrow"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M18.6357 15.6701L20.3521 10.5208C21.8516 6.02242 22.6013 3.77322 21.414 2.58595C20.2268 1.39869 17.9776 2.14842 13.4792 3.64788L8.32987 5.36432C4.69923 6.57453 2.88392 7.17964 2.36806 8.06698C1.87731 8.91112 1.87731 9.95369 2.36806 10.7978C2.88392 11.6852 4.69923 12.2903 8.32986 13.5005C8.91282 13.6948 9.2043 13.792 9.44793 13.9551C9.68404 14.1131 9.88687 14.316 10.0449 14.5521C10.208 14.7957 10.3052 15.0872 10.4995 15.6701C11.7097 19.3008 12.3148 21.1161 13.2022 21.6319C14.0463 22.1227 15.0889 22.1227 15.933 21.6319C16.8204 21.1161 17.4255 19.3008 18.6357 15.6701Z"/><path d="M10.1357 13.803L15.6847 8.31521"/></g></svg>Flight VN 255</div>
+          <div class="route" style="margin-top:6px">HAN → SGN</div>
+          <div class="wbot"><span class="wdate">Tue 8 · 07:30</span></div>
+        </div>
+        <div class="wcard hcard">
+          <div class="kindrow"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M7.24502 2H16.755C17.9139 2 18.4933 2 18.9606 2.16261C19.8468 2.47096 20.5425 3.18719 20.842 4.09946C21 4.58055 21 5.17705 21 6.37006V20.3742C21 21.2324 20.015 21.6878 19.3919 21.1176C19.0258 20.7826 18.4742 20.7826 18.1081 21.1176L17.625 21.5597C16.9834 22.1468 16.0166 22.1468 15.375 21.5597C14.7334 20.9726 13.7666 20.9726 13.125 21.5597C12.4834 22.1468 11.5166 22.1468 10.875 21.5597C10.2334 20.9726 9.26659 20.9726 8.625 21.5597C7.98341 22.1468 7.01659 22.1468 6.375 21.5597L5.8919 21.1176C5.52583 20.7826 4.97417 20.7826 4.6081 21.1176C3.985 21.6878 3 21.2324 3 20.3742V6.37006C3 5.17705 3 4.58055 3.15795 4.09946C3.45748 3.18719 4.15322 2.47096 5.03939 2.16261C5.50671 2 6.08614 2 7.24502 2Z"/><path d="M10.5 11L17 11"/><path d="M7 11H7.5"/><path d="M7 7.5H7.5"/><path d="M7 14.5H7.5"/><path d="M10.5 7.5H17"/><path d="M10.5 14.5H17"/></g></svg>Internet</div>
+          <div class="wamt">265,000 ₫</div>
+          <div class="wbot"><span class="wdate">Sat 12</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="sect">
+      <div class="sectlabel">Just dropped in</div>
+      <div class="hcard procrow">
+        <div data-mascot="read" data-size="40"></div>
+        <div style="flex:1"><div class="jt" style="font-size:15px;font-weight:600">Reading your scan…</div><div class="pline"><i></i></div></div>
+      </div>
+      <div class="grid2">
+        <div class="jcard hcard">
+          <div class="jt">VAT invoice</div>
+          <div class="js">Điện Máy Xanh</div>
+          <span class="checkpill"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>Check the amount</span>
+        </div>
+        <div class="jcard hcard">
+          <div class="jt">Highlands Coffee</div>
+          <div class="jamt">89,000 ₫</div>
+          <div class="js">Today, 08:12</div>
+        </div>
+        <div class="jcard hcard">
+          <div class="jt">Passport</div>
+          <div class="js">Document · Yesterday</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template><template id="drawer">
+  <div class="drawer">
+    <div class="dhead"><span data-mascot="idle" data-size="40" style="display:block;width:40px;height:40px"></span>
+      <div><div class="dn">Palmy</div><div class="dd">Thursday, 3 December</div></div></div>
+    <div class="drow sel"><span class="selic"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" d="M18 12C18 15.3137 15.3137 18 12 18C8.68629 18 6 15.3137 6 12C6 8.68629 8.68629 6 12 6C15.3137 6 18 8.68629 18 12Z"/><path fill="currentColor" fill-rule="evenodd" d="M12 1.25C12.4142 1.25 12.75 1.58579 12.75 2V3C12.75 3.41421 12.4142 3.75 12 3.75C11.5858 3.75 11.25 3.41421 11.25 3V2C11.25 1.58579 11.5858 1.25 12 1.25ZM1.25 12C1.25 11.5858 1.58579 11.25 2 11.25H3C3.41421 11.25 3.75 11.5858 3.75 12C3.75 12.4142 3.41421 12.75 3 12.75H2C1.58579 12.75 1.25 12.4142 1.25 12ZM20.25 12C20.25 11.5858 20.5858 11.25 21 11.25H22C22.4142 11.25 22.75 11.5858 22.75 12C22.75 12.4142 22.4142 12.75 22 12.75H21C20.5858 12.75 20.25 12.4142 20.25 12ZM12 20.25C12.4142 20.25 12.75 20.5858 12.75 21V22C12.75 22.4142 12.4142 22.75 12 22.75C11.5858 22.75 11.25 22.4142 11.25 22V21C11.25 20.5858 11.5858 20.25 12 20.25Z" clip-rule="evenodd"/><g fill="currentColor" opacity=".5"><path d="M4.39936 4.39838C4.69225 4.10549 5.16712 4.10549 5.46002 4.39838L5.85285 4.79122C6.14575 5.08411 6.14575 5.55898 5.85285 5.85188C5.55996 6.14477 5.08509 6.14477 4.79219 5.85188L4.39936 5.45904C4.10646 5.16615 4.10646 4.69127 4.39936 4.39838Z"/><path d="M19.6019 4.39864C19.8948 4.69153 19.8948 5.16641 19.6019 5.4593L19.209 5.85214C18.9161 6.14503 18.4413 6.14503 18.1484 5.85214C17.8555 5.55924 17.8555 5.08437 18.1484 4.79148L18.5412 4.39864C18.8341 4.10575 19.309 4.10575 19.6019 4.39864Z"/><path d="M18.1484 18.1474C18.4413 17.8545 18.9161 17.8545 19.209 18.1474L19.6019 18.5402C19.8948 18.8331 19.8948 19.308 19.6019 19.6009C19.309 19.8938 18.8341 19.8938 18.5412 19.6009L18.1484 19.2081C17.8555 18.9152 17.8555 18.4403 18.1484 18.1474Z"/><path d="M5.85285 18.1477C6.14575 18.4406 6.14575 18.9154 5.85286 19.2083L5.46002 19.6012C5.16712 19.8941 4.69225 19.8941 4.39936 19.6012C4.10646 19.3083 4.10646 18.8334 4.39936 18.5405L4.79219 18.1477C5.08509 17.8548 5.55996 17.8548 5.85285 18.1477Z"/></g></svg></span><span class="dl">Today</span></div>
+    <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M7.24502 2H16.755C17.9139 2 18.4933 2 18.9606 2.16261C19.8468 2.47096 20.5425 3.18719 20.842 4.09946C21 4.58055 21 5.17705 21 6.37006V20.3742C21 21.2324 20.015 21.6878 19.3919 21.1176C19.0258 20.7826 18.4742 20.7826 18.1081 21.1176L17.625 21.5597C16.9834 22.1468 16.0166 22.1468 15.375 21.5597C14.7334 20.9726 13.7666 20.9726 13.125 21.5597C12.4834 22.1468 11.5166 22.1468 10.875 21.5597C10.2334 20.9726 9.26659 20.9726 8.625 21.5597C7.98341 22.1468 7.01659 22.1468 6.375 21.5597L5.8919 21.1176C5.52583 20.7826 4.97417 20.7826 4.6081 21.1176C3.985 21.6878 3 21.2324 3 20.3742V6.37006C3 5.17705 3 4.58055 3.15795 4.09946C3.45748 3.18719 4.15322 2.47096 5.03939 2.16261C5.50671 2 6.08614 2 7.24502 2Z"/><path d="M10.5 11L17 11"/><path d="M7 11H7.5"/><path d="M7 7.5H7.5"/><path d="M7 14.5H7.5"/><path d="M10.5 7.5H17"/><path d="M10.5 14.5H17"/></g></svg><span class="dl">Bills</span><span class="cnt">3</span></div>
+    <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M18.6357 15.6701L20.3521 10.5208C21.8516 6.02242 22.6013 3.77322 21.414 2.58595C20.2268 1.39869 17.9776 2.14842 13.4792 3.64788L8.32987 5.36432C4.69923 6.57453 2.88392 7.17964 2.36806 8.06698C1.87731 8.91112 1.87731 9.95369 2.36806 10.7978C2.88392 11.6852 4.69923 12.2903 8.32986 13.5005C8.91282 13.6948 9.2043 13.792 9.44793 13.9551C9.68404 14.1131 9.88687 14.316 10.0449 14.5521C10.208 14.7957 10.3052 15.0872 10.4995 15.6701C11.7097 19.3008 12.3148 21.1161 13.2022 21.6319C14.0463 22.1227 15.0889 22.1227 15.933 21.6319C16.8204 21.1161 17.4255 19.3008 18.6357 15.6701Z"/><path d="M10.1357 13.803L15.6847 8.31521"/></g></svg><span class="dl">Travel</span><span class="cnt">1</span></div>
+    <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M11 22H13C16.7712 22 18.6569 22 19.8284 20.8284C21 19.6569 21 17.7712 21 14V10C21 6.22876 21 4.34315 19.8284 3.17157C18.6569 2 16.7712 2 13 2H11C7.22876 2 5.34315 2 4.17157 3.17157C3 4.34315 3 6.22876 3 10V14C3 17.7712 3 19.6569 4.17157 20.8284C5.34315 22 7.22876 22 11 22Z"/><path d="M8 10H16"/><path d="M8 14H13"/></g></svg><span class="dl">Docs</span><span class="cnt">2</span></div>
+    <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M20.8293 10.7154L20.3116 12.6473C19.7074 14.9024 19.4052 16.0299 18.7203 16.7612C18.1795 17.3386 17.4796 17.7427 16.7092 17.9223C16.6129 17.9448 16.5152 17.9621 16.415 17.9744C15.4999 18.0873 14.3834 17.7881 12.3508 17.2435L12.3508 17.2435C10.0957 16.6392 8.96815 16.3371 8.23687 15.6522C7.65945 15.1114 7.25537 14.4115 7.07573 13.641C6.84821 12.6652 7.15033 11.5377 7.75458 9.28263L8.27222 7.35077L8.27227 7.35057C8.35915 7.02633 8.43979 6.7254 8.51621 6.44561C8.97128 4.77957 9.27709 3.86298 9.86351 3.23687C10.4043 2.65945 11.1042 2.25537 11.8747 2.07573C12.8504 1.84821 13.978 2.15033 16.2331 2.75458C18.4881 3.35883 19.6157 3.66095 20.347 4.34587C20.9244 4.88668 21.3285 5.58657 21.5081 6.35703C21.7356 7.3328 21.4335 8.46034 20.8293 10.7154Z"/><path d="M16.415 17.9741C16.2065 18.6126 15.8399 19.1902 15.347 19.6519C14.6157 20.3368 13.4881 20.6389 11.2331 21.2432C8.97798 21.8474 7.85044 22.1495 6.87466 21.922C6.10421 21.7424 5.40432 21.3383 4.86351 20.7609C4.17859 20.0296 3.87647 18.9021 3.27222 16.647L2.75458 14.7151C2.15033 12.46 1.84821 11.3325 2.07573 10.3567C2.25537 9.58627 2.65945 8.88638 3.23687 8.34557C3.96815 7.66065 5.09569 7.35853 7.35077 6.75428L7.3508 6.75427C7.77742 6.63996 8.16369 6.53646 8.51621 6.44531"/><path d="M11.7773 10L16.607 11.2941"/><path d="M11 12.8977L13.8978 13.6742"/></g></svg><span class="dl">Notes</span><span class="cnt">4</span></div>
+    <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M22 12C22 17.5228 17.5228 22 12 22C10.4003 22 8.88837 21.6244 7.54753 20.9565C7.19121 20.7791 6.78393 20.72 6.39939 20.8229L4.17335 21.4185C3.20701 21.677 2.32295 20.793 2.58151 19.8267L3.17712 17.6006C3.28001 17.2161 3.22094 16.8088 3.04346 16.4525C2.37562 15.1116 2 13.5997 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z"/><path stroke-linejoin="round" d="M8 12H8.009M11.991 12H12M15.991 12H16"/></g></svg><span class="dl">Meetings</span><span class="soonp">Soon</span></div>
+    <div class="dfoot">
+      <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><circle cx="11.5" cy="11.5" r="9.5"/><path d="M18.2168 18.2178L21.9994 22.0004"/></g></svg><span class="dl">Search</span></div>
+      <div class="drow"><svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12.0005 2C12.9324 2 13.3983 2 13.7658 2.15224C14.2559 2.35523 14.6452 2.74458 14.8482 3.23463C14.9409 3.45833 14.9772 3.71848 14.9914 4.09794C15.0122 4.65566 15.2982 5.17191 15.7816 5.45096C16.2649 5.73002 16.855 5.71959 17.3484 5.4588C17.6841 5.28136 17.9276 5.18269 18.1676 5.15109C18.6935 5.08185 19.2254 5.22436 19.6462 5.54727C19.9618 5.78945 20.1948 6.19297 20.6607 7C21.1267 7.80703 21.3596 8.21055 21.4116 8.60497C21.4808 9.13087 21.3383 9.66273 21.0154 10.0835C20.868 10.2757 20.6608 10.4371 20.3392 10.6392C19.8667 10.9361 19.5626 11.4418 19.5626 11.9999C19.5626 12.558 19.8666 13.0639 20.3392 13.3608C20.6607 13.5628 20.8679 13.7243 21.0153 13.9164C21.3382 14.3372 21.4807 14.8691 21.4115 15.395C21.3595 15.7894 21.1266 16.1929 20.6606 16.9999C20.1947 17.807 19.9617 18.2105 19.6461 18.4527C19.2253 18.7756 18.6934 18.9181 18.1675 18.8488C17.9275 18.8172 17.6841 18.7186 17.3484 18.5412C16.8549 18.2804 16.2648 18.2699 15.7815 18.549C15.2982 18.8281 15.0122 19.3443 14.9914 19.902C14.9772 20.2815 14.9409 20.5417 14.8482 20.7654C14.6452 21.2554 14.2559 21.6448 13.7658 21.8478C13.3983 22 12.9324 22 12.0005 22C11.0686 22 10.6027 22 10.2351 21.8478C9.74505 21.6448 9.35571 21.2554 9.15272 20.7654C9.06006 20.5417 9.0238 20.2815 9.0096 19.9021C8.98874 19.3443 8.70273 18.8281 8.21939 18.549C7.73605 18.27 7.14596 18.2804 6.65253 18.5412C6.31681 18.7186 6.07338 18.8173 5.83333 18.8489C5.30743 18.9181 4.77557 18.7756 4.35475 18.4527C4.03913 18.2106 3.80616 17.807 3.34022 17C2.87428 16.193 2.64131 15.7894 2.58938 15.395C2.52015 14.8691 2.66266 14.3373 2.98557 13.9165C3.13297 13.7244 3.34013 13.5629 3.66167 13.3608C4.13424 13.0639 4.43832 12.5581 4.43835 12C4.43838 11.4419 4.13429 10.936 3.66167 10.639C3.34019 10.437 3.13305 10.2756 2.98566 10.0835C2.66276 9.66266 2.52025 9.1308 2.58948 8.60491C2.64141 8.21048 2.87438 7.80697 3.34032 6.99993C3.80626 6.1929 4.03923 5.78938 4.35485 5.5472C4.77567 5.22429 5.30753 5.08178 5.83342 5.15102C6.07349 5.18262 6.31693 5.2813 6.65268 5.45876C7.14608 5.71954 7.73612 5.72996 8.21943 5.45093C8.70274 5.17189 8.98875 4.65568 9.0096 4.09799C9.02379 3.7185 9.06005 3.45834 9.15272 3.23463C9.35571 2.74458 9.74505 2.35523 10.2351 2.15224C10.6027 2 11.0686 2 12.0005 2Z"/></g></svg><span class="dl">Settings</span></div>
+    </div>
+  </div>
+</template><template id="dock">
+  <div class="dock">
+    <div class="dgrp">
+      <div class="ditem"><svg width="22" height="22" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M6 13C6 13 7.8 11 12 11C16.2 11 18 13 18 13"/><path d="M22 14C22 17.7712 22 19.6569 20.8284 20.8284C19.6569 22 17.7712 22 14 22"/><path d="M10 22C6.22876 22 4.34315 22 3.17157 20.8284C2 19.6569 2 17.7712 2 14"/><path d="M10 2C6.22876 2 4.34315 2 3.17157 3.17157C2 4.34315 2 6.22876 2 10"/><path d="M14 2C17.7712 2 19.6569 2 20.8284 3.17157C22 4.34315 22 6.22876 22 10"/></g></svg><span>Scan</span></div>
+      <div class="ditem"><svg width="22" height="22" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z"/><circle cx="16" cy="8" r="2"/><path d="M2 12.5001L3.75159 10.9675C4.66286 10.1702 6.03628 10.2159 6.89249 11.0721L11.1822 15.3618C11.8694 16.0491 12.9512 16.1428 13.7464 15.5839L14.0446 15.3744C15.1888 14.5702 16.7369 14.6634 17.7765 15.599L21 18.5001"/></g></svg><span>Photos</span></div>
+    </div>
+    <div class="micbig"><svg width="28" height="28" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M12 16C9.23858 16 7 13.7614 7 11V8C7 5.23858 9.23858 3 12 3C14.7614 3 17 5.23858 17 8V11C17 13.7614 14.7614 16 12 16Z"/><path d="M13 8L17 8"/><path d="M13 11L17 11"/><path d="M20 10V11C20 15.4183 16.4183 19 12 19C7.58172 19 4 15.4183 4 11V10"/><path d="M12 19V22"/></g></svg></div>
+    <div class="dgrp">
+      <div class="ditem"><svg width="22" height="22" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M16 4.00174C18.175 4.01385 19.3529 4.1103 20.1213 4.87868C21 5.75736 21 7.17157 21 10V16C21 18.8284 21 20.2426 20.1213 21.1213C19.2426 22 17.8284 22 15 22H9C6.17157 22 4.75736 22 3.87868 21.1213C3 20.2426 3 18.8284 3 16V10C3 7.17157 3 5.75736 3.87868 4.87868C4.64706 4.1103 5.82497 4.01385 8 4.00174"/><path d="M8 14H16"/><path d="M7 10.5H17"/><path d="M9 17.5H15"/><path d="M9.5 6H14.5C15.3284 6 16 5.32843 16 4.5V3.5C16 2.67157 15.3284 2 14.5 2H9.5C8.67157 2 8 2.67157 8 3.5V4.5C8 5.32843 8.67157 6 9.5 6Z"/></g></svg><span>Paste</span></div>
+      <div class="ditem"><svg width="22" height="22" xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M22 10.5V12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2H13.5"/><path d="M16.652 3.45506L17.3009 2.80624C18.3759 1.73125 20.1188 1.73125 21.1938 2.80624C22.2687 3.88124 22.2687 5.62415 21.1938 6.69914L20.5449 7.34795M16.652 3.45506C16.652 3.45506 16.7331 4.83379 17.9497 6.05032C19.1662 7.26685 20.5449 7.34795 20.5449 7.34795M16.652 3.45506L10.6872 9.41993C10.2832 9.82394 10.0812 10.0259 9.90743 10.2487C9.70249 10.5114 9.52679 10.7957 9.38344 11.0965C9.26191 11.3515 9.17157 11.6225 8.99089 12.1646L8.41242 13.9M8.41242 13.9L8.03811 15.0229C7.9492 15.2897 8.01862 15.5837 8.21744 15.7826C8.41626 15.9814 8.71035 16.0508 8.97709 15.9619L10.1 15.5876L11.8354 15.0091C12.3775 14.8284 12.6485 14.7381 12.9035 14.6166C13.2043 14.4732 13.4886 14.2975 13.7513 14.0926C13.9741 13.9188 14.1761 13.7168 14.5801 13.3128L20.5449 7.34795M10.1 15.5876L8.41242 13.9"/></g></svg><span>Type</span></div>
+    </div>
+  </div>
+</template><template id="scr-voice">
+  <div class="vsheet">
+    <div class="grabber"></div>
+    <div style="display:flex;justify-content:center;margin-top:10px"><div data-mascot="listen" data-size="120"></div></div>
+    <div class="transcript">“Nhắc tôi đóng tiền <span class="dim">internet trước ngày 12”</span></div>
+    <div class="hcard writslip">
+      <div style="font-family:'Be Vietnam Pro';font-size:15px;font-weight:700">Pay internet · FPT Telecom</div>
+      <div style="font-size:13px;margin-top:5px;color:var(--fgMuted)">Fri, 11 Dec · 09:00</div>
+      <div style="font-size:12px;color:var(--fgMuted);margin-top:2px">1 day before it's due</div>
+    </div>
+    <div style="display:flex;justify-content:flex-start;margin-top:14px"><div class="langchip">Language: Tiếng Việt</div></div>
+    <div class="vactions">
+      <div class="savebtn">Save</div>
+      <div class="editlink">Edit</div>
+    </div>
+  </div>
+</template><template id="scr-detail">
+  <div class="navbar">
+    <span class="back"><svg class="ic" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Today</span>
+    <span class="navicons">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></svg>
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+    </span>
+  </div>
+  <div class="bigcard hcard">
+    <div class="thumb"><i></i><i></i><i></i><div class="origchip">Original</div></div>
+    <div class="vendor">EVN Hà Nội</div>
+    <div class="rtitle">Electricity bill · November 2026</div>
+    <div class="amt">1,284,500 ₫</div>
+    <div class="perf"></div>
+    <div class="rline"><span class="l">Due date</span><span class="dots"></span><span class="v">Mon, 7 Dec 2026</span></div>
+    <div class="rline"><span class="l">Billing period</span><span class="dots"></span><span class="v">1–30 Nov</span></div>
+    <div class="rline"><span class="l">Issued</span><span class="dots"></span><span class="v">30 Nov 2026</span></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px"><span class="checkpill"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>Check this</span></div>
+  </div>
+  <div class="peekwrap">
+    <div data-mascot="idle" data-size="28"></div>
+    <div class="peekbubble">
+      <div class="pb">Remind you Saturday at 9?</div>
+      <div class="chips"><div class="chip fill">Yes</div><div class="chip outline">Pick a time</div></div>
+    </div>
+  </div>
+  <div style="margin:26px 22px 0">
+    <div style="font-size:13px;color:var(--fgMuted)">Added Today, 08:40 · Scanned</div>
+    <div style="display:flex;gap:22px;margin-top:12px;font-size:14px;font-weight:600">
+      <span>Mark paid</span><span style="color:var(--danger)">Delete</span>
+    </div>
+  </div>
+</template><template id="scr-notes">
+  <div class="main">
+    <div class="notes-head"><span data-mascot="idle" data-size="36" style="display:block;width:36px;height:36px"></span><span class="notes-title">Notes</span></div>
+    <div class="notes-count">4 notes</div>
+    <div class="grid2">
+      <div class="hcard" style="padding:12px">
+        <div style="font-size:16px;font-weight:600">Ideas for Tết gifts</div>
+        <div style="font-size:12.5px;margin-top:5px;line-height:1.45;color:var(--fgMuted)">Tea for bố, scarf for mẹ</div>
+      </div>
+      <div class="hcard" style="padding:12px">
+        <div style="font-size:16px;font-weight:600">Book list</div>
+        <div style="font-size:12.5px;margin-top:5px;line-height:1.45;color:var(--fgMuted)">Sapiens, Atomic Habits</div>
+      </div>
+      <div class="hcard" style="padding:12px">
+        <div style="font-size:16px;font-weight:600">Car service at Honda Mỹ Đình</div>
+        <div style="font-size:12.5px;margin-top:5px;line-height:1.45;color:var(--fgMuted)">Ask about brake pads</div>
+      </div>
+      <div class="hcard" style="padding:12px">
+        <div style="font-size:16px;font-weight:600">Voice note</div>
+        <div class="wave"><i style="height:8px"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:20px"></i><i style="height:10px"></i><i style="height:24px"></i><i style="height:14px"></i><i style="height:18px"></i><i style="height:8px"></i><i style="height:15px"></i><i style="height:6px"></i></div>
+        <div class="vdur">0:18</div>
+        <div style="font-size:12px;margin-top:4px;color:var(--fgMuted)">“Gọi lại cho anh Tuấn về hợp đồng…”</div>
+      </div>
+    </div>
+  </div>
+</template>
+<h1>Direction v3 — Marigold Pocket (refined paper, hidden drawer)</h1>
+<p class="dir-note">Calm, precise, premium paper. The mascot is the only cartoon element. Icons: Solar.</p>
+<div class="row themed">
+  <figure><div class="frame" data-screen="today"></div><figcaption>Today — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="open"></div><figcaption>Drawer open — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="voice"></div><figcaption>Voice capture — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="detail"></div><figcaption>Item detail — Light</figcaption></figure>
+  <figure><div class="frame" data-screen="notes"></div><figcaption>Notes — Light</figcaption></figure>
+</div>
+<div class="row themed" data-theme="dark">
+  <figure><div class="frame" data-screen="today"></div><figcaption>Today — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="open"></div><figcaption>Drawer open — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="voice"></div><figcaption>Voice capture — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="detail"></div><figcaption>Item detail — Dark</figcaption></figure>
+  <figure><div class="frame" data-screen="notes"></div><figcaption>Notes — Dark</figcaption></figure>
+</div>
+<div class="strip themed">
+  <h2>Palmy states</h2>
+  <div class="states">
+    <div class="state"><div data-mascot="idle" data-size="120"></div><div class="cap">idle — blinks, sprout sways</div></div>
+    <div class="state"><div data-mascot="listen" data-size="120"></div><div class="cap">listening — leans in, mic rings pulse</div></div>
+    <div class="state"><div data-mascot="read" data-size="120"></div><div class="cap">reading — eyes track, scan line passes</div></div>
+    <div class="state"><div data-mascot="happy" data-size="120"></div><div class="cap">happy — squash &amp; stretch, ^ ^ eyes</div></div>
+    <div class="state"><div data-mascot="sleepy" data-size="120"></div><div class="cap">sleepy — eyes closed, z drifts</div></div>
+  </div>
+</div>
+<script>
+  const tpl = (id) => document.getElementById(id).content.cloneNode(true);
+  const mascots = { idle:"m-idle", listen:"m-listen", read:"m-read", happy:"m-happy", sleepy:"m-sleepy" };
+  function fillMascots(root) {
+    for (const el of root.querySelectorAll("[data-mascot]")) {
+      const n = document.createElement("div");
+      n.className = el.className;
+      n.style.width = n.style.height = el.dataset.size + "px";
+      n.appendChild(tpl(mascots[el.dataset.mascot]));
+      const svg = n.querySelector("svg");
+      svg.setAttribute("width", el.dataset.size);
+      svg.setAttribute("height", el.dataset.size);
+      el.replaceWith(n);
+    }
+  }
+  for (const frame of document.querySelectorAll(".frame")) {
+    const kind = frame.dataset.screen;
+    frame.appendChild(tpl("sb"));
+    if (kind === "voice") {
+      const behind = document.createElement("div");
+      behind.appendChild(tpl("sb").cloneNode(true));
+      behind.appendChild(tpl("scr-today"));
+      fillMascots(behind);
+      const dim = document.createElement("div"); dim.className = "vscrim";
+      frame.appendChild(behind); frame.appendChild(dim); frame.appendChild(tpl("scr-voice"));
+    } else if (kind === "open") {
+      const host = document.createElement("div");
+      host.className = "shift"; host.style.cssText = "position:absolute;inset:0";
+      host.appendChild(tpl("sb").cloneNode(true));
+      host.appendChild(tpl("scr-today"));
+      host.appendChild(tpl("dock"));
+      fillMascots(host);
+      frame.appendChild(host);
+      const dim = document.createElement("div"); dim.className = "scrim";
+      frame.appendChild(dim);
+      frame.appendChild(tpl("drawer"));
+    } else {
+      frame.appendChild(tpl("scr-" + kind));
+      if (kind === "today") frame.appendChild(tpl("dock"));
+    }
+    const hi = document.createElement("div"); hi.className = "homeind"; frame.appendChild(hi);
+    fillMascots(frame);
+  }
+  for (const el of document.querySelectorAll(".state [data-mascot]")) {
+    const size = el.dataset.size;
+    el.appendChild(tpl(mascots[el.dataset.mascot]));
+    const svg = el.querySelector("svg");
+    svg.setAttribute("width", size); svg.setAttribute("height", size);
+  }
+</script>
+</body></html>

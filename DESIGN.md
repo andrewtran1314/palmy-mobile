@@ -1,40 +1,66 @@
-# DESIGN.md — palmy-app
+# DESIGN.md — Palmy
 
 Design decisions for this project. Agents: read this before any UI work.
-Exact values live in the theme/tokens file — this file holds the reasoning,
-constraints, and refusals a human must make.
+Exact values live in `Palmy/Theme/Theme.swift`. This file holds the reasoning, constraints and refusals.
+Approved reference: `docs/design/mockups/v3-pocket.html` (screenshot `docs/design/shots/v3-pocket.png`). The app must match it.
+Full direction notes: `docs/design/direction-v2-marigold-pocket.md` (the "Round 3 overrides" section wins).
 
 ## Audience and job
-- Who this is for:
-- What they must understand/do within 10 seconds of landing:
-- Questions they ask, in order (each section must answer the next one):
+- Who: busy individuals in Vietnam who travel and juggle bills, receipts and documents; the owner is user #1.
+- Within 10 seconds of opening: see whether anything is overdue or due this week, and be one tap (or one hold of the mic) away from capturing something.
+- Questions in order: Did I miss anything? → What's coming up this week? → Did my last capture land? → Where is that thing I saved?
 
 ## Direction
-- Aesthetic direction (one line):
-- References (site/app + what to take from it):
-  - e.g. "Linear: tight tracking, thin borders"
+- One line: **Marigold Pocket — calm, precise, premium paper, looked after by one small creature (Palmy).**
+- The mascot is the only cartoon element. Everything else is restrained.
+- Signature interactions: the "Palmy says" bubble on Today, the raised marigold mic in the bottom dock, the hidden drawer opened from the Palmy avatar.
+- References: Things 3 (calm hierarchy, generous spacing), Apple Wallet (pass shapes for travel), Linear (hairlines, tight titles).
 
-## Brand tokens (values defined in theme, listed here for intent)
-- Accent: `#______` — used only for primary actions/links
-- Neutral base: e.g. "warm gray tinted toward accent"
-- Radius family: e.g. 6 / 10 / 14
-- Heading font / body font:
+## Brand tokens (values in Theme.swift)
+| Role | Light | Dark | Job |
+|---|---|---|---|
+| bg | `#FAF9F7` | `#121110` | screen ground |
+| surface | `#FFFFFF` | `#1B1A18` | bars, dock, drawer, sheets |
+| surfaceRaised | `#FFFFFF` | `#24221F` | cards, bubbles |
+| fg | `#1A1814` | `#EDEAE4` | text, icons |
+| fgMuted | `#625D55` | `#A39E95` | secondary text |
+| border | `#ECE9E3` | `#2E2B27` | hairlines |
+| accent | `#F2A900` | `#FFC233` | marigold: primary fill only (mic, primary chips/buttons, selected drawer row tint, countdown pill tint, progress) |
+| onAccent | `#1A1814` | `#1A1814` | text/icons on accent |
+| danger | `#C4321C` | `#FF7B63` | overdue, destructive |
+- Derived: `accentSoft` = accent 28% over bg; `dangerSoft` = danger 14% over bg. No other colours.
+- Accent is never used for body text on light backgrounds (contrast). Links are fg 600.
+- Radius: 8 controls/chips, 12 cards/drawer rows, 18 sheets/bubbles/big cards.
+- Depth: 0.5 pt hairline border + shadow `0 1 2` fg/6% on cards only.
+- Fonts: **Be Vietnam Pro** 600/700 (titles, amounts, countdowns, Palmy's speech), **SF Pro** (body, fields, labels). Scale 12/14/16/20/24/32/40. Amounts/dates tabular. Dynamic Type supported via relative sizing.
+- Icons: **Solar** (480 Design, CC BY 4.0 — credit in Settings → About). Linear style for normal, Bold Duotone for selected with the duotone layer in accent. Only Solar for content icons; system back chevron stays native.
+- Motion: SwiftUI springs (response 0.35, damping 0.85), transform/opacity. One orchestrated moment: a new capture drops into Today. Mascot loops subtle, stop off-screen, static under Reduce Motion. Haptics on mic start/stop, Save, Mark paid.
+
+## Mascot — Palmy
+Marigold mochi body (≈1.1× wide, flat bottom, two small feet), palm-leaf sprout (ink stem, accent leaf), ink oval eyes with surface highlight dots, mouth line, danger-25% blush, stubby arms attached to the body that hold the screen's object. States: idle, listening, reading, happy, sleepy. Drawn in SwiftUI shapes, port of the SVG in the v3 mockup. Sizes 28/36/40/44/120.
+
+## Navigation
+- Hidden drawer (300 pt) opened by the Palmy avatar (top-left) or left-edge swipe on root screens. Rows: Today, Reminders, Bills, Travel, Docs, Notes, Meetings (Soon); footer Search, Settings. Counts trailing.
+- Bottom dock on root screens: Scan · Photos | raised 64 pt marigold Mic | Paste · Type.
+- Stack push for Item detail, sheets for Voice and Capture flows. Native back gesture.
 
 ## Facts vs. ideas
-- Publishable facts (real stats, quotes, claims):
-- Ideas needing approval (do NOT publish as fact):
-- Missing (leave a designed empty state, do not invent):
+- Real: everything shown comes from the user's own captured data. Demo data (DEBUG only) mirrors the mockup content.
+- Missing data → designed empty state with sleepy Palmy and one action ("Hold the mic and just talk.").
 
-## Refusals (the most important section)
-- No purple/blue gradients or gradient text
-- No Inter/Roboto as the only typeface
-- No centered hero + pill badge + 3 identical feature cards
-- No logo cloud / invented testimonials or stats
-- No glassmorphism, emoji icons, rainbow badges
-- Project-specific refusals:
+## Refusals
+- No purple/blue gradients, no gradients at all, no gradient text, no glass/blur, no glow shadows.
+- No Inter/Roboto; no SF-only UI (Be Vietnam Pro carries the brand).
+- No emoji icons, no tinted rounded-square icon chips, no mixed icon libraries.
+- No rotated cards, rubber stamps, pencil squiggles, curled corners (round-2 cartoon look was rejected).
+- No ALL-CAPS labels or eyebrows; sentence case everywhere.
+- No raw hex or `Color(red:…)` outside Theme.swift.
+- No fixed sidebar; no hamburger icon (the Palmy avatar opens the drawer).
+- Accent never as a second meaning (not for warnings, not for links).
 
 ## Checks that can fail
-- At 375px the first screen shows: <what must be visible>
-- At 1280px the page must include at least one asymmetric section
-- Grep for stray hex / `gray-*` / `dark:` in components returns nothing
-- Copy unchanged after restyle: `git diff` shows no text edits
+- Today on iPhone 17e (small) shows, without scrolling: the Palmy-says bubble, the full "This week" first card and the dock.
+- Every tappable ≥ 44 pt; body text ≥ 16 pt; contrast AA for all text/background token pairs (test in `ThemeTests`).
+- `grep -rEn "#[0-9A-Fa-f]{6}|Color\(red" Palmy --include=*.swift` matches only `Palmy/Theme/Theme.swift`.
+- Screenshots in `docs/design/shots/app-*.png` (light + dark, small + large) side by side with the v3 mockup look like the same app.
+- UI copy is English source with Vietnamese localization; copy unchanged after restyles.
