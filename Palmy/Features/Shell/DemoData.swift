@@ -95,6 +95,23 @@ enum DemoData {
         let passport = item("Passport", .document, .ready, created: day(-1, hour: 18))
         // 8. Processing item
         let proc = item("Scan · just now", .other, .processing, created: now)
+        // 9. November coffee receipts (for the Ask "Coffee spending in November" answer)
+        //    — 5 receipts, 412,000 ₫ total (89+75+64+95+89).
+        let receipts: [(String, Int, Int, String)] = [
+            ("Highlands Coffee", 5, -28, "89,000 ₫"),
+            ("Highlands Coffee", 12, -21, "89,000 ₫"),
+            ("Phúc Long", 18, -15, "75,000 ₫"),
+            ("The Coffee House", 25, -8, "64,000 ₫"),
+            ("Katinat", 28, -5, "95,000 ₫"),
+        ]
+        var coffeeReceipts: [(Item, [ExtractedField])] = []
+        for (title, _, offset, amount) in receipts {
+            let r = item(title, .receipt, .ready,
+                         created: day(offset, hour: 8),
+                         summary: title.contains("Coffee") ? "" : "Coffee receipt")
+            coffeeReceipts.append((r, [field(r.id, "amount", amount, type: .money),
+                                       field(r.id, "vendor", title)]))
+        }
 
         do {
             try env.repo.insert(water, attachments: []); try env.repo.setFields(itemId: water.id, waterFields)
@@ -109,6 +126,19 @@ enum DemoData {
             try env.repo.insert(vat, attachments: []); try env.repo.setFields(itemId: vat.id, vatFields)
             try env.repo.insert(passport, attachments: [])
             try env.repo.insert(proc, attachments: [])
+            for (r, fields) in coffeeReceipts {
+                try env.repo.insert(r, attachments: [])
+                try env.repo.setFields(itemId: r.id, fields)
+            }
+            // Notes for the Notes screen.
+            var note1 = item("Mum's coffee order", .note, .ready, created: day(-1, hour: 15))
+            note1.rawText = "Trung Nguyên Legend #4, two bags. Pick up Saturday."
+            note1.source = .text
+            var note2 = item("Voice note · Dec 2", .note, .ready, created: day(-1, hour: 21))
+            note2.rawText = "Ideas for the weekend market list"
+            note2.source = .text
+            try env.repo.insert(note1, attachments: [])
+            try env.repo.insert(note2, attachments: [])
             // Suggested reminder on the electricity bill — Sat 5 Dec 09:00
             let reminder = Reminder(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
@@ -116,7 +146,22 @@ enum DemoData {
                 anchorFieldKey: "dueDate", offsetSeconds: nil,
                 fireAt: day(2, hour: 9), timeZoneId: TimeZone.current.identifier,
                 origin: .suggested, state: .suggested, notificationId: nil)
-            try env.db.queue.write { d in try reminder.insert(d) }
+            // Overdue + upcoming scheduled reminders for the Reminders screen.
+            let waterRemind = Reminder(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: dev, itemId: water.id, title: "Water bill",
+                anchorFieldKey: nil, offsetSeconds: nil,
+                fireAt: day(-1, hour: 20), timeZoneId: TimeZone.current.identifier,
+                origin: .user, state: .scheduled, notificationId: nil)
+            let flightRemind = Reminder(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: dev, itemId: flight.id, title: "Flight VN 255",
+                anchorFieldKey: "flightAt", offsetSeconds: -10800,
+                fireAt: day(5, hour: 4, minute: 30), timeZoneId: TimeZone.current.identifier,
+                origin: .user, state: .scheduled, notificationId: nil)
+            try env.db.queue.write { d in
+                try reminder.insert(d); try waterRemind.insert(d); try flightRemind.insert(d)
+            }
         } catch {
             NSLog("DemoData seed failed: \(error)")
         }

@@ -14,7 +14,7 @@ public enum AppSection: String, CaseIterable, Identifiable {
         case .docs: "Docs"
         case .notes: "Notes"
         case .meetings: "Meetings"
-        case .search: "Search"
+        case .search: "Ask Palmy"
         case .settings: "Settings"
         }
     }

@@ -1,0 +1,160 @@
+import SwiftUI
+import PalmyCore
+
+/// Reminders section: Overdue / Suggested / Upcoming grouped by day / Done.
+struct RemindersView: View {
+    @Environment(AppEnvironment.self) private var env
+    let viewModel: RemindersViewModel
+    let onOpenItem: (Item) -> Void
+    @State private var showComposer = false
+    @State private var showDone = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if viewModel.isEmpty {
+                    EmptyStateView(section: .reminders)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 60)
+                } else {
+                    if !viewModel.overdue.isEmpty {
+                        sectionHeader("Overdue", color: PalmyTheme.danger)
+                        ForEach(viewModel.overdue, id: \.id) { r in
+                            reminderRow(r, actions: .overdue)
+                        }
+                    }
+                    if !viewModel.suggested.isEmpty {
+                        sectionHeader("Suggested", color: PalmyTheme.fg)
+                        ForEach(viewModel.suggested, id: \.id) { r in
+                            reminderRow(r, actions: .suggested)
+                        }
+                    }
+                    ForEach(viewModel.upcomingGroups, id: \.day) { group in
+                        sectionHeader(viewModel.dayLabel(group.day), color: PalmyTheme.fg)
+                        ForEach(group.reminders, id: \.id) { r in
+                            reminderRow(r, actions: .plain)
+                        }
+                    }
+                    if !viewModel.doneReminders.isEmpty {
+                        DisclosureGroup(isExpanded: $showDone) {
+                            ForEach(viewModel.doneReminders, id: \.id) { r in
+                                reminderRow(r, actions: .plain)
+                                    .opacity(0.55)
+                            }
+                        } label: {
+                            Text("Done")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                        }
+                        .tint(PalmyTheme.fgMuted)
+                        .padding(.top, 18)
+                        .padding(.leading, 4)
+                    }
+                }
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.bottom, 88)
+        }
+        .background(PalmyTheme.bg)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showComposer = true } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("New reminder")
+            }
+        }
+        .sheet(isPresented: $showComposer) {
+            ReminderComposerView(
+                onSave: { title, fireAt in
+                    showComposer = false
+                    Task {
+                        try? await viewModel.addReminder(title: title, fireAt: fireAt)
+                        await env.rescheduleNotifications()
+                    }
+                },
+                onCancel: { showComposer = false })
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func sectionHeader(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+    }
+
+    private enum RowActions { case overdue, suggested, plain }
+
+    private func reminderRow(_ r: Reminder, actions: RowActions) -> some View {
+        let item = r.itemId.flatMap { viewModel.itemsById[$0] }
+        let row = HStack(spacing: 12) {
+            PalmyIcon(item.map { AskPalmyView.iconName($0.kind) } ?? .reminders, size: 20)
+                .foregroundStyle(PalmyTheme.fgMuted)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title)
+                    .font(.system(size: 16))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .lineLimit(2)
+                if let fire = viewModel.fireDate(r) {
+                    Text(fire.formatted(.dateTime.hour().minute())
+                         + " · " + fire.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                }
+            }
+            Spacer(minLength: 4)
+            switch actions {
+            case .overdue:
+                HStack(spacing: 8) {
+                    miniButton("Done", fill: true) { Task {
+                        try? await viewModel.markDone(r)
+                        await env.rescheduleNotifications()
+                    }}
+                    miniButton("Snooze") { Task {
+                        try? await viewModel.snooze(r)
+                        await env.rescheduleNotifications()
+                    }}
+                }
+            case .suggested:
+                miniButton("Sounds good", fill: true) { Task {
+                    try? await viewModel.acceptSuggested(r)
+                    await env.rescheduleNotifications()
+                }}
+            case .plain:
+                EmptyView()
+            }
+        }
+        .padding(12)
+        .palmyCard()
+        .padding(.bottom, 8)
+        return Group {
+            if let item {
+                Button { onOpenItem(item) } label: { row }
+                    .buttonStyle(.plain)
+            } else {
+                row
+            }
+        }
+    }
+
+    private func miniButton(_ title: String, fill: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(fill ? PalmyTheme.onAccent : PalmyTheme.fg)
+                .padding(.horizontal, 12).frame(height: 36)
+                .background(fill ? AnyShapeStyle(PalmyTheme.accent) : AnyShapeStyle(.clear))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                    .strokeBorder(fill ? .clear : PalmyTheme.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+        }
+        .buttonStyle(.plain)
+    }
+}

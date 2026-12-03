@@ -7,7 +7,7 @@ import SwiftUI
 public enum PalmyIconName: String, CaseIterable {
     case today, reminders, bills, travel, docs, notes, meetings
     case search, settings, scan, photos, paste, type, mic
-    case calendar, receipt
+    case calendar, receipt, send, close
 }
 
 public struct PalmyIcon: View {

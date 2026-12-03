@@ -193,7 +193,7 @@ struct ItemDetailView: View {
 
     @ViewBuilder private var palmyPeek: some View {
         if let r = viewModel.suggestedReminder {
-            HStack(alignment: .bottom, spacing: 10) {
+            HStack(alignment: .bottom, spacing: 8) {
                 PalmyMascot(state: .idle, size: 28)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Remind you \(remindWeekday(r)) at 9?")
@@ -226,6 +226,7 @@ struct ItemDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous)
                     .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
             }
+            .padding(.leading, 16)
             .padding(.top, 12)
         } else if let r = viewModel.scheduledReminder, let fire = r.fireAt {
             HStack(spacing: 6) {

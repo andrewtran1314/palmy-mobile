@@ -132,6 +132,37 @@ final class TodayTests: XCTestCase {
         XCTAssertTrue(waitFor(vm) { $0.palmySays.isEmpty }, "paidAt should clear the bubble")
     }
 
+    func testJustDroppedInExcludesThisWeekItems() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let bill = mkItem("Water bill", created: day(-1))
+        let receipt = mkItem("Highlands Coffee", kind: .receipt,
+                             created: now.addingTimeInterval(-1800))
+        let old = mkItem("Old doc", kind: .document, created: day(-4))
+        try repo.insert(bill, attachments: [])
+        try repo.setFields(itemId: bill.id, [mkField(bill.id, "dueDate", iso(day(-1)), type: .date)])
+        try repo.insert(receipt, attachments: [])
+        try repo.insert(old, attachments: [])
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { !$0.dropIns.isEmpty })
+        let ids = vm.dropIns.map { $0.id }
+        XCTAssertFalse(ids.contains(bill.id), "shelf item must not repeat in the grid")
+        XCTAssertTrue(ids.contains(receipt.id))
+        XCTAssertFalse(ids.contains(old.id), "older than 48h is excluded")
+    }
+
+    func testRelativeTimeUsesInjectedClock() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let todayItem = mkItem("Coffee", kind: .receipt,
+                               created: now.addingTimeInterval(-28 * 60))
+        let yesterdayItem = mkItem("Doc", kind: .document,
+                                   created: cal.startOfDay(for: now).addingTimeInterval(-3600))
+        try repo.insert(todayItem, attachments: [])
+        try repo.insert(yesterdayItem, attachments: [])
+        let vm = makeVM(db, repo, queue)
+        XCTAssertEqual(vm.recencyLine(todayItem), "Today, 08:12")
+        XCTAssertEqual(vm.recencyLine(yesterdayItem), "Yesterday")
+    }
+
     func testSuggestedReminderShowsBubble() async throws {
         let (db, repo, queue, _) = try makeStack()
         let bill = mkItem("Electricity bill", created: day(-2))

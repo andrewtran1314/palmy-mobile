@@ -19,8 +19,18 @@ struct VoiceCaptureView: View {
         VStack(spacing: 0) {
             Capsule().fill(PalmyTheme.border).frame(width: 36, height: 5)
                 .padding(.top, 10)
-            PalmyMascot(state: .listening, size: 120)
-                .padding(.top, 26)
+            ZStack {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle()
+                        .strokeBorder(PalmyTheme.accent, lineWidth: 2)
+                        .frame(width: 148 + CGFloat(i) * 36, height: 148 + CGFloat(i) * 36)
+                        .opacity(max(0.10, 0.20 + Double(transcriber.level) * 0.15 - Double(i) * 0.05))
+                        .scaleEffect(0.9 + CGFloat(transcriber.level) * 0.18 + CGFloat(i) * 0.02)
+                        .animation(.easeOut(duration: 0.25), value: transcriber.level)
+                }
+                PalmyMascot(state: .listening, size: 120)
+            }
+            .padding(.top, 26)
             transcriptBlock
             if stopped { previewSlip }
             languageChip

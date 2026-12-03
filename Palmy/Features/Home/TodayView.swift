@@ -7,6 +7,8 @@ struct TodayView: View {
     let viewModel: TodayViewModel
     let onMenu: () -> Void
     let onAsk: () -> Void
+    /// Tapping a Palmy-says bubble's text opens Ask with it as context.
+    var onAskContext: (String) -> Void = { _ in }
     let onOpenItem: (Item) -> Void
     var onCelebrate: () -> Void = {}
     @State private var changeTarget: Reminder?
@@ -104,6 +106,7 @@ struct TodayView: View {
             Text(say.text)
                 .font(PalmyFont.speech)
                 .foregroundStyle(PalmyTheme.fg)
+                .onTapGesture { onAskContext(say.text) }
             HStack(spacing: 8) {
                 switch say {
                 case .overdue(let item, _):

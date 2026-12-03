@@ -13,6 +13,9 @@ struct RootView: View {
     @State private var detailItemId: UUID?
     @State private var sheet: CaptureSheet?
     @State private var showAsk = false
+    @State private var askContext: String?
+    @State private var remindersVM: RemindersViewModel?
+    @State private var categoryVMs: [AppSection: CategoryViewModel] = [:]
     @State private var showScanner = false
     @State private var scanUnsupported = false
     @State private var typePrefill = ""
@@ -55,8 +58,13 @@ struct RootView: View {
 
             if drawerOpen {
                 DrawerView(selected: section, counts: viewModel?.counts ?? [:]) { s in
-                    section = s
                     closeDrawer()
+                    if s == .search {
+                        askContext = nil
+                        showAsk = true
+                    } else {
+                        section = s
+                    }
                 }
                 .transition(.move(edge: .leading))
                 .gesture(
@@ -68,7 +76,10 @@ struct RootView: View {
         }
         .animation(PalmyTheme.spring, value: drawerOpen)
         .gesture(edgeDrag)
-        .fullScreenCover(isPresented: $showAsk) { AskPalmyView() }
+        .fullScreenCover(isPresented: $showAsk) {
+            AskPalmyView(contextMessage: askContext,
+                         fakeQuestion: Self.fakeAskQuestion())
+        }
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScanner(
                 onSave: { images in showScanner = false; coordinator?.saveImages(images, source: .camera) },
@@ -97,6 +108,16 @@ struct RootView: View {
                 coordinator = coord
                 tvm.start()
             }
+            if remindersVM == nil {
+                let rvm = RemindersViewModel(db: env.db, now: env.now)
+                remindersVM = rvm
+                rvm.start()
+            }
+            for s in [AppSection.bills, .travel, .docs, .notes] where categoryVMs[s] == nil {
+                let cvm = CategoryViewModel(section: s, db: env.db, now: env.now)
+                cvm.start()
+                categoryVMs[s] = cvm
+            }
             #if DEBUG
             applyDebugArgs()
             #endif
@@ -109,17 +130,48 @@ struct RootView: View {
     }
 
     @ViewBuilder private var sectionContent: some View {
-        if section == .today, let vm = todayVM {
-            TodayView(viewModel: vm,
-                      onMenu: { openDrawer() },
-                      onAsk: { showAsk = true },
-                      onOpenItem: { detailItemId = $0.id })
-        } else {
+        switch section {
+        case .today:
+            if let vm = todayVM {
+                TodayView(viewModel: vm,
+                          onMenu: { openDrawer() },
+                          onAsk: {
+                              askContext = nil
+                              showAsk = true
+                          },
+                          onAskContext: { text in
+                              askContext = text
+                              showAsk = true
+                          },
+                          onOpenItem: { detailItemId = $0.id })
+            }
+        case .reminders:
+            if let vm = remindersVM {
+                VStack(spacing: 0) {
+                    SectionHeader(section: .reminders) { openDrawer() }
+                    RemindersView(viewModel: vm) { detailItemId = $0.id }
+                }
+            }
+        case .bills, .travel, .docs, .notes:
+            if let vm = categoryVMs[section] {
+                CategoryView(section: section, viewModel: vm,
+                             onMenu: { openDrawer() },
+                             onOpenItem: { detailItemId = $0.id })
+            }
+        case .meetings:
+            MeetingsTeaserView { openDrawer() }
+        default:
             VStack(spacing: 0) {
                 SectionHeader(section: section) { openDrawer() }
                 EmptyStateView(section: section)
             }
         }
+    }
+
+    private static func fakeAskQuestion() -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-PalmyFakeAsk"), args.indices.contains(i + 1) else { return nil }
+        return args[i + 1]
     }
 
     @ViewBuilder private func captureSheet(_ s: CaptureSheet) -> some View {
@@ -178,6 +230,10 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-PalmyOpenType") { sheet = .type }
         if args.contains("-PalmyOpenVoice") { sheet = .voice }
+        if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
+            || args.contains("-PalmyAskListening") { showAsk = true }
+        if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1),
+           let s = AppSection(rawValue: args[i + 1]) { section = s }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
             let title = args[idx + 1]
             Task {
