@@ -4,6 +4,37 @@ Owner feedback on round 1: Marigold colours are right; the layout is a default l
 
 One line: **your things are physical objects in a warm pocket, looked after by a small creature.** Bills look like torn receipts, flights like boarding passes, notes like sticky notes. Palmy, the mascot, talks to you about what needs attention.
 
+## Round 4 overrides — Home is a conversation with Palmy (wins over R3 and below)
+
+Owner: add AI chat (ask questions about your stuff), placed at the centre of the main screen. Decision: **Home = chat.** Answer logic (LLM over your documents) is built later (v1); MVP ships the UI and the parts that already work (search via `parseQuery`, notes and reminders via `parseReminder`).
+
+**R4.1 One entry point.** The composer at the bottom is the only input on Home: "Tell Palmy anything" — a question, a note or a reminder, typed or spoken. Palmy decides the intent. Capture paths (Scan, Photos, Paste, Files) live behind the composer's "+".
+
+**R4.2 Home layout (top → bottom)**
+1. Header: Palmy avatar 36 (opens drawer) · "Thursday, 3 December" (fgMuted 14) · trailing bell icon with a count dot when anything is overdue (opens Reminders).
+2. **This week strip**: a single horizontally scrolling row of compact cards (height 64, width fits content, r12, hairline): icon 16 + title 14/600 + second line 12. Overdue first, with a "Overdue · 2 days" danger pill as its second line; then "Electricity · in 4 days", "VN 255 · Tue 8, 07:30", "Internet · Sat 12". Tapping opens the item.
+3. **Conversation** (fills the middle, scrolls). Start-of-day state:
+   - Palmy 88 (idle) centred, "Good morning." in BVP 24/700 under it, then fgMuted 15 "Ask about your bills, trips and notes — or just tell me something to remember."
+   - Palmy's first message (left bubble, Palmy 28 at its foot): "Your water bill was due Tuesday. Paid it already?" + chips "Mark paid" (accent) · "Remind tonight".
+   - Suggestion chips (wrap, 2 rows, outline r18, 14/500): "What's due this week?", "Coffee spending in November", "When is my flight?", "Find my passport".
+4. **Composer** (replaces the dock; floats above the home indicator / keyboard): surface pill 56 tall, hairline + card shadow; leading "+" button 40; placeholder "Tell Palmy anything…"; trailing raised marigold mic 52 (rises 8 pt). When text is entered, the mic morphs into a send arrow (same accent circle). Hold mic = talk while held; tap = start/stop.
+
+**R4.3 Messages**
+- User: right-aligned bubble, `accentSoft` fill, fg 16, r18 with 6 pt tail corner bottom-right.
+- Palmy: left-aligned, `surfaceRaised` + hairline, r18 with 6 pt corner bottom-left, Palmy 28 beside the last bubble of a group. Text 16 SF (Palmy's speech in BVP 600 only for short system lines like the greeting).
+- Answers can embed **source cards** (mini item cards inside the bubble: icon + title + amount/date + "Open"), max 3, then "See all 5" link. Every factual answer shows its sources.
+- Activity appears in the stream as quiet event rows (centred, fgMuted 13 with a 16 icon): "Read your Highlands Coffee receipt · 89,000 ₫" — tap to open.
+- Thinking: Palmy 28 in reading state + three-dot shimmer-free pulse (opacity only).
+- Saved confirmation for notes/reminders: Palmy happy 28 + a compact slip card "Reminder · Pay internet · Fri 11 Dec, 09:00" with "Undo".
+
+**R4.4 "+" menu**: a small sheet (detent ~300) with 4 large rows: Scan document, Choose photos, Paste (shows clipboard preview), Import file. Same Solar icons.
+
+**R4.5 Voice in the composer**: holding the mic expands the composer upward into a listening panel (height ~220, surface, r18 top): Palmy 64 listening with rings, live transcript (BVP 20, unfinal words fgMuted), "Release to send · Slide left to cancel" hint. Release → the transcript becomes a user bubble.
+
+**R4.6 Where things moved**: "Just dropped in" is gone from Home (it's in the drawer sections and as activity rows). The bottom dock is gone (composer + "+" replace it). The full-screen Voice capture sheet is replaced by R4.5.
+
+**R4.7 Mockup frames for v4** (light + dark rows): (1) Home start of day, (2) Home conversation — user asks "How much did I spend on coffee in November?", Palmy answers "You spent 412,000 ₫ on coffee in November, across 5 receipts." with 3 source cards (Highlands Coffee · 12 Nov · 89,000 ₫; Phúc Long · 18 Nov · 75,000 ₫; The Coffee House · 25 Nov · 64,000 ₫) + "See all 5", then an activity row, then user "Nhắc tôi đóng tiền internet trước ngày 12" → saved reminder slip, (3) Composer listening (R4.5), (4) "+" menu open, (5) Home with keyboard up and text typed ("When is my fl|") showing send arrow.
+
 ## Round 3 overrides (owner feedback on round 2 — these win over sections below)
 
 Owner: mascot is good; components feel too cartoonish; sidebar should normally be hidden; icons not good enough — find better, more beautiful ones.

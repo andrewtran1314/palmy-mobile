@@ -25,6 +25,21 @@ targets:
         embed: true
     entitlements:
       path: Palmy/Palmy.entitlements
+    info:
+      path: Palmy/Info.plist
+      properties:
+        CFBundleDisplayName: Palmy
+        PalmyProxyURL: http://localhost:8787
+        UIAppFonts:
+          - BeVietnamPro-Regular.ttf
+          - BeVietnamPro-Medium.ttf
+          - BeVietnamPro-SemiBold.ttf
+          - BeVietnamPro-Bold.ttf
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.palmy.app.refresh
+        NSCameraUsageDescription: Palmy needs the camera to scan bills and documents.
+        NSMicrophoneUsageDescription: Palmy needs the microphone to hear your notes and reminders.
+        NSSpeechRecognitionUsageDescription: Palmy turns what you say into notes and reminders, on your iPhone.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app
