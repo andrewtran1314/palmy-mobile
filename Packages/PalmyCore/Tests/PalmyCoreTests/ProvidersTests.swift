@@ -87,6 +87,25 @@ final class ProvidersTests: XCTestCase {
         } catch { XCTFail("wrong type \(error)") }
     }
 
+    func testParseReminderAcceptsNoteOnlyDraft() async throws {
+        let session = stubSession { _ in
+            let json = """
+            {"title":"Mua sữa cho mẹ","anchorFieldKey":null,"offsetSeconds":null,"fireAt":null}
+            """.data(using: .utf8)!
+            return (self.httpResponse(200), json)
+        }
+        let proxy = ProxyExtractionProvider(
+            baseURL: URL(string: "https://proxy.test")!,
+            deviceToken: { "tok" },
+            session: session
+        )
+        let draft = try await proxy.parseReminder("ghi lại đi", now: Date(), timeZone: .current)
+        XCTAssertEqual(draft.title, "Mua sữa cho mẹ")
+        XCTAssertNil(draft.anchorFieldKey)
+        XCTAssertNil(draft.offsetSeconds)
+        XCTAssertNil(draft.fireAt)
+    }
+
     func testProxyMapsMalformedJSONToInvalidResponse() async {
         let session = stubSession { _ in
             (self.httpResponse(200), Data("{\"kind\":99}".utf8))
