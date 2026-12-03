@@ -5,12 +5,40 @@ import PalmyCore
 struct RemindersView: View {
     @Environment(AppEnvironment.self) private var env
     let viewModel: RemindersViewModel
+    let onMenu: () -> Void
     let onOpenItem: (Item) -> Void
     @State private var showComposer = false
     @State private var showDone = false
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            HStack(spacing: PalmyTheme.Spacing.md) {
+                Button(action: onMenu) {
+                    PalmyMascot(state: .idle, size: 36)
+                }
+                .frame(width: 44, height: 44)
+                .accessibilityLabel("Open menu")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Reminders")
+                        .font(PalmyFont.largeTitle)
+                        .foregroundStyle(PalmyTheme.fg)
+                    if !viewModel.isEmpty {
+                        Text("\(viewModel.reminders.count)")
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
+                }
+                Spacer()
+                Button { showComposer = true } label: {
+                    PalmyIcon(.add, size: 26)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("New reminder")
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, PalmyTheme.Spacing.sm)
+            ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if viewModel.isEmpty {
                     EmptyStateView(section: .reminders)
@@ -54,19 +82,9 @@ struct RemindersView: View {
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.bottom, 88)
-        }
-        .background(PalmyTheme.bg)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showComposer = true } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(PalmyTheme.fg)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("New reminder")
             }
         }
+        .background(PalmyTheme.bg)
         .sheet(isPresented: $showComposer) {
             ReminderComposerView(
                 onSave: { title, fireAt in

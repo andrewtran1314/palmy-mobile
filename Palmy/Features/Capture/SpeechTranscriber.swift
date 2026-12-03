@@ -11,6 +11,9 @@ final class SpeechTranscriber: NSObject {
     private(set) var unfinalText = ""
     private(set) var level: Float = 0
     private(set) var isRunning = false
+    /// Seconds captured in the current/last session.
+    private(set) var recordedSeconds: Double = 0
+    private var startedAt: Date?
     var locale: Locale = Locale(identifier: "vi-VN")
 
     private let engine = AVAudioEngine()
@@ -46,6 +49,8 @@ final class SpeechTranscriber: NSObject {
 
     func start() {
         isRunning = true
+        startedAt = Date()
+        recordedSeconds = 0
         if let fakeWords {
             streamFake(fakeWords)
             return
@@ -106,7 +111,9 @@ final class SpeechTranscriber: NSObject {
     }
 
     func stop() {
+        if let startedAt { recordedSeconds = Date().timeIntervalSince(startedAt) }
         isRunning = false
+        self.startedAt = nil
         fakeTimer?.invalidate(); fakeTimer = nil
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)

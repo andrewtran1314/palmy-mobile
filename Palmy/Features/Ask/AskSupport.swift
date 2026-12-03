@@ -21,11 +21,11 @@ enum AnswerSummary {
         if count == 0 {
             return "I couldn't find anything for that. Try different words, or check the spelling."
         }
-        var s = "I found \(count) \(noun(count: count, kind: kind))\(period(dateRange, calendar: calendar))."
+        var s = "I found \(count) \(noun(count: count, kind: kind))\(period(dateRange, calendar: calendar))"
         if let total = totalLine(items: items, fieldsByItem: fieldsByItem) {
-            s += " · \(total) in total"
+            s += " — \(total) in total"
         }
-        return s
+        return s + "."
     }
 
     static func noun(count: Int, kind: ItemKind?) -> String {

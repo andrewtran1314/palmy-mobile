@@ -4,7 +4,7 @@ import PalmyCore
 /// v3 Voice capture sheet: listening mascot + live transcript + preview slip.
 struct VoiceCaptureView: View {
     @Environment(AppEnvironment.self) private var env
-    let onSave: (ReminderDraft, String) -> Void   // draft + raw transcript
+    let onSave: (ReminderDraft, String, Double) -> Void   // draft + transcript + seconds
     let onEdit: (String) -> Void
     let onCancel: () -> Void
 
@@ -198,6 +198,6 @@ struct VoiceCaptureView: View {
 
     private func save() {
         let d = draft ?? ReminderDraft(title: "", anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
-        onSave(d, transcriber.transcript)
+        onSave(d, transcriber.transcript, transcriber.recordedSeconds)
     }
 }

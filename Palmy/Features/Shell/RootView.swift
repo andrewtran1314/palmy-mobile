@@ -147,10 +147,9 @@ struct RootView: View {
             }
         case .reminders:
             if let vm = remindersVM {
-                VStack(spacing: 0) {
-                    SectionHeader(section: .reminders) { openDrawer() }
-                    RemindersView(viewModel: vm) { detailItemId = $0.id }
-                }
+                RemindersView(viewModel: vm,
+                              onMenu: { openDrawer() },
+                              onOpenItem: { detailItemId = $0.id })
             }
         case .bills, .travel, .docs, .notes:
             if let vm = categoryVMs[section] {
@@ -192,9 +191,10 @@ struct RootView: View {
                       onCancel: { sheet = nil })
         case .voice:
             VoiceCaptureView(
-                onSave: { draft, transcript in
+                onSave: { draft, transcript, seconds in
                     sheet = nil
-                    coordinator?.saveVoice(draft: draft, transcript: transcript)
+                    coordinator?.saveVoice(draft: draft, transcript: transcript,
+                                           durationSeconds: seconds)
                 },
                 onEdit: { transcript in
                     typePrefill = transcript

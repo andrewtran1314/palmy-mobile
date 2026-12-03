@@ -218,10 +218,20 @@ struct AskPalmyView: View {
                 PalmyIcon(Self.iconName(item.kind), size: 16)
                     .foregroundStyle(PalmyTheme.fgMuted)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title.isEmpty ? "Untitled" : item.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(PalmyTheme.fg)
-                        .lineLimit(1)
+                    HStack(spacing: 8) {
+                        Text(item.title.isEmpty ? "Untitled" : item.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let amount = viewModel?.fieldsByItem[item.id]?.value("amount")?.value {
+                            Text(amount)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                                .tabular()
+                                .lineLimit(1).fixedSize()
+                        }
+                    }
                     Text(sourceLine(item))
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
@@ -244,10 +254,9 @@ struct AskPalmyView: View {
     private func sourceLine(_ item: Item) -> String {
         let fields = viewModel?.fieldsByItem[item.id] ?? []
         var vendor = fields.value("vendor")?.value ?? fields.value("merchant")?.value
-        if vendor == item.title { vendor = nil }
+        if vendor?.lowercased() == item.title.lowercased() { vendor = nil }
         let date = item.createdAt.formatted(.dateTime.day().month(.abbreviated))
-        let amount = fields.value("amount")?.value
-        return [vendor, date, amount].compactMap { $0 }.joined(separator: " · ")
+        return [vendor, date].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func iconName(_ kind: ItemKind) -> PalmyIconName {
@@ -331,37 +340,29 @@ struct AskPalmyView: View {
     // MARK: - composer (v4 frame 5, no "+")
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            HStack {
-                TextField("Ask Palmy…", text: $draft)
-                    .font(PalmyFont.body)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .submitLabel(.send)
-                    .onSubmit { send(draft) }
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 56)
-            .background(PalmyTheme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-
+        HStack(spacing: 8) {
+            TextField("Ask Palmy…", text: $draft)
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .submitLabel(.send)
+                .onSubmit { send(draft) }
             Button {
                 if !draft.isEmpty { send(draft) }
             } label: {
                 ZStack {
                     Circle()
-                        .fill(draft.isEmpty ? PalmyTheme.surface : PalmyTheme.accent)
+                        .fill(PalmyTheme.accent)
                         .frame(width: 52, height: 52)
-                        .overlay(Circle().strokeBorder(PalmyTheme.border,
-                                                       lineWidth: draft.isEmpty ? 0.5 : 0))
                     if draft.isEmpty {
-                        PalmyIcon(.mic, size: 22).foregroundStyle(PalmyTheme.fg)
+                        PalmyIcon(.mic, size: 22).foregroundStyle(PalmyTheme.onAccent)
                     } else {
                         PalmyIcon(.send, size: 20).foregroundStyle(PalmyTheme.onAccent)
                     }
                 }
             }
             .buttonStyle(.plain)
-            .offset(y: -8) // raised 8pt above the pill
+            .offset(y: -8) // raised 8pt above the pill's top edge
+            .padding(.trailing, 6)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
@@ -385,6 +386,10 @@ struct AskPalmyView: View {
             )
             .accessibilityLabel(draft.isEmpty ? "Hold to talk" : "Send")
         }
+        .padding(.leading, 16)
+        .frame(height: 56)
+        .background(PalmyTheme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .padding(.bottom, 12)
         .background(PalmyTheme.bg)

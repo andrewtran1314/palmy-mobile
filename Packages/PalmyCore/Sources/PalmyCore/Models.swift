@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 public enum ItemSource: String, Codable, Sendable {
-    case camera, photo, paste, text, share, email
+    case camera, photo, paste, text, share, email, voice
 }
 
 public enum ItemKind: String, Codable, Sendable {

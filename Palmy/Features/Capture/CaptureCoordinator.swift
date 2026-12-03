@@ -60,7 +60,7 @@ final class CaptureCoordinator {
     }
 
     /// Voice sheet save: reminder if the draft carries a fire time, else a note.
-    func saveVoice(draft: ReminderDraft, transcript: String) {
+    func saveVoice(draft: ReminderDraft, transcript: String, durationSeconds: Double = 0) {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         Task {
@@ -76,7 +76,7 @@ final class CaptureCoordinator {
                 try? await db.queue.write { d in try reminder.insert(d) }
                 await reschedule()
                 afterSave(nil)
-            } else if let item = try? await capture.capture(text: text, source: .text) {
+            } else if let item = try? await capture.capture(text: text, source: .voice) {
                 // Voice saves become notes — including anchored drafts with no
                 // resolvable item (the slip tells the user to open the bill).
                 var patched = item
@@ -84,6 +84,15 @@ final class CaptureCoordinator {
                 if !draft.title.isEmpty { patched.title = draft.title }
                 else if patched.title.isEmpty { patched.title = String(text.prefix(40)) }
                 try? repo.update(patched)
+                if durationSeconds > 0 {
+                    var fields = (try? repo.fields(itemId: item.id)) ?? []
+                    fields.append(ExtractedField(
+                        id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
+                        deviceId: deviceId, itemId: item.id, key: "durationSeconds",
+                        value: String(Int(durationSeconds)), valueType: .text,
+                        confidence: 1, origin: .user))
+                    try? repo.setFields(itemId: item.id, fields)
+                }
                 afterSave(item.id)
             }
         }

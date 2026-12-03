@@ -169,8 +169,17 @@ struct CategoryView: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fg)
                 .lineLimit(2)
-            if item.source == .text && item.title.lowercased().contains("voice") {
-                waveform
+            if item.source == .voice {
+                HStack(spacing: 8) {
+                    waveform
+                    if let seconds = Int(viewModel.fieldsByItem[item.id]?
+                        .value("durationSeconds")?.value ?? ""), seconds > 0 {
+                        Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
+                }
             } else {
                 Text(item.summary.isEmpty ? item.rawText : item.summary)
                     .font(PalmyFont.footnote)
@@ -178,13 +187,24 @@ struct CategoryView: View {
                     .lineLimit(3)
             }
             Spacer(minLength: 0)
+            Text(Self.shortDate(item.createdAt))
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 108, maxHeight: .infinity, alignment: .topLeading)
         .palmyCard()
     }
 
-    /// Accent bars for voice notes (duration isn't stored — bars only).
+    /// App date style "2 Dec".
+    static func shortDate(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "d MMM"
+        return f.string(from: d)
+    }
+
+    /// Accent bars for voice notes.
     private var waveform: some View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(Array([10, 16, 22, 14, 8, 18, 24, 12, 6, 14, 20, 10].enumerated()),

@@ -134,11 +134,13 @@ enum DemoData {
             var note1 = item("Mum's coffee order", .note, .ready, created: day(-1, hour: 15))
             note1.rawText = "Trung Nguyên Legend #4, two bags. Pick up Saturday."
             note1.source = .text
-            var note2 = item("Voice note · Dec 2", .note, .ready, created: day(-1, hour: 21))
+            var note2 = item("Voice note", .note, .ready, created: day(-1, hour: 21))
             note2.rawText = "Ideas for the weekend market list"
-            note2.source = .text
+            note2.source = .voice
             try env.repo.insert(note1, attachments: [])
             try env.repo.insert(note2, attachments: [])
+            try env.repo.setFields(itemId: note2.id,
+                                   [field(note2.id, "durationSeconds", "18", origin: .user)])
             // Suggested reminder on the electricity bill — Sat 5 Dec 09:00
             let reminder = Reminder(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,

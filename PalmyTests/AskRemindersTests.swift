@@ -106,7 +106,7 @@ final class AskRemindersTests: XCTestCase {
         }
         let text = AnswerSummary.text(count: 5, kind: .receipt, dateRange: nil,
                                       items: items, fieldsByItem: fields, calendar: cal)
-        XCTAssertEqual(text, "I found 5 receipts. · 412,000 ₫ in total")
+        XCTAssertEqual(text, "I found 5 receipts — 412,000 ₫ in total.")
     }
 
     func testAnswerSummaryOmitsTotalWhenCurrenciesDiffer() {
