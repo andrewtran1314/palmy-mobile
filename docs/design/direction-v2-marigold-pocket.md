@@ -4,7 +4,17 @@ Owner feedback on round 1: Marigold colours are right; the layout is a default l
 
 One line: **your things are physical objects in a warm pocket, looked after by a small creature.** Bills look like torn receipts, flights like boarding passes, notes like sticky notes. Palmy, the mascot, talks to you about what needs attention.
 
-## Round 4 overrides — Home is a conversation with Palmy (wins over R3 and below)
+## Round 5 overrides — final (wins over everything below)
+
+Owner: keep the v3 Home with the bottom dock; do not replace Home with chat. Chat entry = the Ask bar.
+
+- **Home = v3** (`v3-pocket.html` Today frame): header with Palmy avatar + date, Ask bar, Palmy-says bubble, This week shelf, Just dropped in, bottom dock (Scan · Photos | Mic | Paste · Type).
+- **Chat ("Ask Palmy")** opens from: the Ask bar on Today, tapping a Palmy-says bubble (continues that topic), and the drawer's Search row (renamed **Ask Palmy**). Presented as a full-screen cover sliding up, with a close button top-left (Solar close/arrow-down) and "Ask Palmy" title. Inside, use the v4 conversation design: messages (R4.3), source cards, suggestion chips on an empty conversation (R4.2 item 3 without the This-week strip), composer at the bottom with a mic (voice-in-composer R4.5) and send arrow — **no "+" in the chat composer**.
+- **Separation of jobs:** dock = save things (Scan, Photos, Paste, Type, Mic = voice note/reminder, v3 Voice capture sheet). Ask = find and ask. No intent guessing between the two.
+- MVP behaviour of Ask: the question goes to `parseQuery` → `SearchIndex`; Palmy answers with a locally computed summary ("I found 5 receipts from November matching "coffee" · 412,000 ₫ in total.") + up to 3 source cards + "See all 5". Offline → keyword search with the line "Offline — searched by keyword." Generative answers over document content come in v1.
+- R4's This-week strip, "+" menu and composer-replaces-dock are dropped.
+
+## Round 4 (superseded by Round 5 where they conflict) — Home is a conversation with Palmy
 
 Owner: add AI chat (ask questions about your stuff), placed at the centre of the main screen. Decision: **Home = chat.** Answer logic (LLM over your documents) is built later (v1); MVP ships the UI and the parts that already work (search via `parseQuery`, notes and reminders via `parseReminder`).
 

@@ -40,8 +40,9 @@ Full direction notes: `docs/design/direction-v2-marigold-pocket.md` (the "Round 
 Marigold mochi body (≈1.1× wide, flat bottom, two small feet), palm-leaf sprout (ink stem, accent leaf), ink oval eyes with surface highlight dots, mouth line, danger-25% blush, stubby arms attached to the body that hold the screen's object. States: idle, listening, reading, happy, sleepy. Drawn in SwiftUI shapes, port of the SVG in the v3 mockup. Sizes 28/36/40/44/120.
 
 ## Navigation
-- Hidden drawer (300 pt) opened by the Palmy avatar (top-left) or left-edge swipe on root screens. Rows: Today, Reminders, Bills, Travel, Docs, Notes, Meetings (Soon); footer Search, Settings. Counts trailing.
-- Bottom dock on root screens: Scan · Photos | raised 64 pt marigold Mic | Paste · Type.
+- Hidden drawer (300 pt) opened by the Palmy avatar (top-left) or left-edge swipe on root screens. Rows: Today, Reminders, Bills, Travel, Docs, Notes, Meetings (Soon); footer Ask Palmy, Settings. Counts trailing.
+- Bottom dock on root screens: Scan · Photos | raised 64 pt marigold Mic | Paste · Type. Dock = save things.
+- **Ask Palmy (chat)** = find and ask. Opens as a full-screen cover from the Ask bar on Today, a Palmy-says bubble, or the drawer. Conversation design from `docs/design/mockups/v4-home-chat.html` (frames 2, 3, 5), no "+" in its composer. Details: direction doc "Round 5 overrides".
 - Stack push for Item detail, sheets for Voice and Capture flows. Native back gesture.
 
 ## Facts vs. ideas
