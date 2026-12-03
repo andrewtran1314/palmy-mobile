@@ -95,8 +95,8 @@ public struct PalmyMascot: View {
         // arms + prop per state
         switch state {
         case .idle, .sleepy:
-            ctx.fill(armEllipse(cx: 22, cy: 80, rx: 8, ry: 12, deg: 18), with: .color(accent))
-            ctx.fill(armEllipse(cx: 98, cy: 80, rx: 8, ry: 12, deg: -18), with: .color(accent))
+            ctx.fill(armEllipse(cx: 17, cy: 80, rx: 8, ry: 12, deg: 18), with: .color(accent))
+            ctx.fill(armEllipse(cx: 103, cy: 80, rx: 8, ry: 12, deg: -18), with: .color(accent))
             if state == .idle {
                 // slip of paper
                 let slip = RoundedRectangle(cornerRadius: 3).path(in: CGRect(x: 46, y: 78, width: 28, height: 22))
@@ -109,8 +109,8 @@ public struct PalmyMascot: View {
                 ctx.stroke(lines, with: .color(PalmyTheme.fgMuted), lineWidth: 1.4)
             }
         case .listening:
-            ctx.fill(armEllipse(cx: 30, cy: 80, rx: 7, ry: 11, deg: 32), with: .color(accent))
-            ctx.fill(armEllipse(cx: 90, cy: 80, rx: 7, ry: 11, deg: -32), with: .color(accent))
+            ctx.fill(armEllipse(cx: 26, cy: 82, rx: 7, ry: 11, deg: 32), with: .color(accent))
+            ctx.fill(armEllipse(cx: 94, cy: 82, rx: 7, ry: 11, deg: -32), with: .color(accent))
             // mic
             let mic = Circle().path(in: CGRect(x: 51, y: 79, width: 18, height: 18))
             ctx.fill(mic, with: .color(PalmyTheme.surfaceRaised))
@@ -127,8 +127,8 @@ public struct PalmyMascot: View {
                 ctx.stroke(ring, with: .color(accent.opacity(0.8 * (1 - p))), lineWidth: 1.5)
             }
         case .reading:
-            ctx.fill(armEllipse(cx: 24, cy: 80, rx: 7, ry: 11, deg: 20), with: .color(accent))
-            ctx.fill(armEllipse(cx: 96, cy: 80, rx: 7, ry: 11, deg: -20), with: .color(accent))
+            ctx.fill(armEllipse(cx: 20, cy: 80, rx: 7, ry: 11, deg: 20), with: .color(accent))
+            ctx.fill(armEllipse(cx: 100, cy: 80, rx: 7, ry: 11, deg: -20), with: .color(accent))
             // paper
             let paper = RoundedRectangle(cornerRadius: 3).path(in: CGRect(x: 40, y: 80, width: 30, height: 24))
             ctx.fill(paper, with: .color(PalmyTheme.surfaceRaised))
@@ -153,8 +153,8 @@ public struct PalmyMascot: View {
             handle.move(to: CGPoint(x: 90, y: 82)); handle.addLine(to: CGPoint(x: 98, y: 90))
             ctx.stroke(handle, with: .color(PalmyTheme.fg), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         case .happy:
-            ctx.fill(armEllipse(cx: 18, cy: 72, rx: 7, ry: 12, deg: 55), with: .color(accent))
-            ctx.fill(armEllipse(cx: 102, cy: 72, rx: 7, ry: 12, deg: -55), with: .color(accent))
+            ctx.fill(armEllipse(cx: 14, cy: 72, rx: 7, ry: 12, deg: 55), with: .color(accent))
+            ctx.fill(armEllipse(cx: 106, cy: 72, rx: 7, ry: 12, deg: -55), with: .color(accent))
         }
     }
 
