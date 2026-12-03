@@ -172,6 +172,8 @@ struct RemindersView: View {
                 .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
                     .strokeBorder(fill ? .clear : PalmyTheme.border, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

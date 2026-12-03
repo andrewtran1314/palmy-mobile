@@ -114,6 +114,8 @@ struct AskPalmyView: View {
                             .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                             .overlay(RoundedRectangle(cornerRadius: 12)
                                 .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -196,6 +198,8 @@ struct AskPalmyView: View {
                             .frame(height: 36)
                             .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
                                 .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
                     }
                 }

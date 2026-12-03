@@ -71,7 +71,7 @@ struct TodayView: View {
                 Spacer()
             }
             .padding(.horizontal, 14)
-            .frame(height: 40)
+            .frame(height: 44)
             .background(PalmyTheme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         }
@@ -152,6 +152,8 @@ struct TodayView: View {
                 .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
                     .strokeBorder(fill ? .clear : PalmyTheme.border, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

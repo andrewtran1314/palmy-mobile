@@ -209,6 +209,8 @@ struct ItemDetailView: View {
                                 .foregroundStyle(PalmyTheme.onAccent)
                                 .padding(.horizontal, 14).frame(height: 36)
                                 .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
                         }
                         Button { pickTime = true } label: {
                             Text("Pick a time")
@@ -217,6 +219,8 @@ struct ItemDetailView: View {
                                 .padding(.horizontal, 14).frame(height: 36)
                                 .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
                                     .strokeBorder(PalmyTheme.border, lineWidth: 1))
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
                         }
                     }
                 }

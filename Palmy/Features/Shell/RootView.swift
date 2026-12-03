@@ -1,5 +1,6 @@
 import SwiftUI
 import VisionKit
+import UserNotifications
 import PalmyCore
 
 /// App shell: section content + hidden drawer + bottom capture dock.
@@ -277,6 +278,7 @@ struct RootView: View {
             || args.contains("-PalmyAskListening") { showAsk = true }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1),
            let s = AppSection(rawValue: args[i + 1]) { section = s }
+        if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
             let title = args[idx + 1]
             Task {
@@ -289,6 +291,33 @@ struct RootView: View {
                 }
             }
         }
+    }
+
+    /// Audit hook: schedule a real local notification ~75s out so delivery can
+    /// be verified after the app is terminated (Task 16 Step 3b).
+    private func scheduleAuditNotification() {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            if settings.authorizationStatus == .notDetermined {
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                    if granted { Self.addAuditRequest(center) }
+                }
+            } else if settings.authorizationStatus == .authorized {
+                Self.addAuditRequest(center)
+            }
+        }
+    }
+
+    private static func addAuditRequest(_ center: UNUserNotificationCenter) {
+        let content = UNMutableNotificationContent()
+        content.title = "Palmy"
+        content.body = "Audit test notification"
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "palmy.audit.test",
+            content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 75, repeats: false))
+        center.add(request) { _ in }
     }
     #endif
 }

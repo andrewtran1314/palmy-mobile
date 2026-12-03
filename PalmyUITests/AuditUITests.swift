@@ -80,23 +80,27 @@ final class AuditUITests: XCTestCase {
     }
 
     func testAuditOnboardingAndKeyboard() throws {
-        var app = XCUIApplication()
-        app.launchArguments = ["-PalmyDemoData", "-PalmyNow",
-                               "2026-12-03T08:40:00+07:00", "-PalmyResetOnboarding"]
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Hi, I'm Palmy."].waitForExistence(timeout: 15))
-        sleep(1)
-        shoot("onboarding-1-light.png")
-        app.buttons["Continue"].tap()
-        XCTAssertTrue(app.staticTexts["Never miss a due date"].waitForExistence(timeout: 5))
-        shoot("onboarding-2-light.png")
-        app.buttons["Not now"].tap()
-        XCTAssertTrue(app.staticTexts["How Palmy reads your things"].waitForExistence(timeout: 5))
-        shoot("onboarding-3-light.png")
-        app.terminate()
+        for style in ["Light", "Dark"] {
+            let tag = style.lowercased()
+            var app = XCUIApplication()
+            app.launchArguments = ["-PalmyDemoData", "-PalmyNow",
+                                   "2026-12-03T08:40:00+07:00",
+                                   "-PalmyResetOnboarding", "-PalmyForce\(style)"]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Hi, I'm Palmy."].waitForExistence(timeout: 15))
+            sleep(1)
+            shoot("onboarding-1-\(tag).png")
+            app.buttons["Continue"].tap()
+            XCTAssertTrue(app.staticTexts["Never miss a due date"].waitForExistence(timeout: 5))
+            shoot("onboarding-2-\(tag).png")
+            app.buttons["Not now"].tap()
+            XCTAssertTrue(app.staticTexts["How Palmy reads your things"].waitForExistence(timeout: 5))
+            shoot("onboarding-3-\(tag).png")
+            app.terminate()
+        }
 
         // Ask composer with the keyboard up.
-        app = launch(["-PalmyOpenAsk"], style: "Light")
+        var app = launch(["-PalmyOpenAsk"], style: "Light")
         XCTAssertTrue(app.staticTexts["Ask Palmy"].waitForExistence(timeout: 15))
         let field = app.textFields.firstMatch
         if field.waitForExistence(timeout: 5) {
@@ -115,6 +119,48 @@ final class AuditUITests: XCTestCase {
             sleep(1)
         }
         shoot("type-keyboard-light.png")
+        app.terminate()
+    }
+}
+
+extension AuditUITests {
+    /// Dynamic Type xxxLarge pass on Today, Item and Ask.
+    func testAuditDynamicTypeXXXL() throws {
+        let xxl = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+
+        var app = launch(xxl, style: "Light")
+        sleep(6)
+        XCTAssertTrue(app.staticTexts["Ask Palmy or search…"].waitForExistence(timeout: 15))
+        shoot("today-xxl-light.png")
+        app.terminate()
+
+        app = launch(xxl + ["-PalmyOpenItem", "Electricity bill"], style: "Light")
+        XCTAssertTrue(app.staticTexts["EVN Hà Nội"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("item-xxl-light.png")
+        app.terminate()
+
+        app = launch(xxl + ["-PalmyFakeAsk", "Coffee spending in November"], style: "Light")
+        XCTAssertTrue(app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS 'receipts'"))
+            .firstMatch.waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("ask-xxl-light.png")
+        app.terminate()
+    }
+
+    /// Schedules a real local notification 75s out via -PalmyTestNotif, accepts
+    /// the system permission alert, then terminates the app. Delivery is
+    /// verified host-side (usernotifications log + Notification Center).
+    func testAuditNotificationScheduled() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PalmyNoOnboarding", "-PalmyTestNotif"]
+        app.launch()
+        sleep(3)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.firstMatch.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        sleep(8) // give requestAuthorization completion time to schedule
         app.terminate()
     }
 }
