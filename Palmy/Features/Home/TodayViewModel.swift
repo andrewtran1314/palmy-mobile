@@ -10,6 +10,8 @@ final class TodayViewModel {
     private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
     private(set) var reminders: [Reminder] = []
     private(set) var failedItemIds: Set<UUID> = []
+    /// Latest extract job per item — drives the honest pending-state copy.
+    private(set) var jobsByItem: [UUID: AIJob] = [:]
     /// Item that should animate the orchestrated drop-in (set right after a save).
     var droppedInItemId: UUID?
 
@@ -17,18 +19,21 @@ final class TodayViewModel {
     private let repo: ItemRepository
     private let queue: AIJobQueue
     private let now: () -> Date
+    private let isOnline: () -> Bool
 
     var currentDate: Date { now() }
     private let calendar: Calendar
     private var cancellable: DatabaseCancellable?
 
     init(db: PalmyDatabase, repo: ItemRepository, queue: AIJobQueue,
-         now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
+         now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
+         isOnline: @escaping () -> Bool = { true }) {
         self.db = db
         self.repo = repo
         self.queue = queue
         self.now = now
         self.calendar = calendar
+        self.isOnline = isOnline
     }
 
     func start() {
@@ -53,8 +58,13 @@ final class TodayViewModel {
                 for f in fields { map[f.itemId, default: []].append(f) }
                 self.fieldsByItem = map
                 var failed = Set<UUID>()
-                for job in jobs where job.state == .failed { failed.insert(job.itemId) }
+                var byItem: [UUID: AIJob] = [:]
+                for job in jobs {
+                    if job.state == .failed { failed.insert(job.itemId) }
+                    byItem[job.itemId] = job
+                }
                 self.failedItemIds = failed
+                self.jobsByItem = byItem
             })
     }
 
@@ -125,6 +135,56 @@ final class TodayViewModel {
     var processingItems: [Item] {
         let cutoff = now().addingTimeInterval(-48 * 3600)
         return items.filter { $0.createdAt >= cutoff && dropState($0) == .processing }
+    }
+
+    /// Real state of a pending item: a queued job whose last attempt failed
+    /// offline (or a missing network) is waiting, not reading.
+    func pendingKind(_ item: Item) -> PendingKind {
+        if let job = jobsByItem[item.id], job.state == .queued {
+            if job.lastError == "rateLimited" { return .rateLimited }
+            if job.lastError == "offline" || !isOnline() { return .waitingConnection }
+        }
+        return .reading
+    }
+
+    /// Collapsed row copy when several items are pending: all waiting →
+    /// "N items waiting for a connection", all rate-limited → tomorrow line,
+    /// anything else → "Reading N items…".
+    var pendingSummary: PendingSummary? {
+        let kinds = processingItems.map(pendingKind)
+        guard !kinds.isEmpty else { return nil }
+        if kinds.allSatisfy({ $0 == .waitingConnection }) { return .waiting(kinds.count) }
+        if kinds.allSatisfy({ $0 == .rateLimited }) { return .rateLimited(kinds.count) }
+        return .reading(kinds.count)
+    }
+
+    func pendingTitle(_ item: Item) -> String {
+        switch pendingKind(item) {
+        case .reading:
+            switch item.source {
+            case .camera, .photo, .share:
+                return String(localized: "Reading your scan…")
+            default:
+                return String(localized: "Reading your note…")
+            }
+        case .waitingConnection:
+            return String(localized: "Waiting for a connection · saved")
+        case .rateLimited:
+            return String(localized: "Palmy will read this tomorrow · saved")
+        }
+    }
+
+    var pendingSummaryTitle: String {
+        switch pendingSummary {
+        case .reading(let n):
+            return String(localized: "Reading \(n) items…")
+        case .waiting(let n):
+            return String(localized: "\(n) items waiting for a connection")
+        case .rateLimited(let n):
+            return String(localized: "Palmy will read \(n) items tomorrow · saved")
+        case nil:
+            return ""
+        }
     }
 
     var recent: [Item] { Array(items.prefix(6)) }

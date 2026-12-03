@@ -12,6 +12,7 @@ struct TodayView: View {
     let onOpenItem: (Item) -> Void
     var onCelebrate: () -> Void = {}
     @State private var changeTarget: Reminder?
+    @State private var pendingExpanded = false
 
     var body: some View {
         ScrollView {
@@ -268,19 +269,26 @@ struct TodayView: View {
             Text("Just dropped in")
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
-            ForEach(processing, id: \.id) { item in
-                HStack(spacing: 10) {
-                    PalmyMascot(state: .reading, size: 40)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Reading your scan…").font(.system(size: 15, weight: .semibold))
-                        ProgressView().progressViewStyle(.linear)
-                            .tint(PalmyTheme.accent)
-                    }
+            if processing.count > 1 && !pendingExpanded {
+                Button { withAnimation(PalmyTheme.spring) { pendingExpanded = true } } label: {
+                    pendingRowContent(
+                        mascot: {
+                            if case .reading = viewModel.pendingSummary { return PalmyState.reading }
+                            return PalmyState.idle
+                        }(),
+                        title: viewModel.pendingSummaryTitle,
+                        showProgress: viewModel.pendingSummary.map {
+                            if case .reading = $0 { return true }; return false
+                        } ?? false)
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 66)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .palmyCard()
+                .buttonStyle(.plain)
+            } else {
+                ForEach(processing, id: \.id) { item in
+                    pendingRowContent(
+                        mascot: viewModel.pendingKind(item) == .reading ? .reading : .idle,
+                        title: viewModel.pendingTitle(item),
+                        showProgress: viewModel.pendingKind(item) == .reading)
+                }
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 ForEach(recents, id: \.id) { item in
@@ -294,6 +302,24 @@ struct TodayView: View {
                 }
             }
         }
+    }
+
+    private func pendingRowContent(mascot: PalmyState, title: String,
+                                   showProgress: Bool) -> some View {
+        HStack(spacing: 10) {
+            PalmyMascot(state: mascot, size: 40)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(.system(size: 15, weight: .semibold))
+                if showProgress {
+                    ProgressView().progressViewStyle(.linear)
+                        .tint(PalmyTheme.accent)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 66)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .palmyCard()
     }
 
     private func dropCard(_ item: Item) -> some View {

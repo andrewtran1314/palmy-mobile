@@ -6,7 +6,7 @@ final class CaptureUITests: XCTestCase {
     private func launchApp() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-PalmyNoOnboarding"]
+                               "-PalmyNoOnboarding", "-PalmyTempStore"]
         app.launch()
         return app
     }
@@ -30,9 +30,12 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
 
-        // Item should appear in Just dropped in (as the processing row while
-        // extraction runs — the proxy is unreachable in tests).
-        let card = app.staticTexts["Reading your scan…"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        // Item should appear in Just dropped in — first "Reading your note…",
+        // then "Waiting for a connection · saved" once the unreachable proxy
+        // re-queues the job offline.
+        let pending = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS 'Reading your note' OR label CONTAINS 'saved'"))
+            .firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 10))
     }
 }

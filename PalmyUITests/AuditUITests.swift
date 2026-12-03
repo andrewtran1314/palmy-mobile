@@ -22,7 +22,7 @@ final class AuditUITests: XCTestCase {
 
     private let baseArgs = [
         "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-        "-PalmyNoOnboarding",
+        "-PalmyNoOnboarding", "-PalmyTempStore",
     ]
 
     private func launch(_ extra: [String], style: String) -> XCUIApplication {
@@ -84,7 +84,7 @@ final class AuditUITests: XCTestCase {
             let tag = style.lowercased()
             var app = XCUIApplication()
             app.launchArguments = ["-PalmyDemoData", "-PalmyNow",
-                                   "2026-12-03T08:40:00+07:00",
+                                   "2026-12-03T08:40:00+07:00", "-PalmyTempStore",
                                    "-PalmyResetOnboarding", "-PalmyForce\(style)"]
             app.launch()
             XCTAssertTrue(app.staticTexts["Hi, I'm Palmy."].waitForExistence(timeout: 15))
@@ -154,7 +154,7 @@ extension AuditUITests {
     /// verified host-side (usernotifications log + Notification Center).
     func testAuditNotificationScheduled() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-PalmyNoOnboarding", "-PalmyTestNotif"]
+        app.launchArguments = ["-PalmyNoOnboarding", "-PalmyTestNotif", "-PalmyTempStore"]
         app.launch()
         sleep(3)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

@@ -1670,6 +1670,66 @@
           }
         }
       }
+    },
+    "Reading your note…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đọc ghi chú của bạn…"
+          }
+        }
+      }
+    },
+    "Waiting for a connection · saved": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ kết nối · đã lưu"
+          }
+        }
+      }
+    },
+    "Palmy will read this tomorrow · saved": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy sẽ đọc mục này vào ngày mai · đã lưu"
+          }
+        }
+      }
+    },
+    "Reading %lld items…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đọc %lld mục…"
+          }
+        }
+      }
+    },
+    "%lld items waiting for a connection": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mục đang chờ kết nối"
+          }
+        }
+      }
+    },
+    "Palmy will read %lld items tomorrow · saved": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy sẽ đọc %lld mục vào ngày mai · đã lưu"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

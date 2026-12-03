@@ -16,7 +16,7 @@ final class OnboardingUITests: XCTestCase {
 
     func testOnboardingShowsAIDisclosureOnce() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-PalmyTempStore",
                                "-PalmyResetOnboarding"]
         app.launch()
 
@@ -45,7 +45,7 @@ final class OnboardingUITests: XCTestCase {
 
         // Relaunch without the reset flag — onboarding must not reappear.
         app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-PalmyTempStore"]
         app.launch()
         XCTAssertFalse(app.staticTexts["Hi, I'm Palmy."].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Ask Palmy or search"].waitForExistence(timeout: 10))

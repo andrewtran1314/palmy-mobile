@@ -21,6 +21,18 @@ fileprivate struct FailingProvider: ExtractionProvider {
     }
 }
 
+fileprivate struct OfflineProvider: ExtractionProvider {
+    func extract(text: String, locale: Locale) async throws -> ExtractionResult {
+        throw ProviderError.offline
+    }
+    func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
+        SearchQuery(keywords: text)
+    }
+    func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft {
+        ReminderDraft(title: "", anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
+    }
+}
+
 fileprivate struct EmptyOCR: OCRProvider {
     func recognize(_ image: Data) async throws -> OCRResult {
         OCRResult(text: "", confidence: 0)
@@ -306,5 +318,64 @@ final class TodayTests: XCTestCase {
             df.locale = Locale(identifier: "vi_VN")
             XCTAssertEqual(df.string(from: parsed), "Thứ Ba", tzID)
         }
+    }
+
+    /// A job re-queued after an offline failure is waiting, not reading —
+    /// the row must say "saved" and show the idle mascot, not the progress line.
+    func testOfflineQueuedItemShowsWaitingState() async throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let queue = AIJobQueue(repo: repo, provider: OfflineProvider(),
+                               validator: ExtractionValidator(),
+                               now: { [clock] in clock.now }, dailyCap: 50)
+        let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let capture = CaptureService(repo: repo, ocr: EmptyOCR(), queue: queue,
+                                     deviceId: "dev", filesDir: files,
+                                     now: { [clock] in clock.now })
+        let vm = makeVM(db, repo, queue)
+        let item = try await capture.capture(text: "milk 50k", source: .text)
+        await queue.drain()
+        XCTAssertTrue(waitFor(vm) { vm in
+            vm.processingItems.contains { $0.id == item.id }
+                && vm.pendingKind(item) == .waitingConnection
+        }, "offline-queued item should show the waiting state, not Reading")
+        XCTAssertEqual(vm.pendingTitle(item), "Waiting for a connection · saved")
+    }
+
+    /// Several pending items collapse into one full-width summary row.
+    func testMultiplePendingItemsCollapse() async throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let queue = AIJobQueue(repo: repo, provider: OfflineProvider(),
+                               validator: ExtractionValidator(),
+                               now: { [clock] in clock.now }, dailyCap: 50)
+        let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let capture = CaptureService(repo: repo, ocr: EmptyOCR(), queue: queue,
+                                     deviceId: "dev", filesDir: files,
+                                     now: { [clock] in clock.now })
+        let vm = makeVM(db, repo, queue)
+        for i in 0..<3 { _ = try await capture.capture(text: "note \(i)", source: .text) }
+        await queue.drain()
+        XCTAssertTrue(waitFor(vm) { $0.processingItems.count == 3 })
+        XCTAssertEqual(vm.pendingSummary, .waiting(3))
+        XCTAssertEqual(vm.pendingSummaryTitle, "3 items waiting for a connection")
+    }
+
+    /// Demo seeding is a no-op on a non-empty store — relaunches must not
+    /// duplicate the demo set.
+    func testDemoSeedIsIdempotent() throws {
+        #if DEBUG
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let env = AppEnvironment(testBaseDirectory: base)
+        DemoData.seed(env: env)
+        let first = try env.db.queue.read { d in
+            try Int.fetchOne(d, sql: "SELECT COUNT(*) FROM item") }
+        DemoData.seed(env: env)
+        let second = try env.db.queue.read { d in
+            try Int.fetchOne(d, sql: "SELECT COUNT(*) FROM item") }
+        XCTAssertGreaterThan(first ?? 0, 0)
+        XCTAssertEqual(first, second)
+        #endif
     }
 }

@@ -47,6 +47,20 @@ enum DropInState {
     case processing, failed, ready, needsReview
 }
 
+/// Honest sub-state of a processing drop-in row, driven by its AI job.
+enum PendingKind: Equatable {
+    case reading            // job running or freshly queued
+    case waitingConnection  // queued with an offline error, or no network
+    case rateLimited        // queued until the rate limit resets
+}
+
+/// Collapsed row shown when several items are pending at once.
+enum PendingSummary: Equatable {
+    case reading(Int)
+    case waiting(Int)
+    case rateLimited(Int)
+}
+
 struct FieldLabel {
     static let map: [String: String] = [
         "dueDate": String(localized: "Due date"),

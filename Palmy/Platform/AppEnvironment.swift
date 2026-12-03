@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import PalmyCore
 import GRDB
 
@@ -21,16 +22,37 @@ public final class AppEnvironment {
     public var mascotCelebrating = false
     /// Mic + speech permission already granted.
     public var speechPermissionsGranted = false
+    /// NWPathMonitor reachability — pending rows show "waiting for a connection".
+    public private(set) var isOnline = true
+    private var pathMonitor: NWPathMonitor?
 
-    public init() {
+    public convenience init() {
+        var base = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: "group.com.palmy.app")
+            ?? FileManager.default
+                .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        #if DEBUG
+        // UI tests get a throwaway store so they never touch the real one.
+        if ProcessInfo.processInfo.arguments.contains("-PalmyTempStore") {
+            base = FileManager.default.temporaryDirectory
+                .appendingPathComponent("palmy-test-\(UUID().uuidString)", isDirectory: true)
+        }
+        #endif
+        self.init(baseDirectory: base)
+    }
+
+    #if DEBUG
+    /// Tests: point the whole stack at a scratch directory.
+    public convenience init(testBaseDirectory: URL) {
+        self.init(baseDirectory: testBaseDirectory)
+    }
+    #endif
+
+    private init(baseDirectory base: URL) {
         now = Self.parseClock()
         let token = Keychain.deviceToken()
         deviceId = token
 
-        let groupURL = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: "group.com.palmy.app")
-        let base = groupURL ?? FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
         db = try! PalmyDatabase(path: base.appendingPathComponent("Palmy.sqlite").path)
@@ -53,6 +75,14 @@ public final class AppEnvironment {
         capture = CaptureService(repo: repo, ocr: ocr, queue: queue,
                                  deviceId: token, filesDir: files)
         notifications = NotificationAdapter(center: SystemNotificationCenter())
+
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.isOnline = online }
+        }
+        monitor.start(queue: DispatchQueue(label: "palmy.net"))
+        pathMonitor = monitor
     }
 
     private static func parseClock() -> @Sendable () -> Date {

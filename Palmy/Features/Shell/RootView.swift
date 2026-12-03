@@ -120,7 +120,8 @@ struct RootView: View {
                 await vm.refresh()
             }
             if todayVM == nil {
-                let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue, now: env.now)
+                let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue,
+                                         now: env.now, isOnline: { env.isOnline })
                 let coord = CaptureCoordinator(env: env)
                 coord.onDroppedIn = { id in
                     withAnimation(PalmyTheme.spring) { tvm.droppedInItemId = id }

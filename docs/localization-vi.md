@@ -112,6 +112,12 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Photos` | Ảnh |
 | `Pick a time` | Chọn giờ |
 | `Reading your scan…` | Đang đọc bản quét… |
+| `Reading your note…` | Đang đọc ghi chú của bạn… |
+| `Waiting for a connection · saved` | Đang chờ kết nối · đã lưu |
+| `Palmy will read this tomorrow · saved` | Palmy sẽ đọc mục này vào ngày mai · đã lưu |
+| `Reading %lld items…` | Đang đọc %lld mục… |
+| `%lld items waiting for a connection` | %lld mục đang chờ kết nối |
+| `Palmy will read %lld items tomorrow · saved` | Palmy sẽ đọc %lld mục vào ngày mai · đã lưu |
 | `Receipt` | Biên lai |
 | `Release to send · Slide left to cancel` | Thả ra để gửi · Vuốt trái để huỷ |
 | `Remind at` | Nhắc lúc |

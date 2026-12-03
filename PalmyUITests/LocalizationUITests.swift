@@ -24,7 +24,7 @@ final class LocalizationUITests: XCTestCase {
         app.launchArguments = [
             "-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN",
             "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-            "-PalmyNoOnboarding",
+            "-PalmyNoOnboarding", "-PalmyTempStore",
         ]
         app.launch()
         XCTAssertTrue(app.staticTexts["Hỏi Palmy hoặc tìm kiếm…"]
@@ -32,5 +32,18 @@ final class LocalizationUITests: XCTestCase {
         // Fixed clock is Thu 3 Dec; the header must show Thursday.
         XCTAssertTrue(app.staticTexts["Thứ Năm, 3 tháng 12"].waitForExistence(timeout: 5))
         shoot("app-today-vi-light.png")
+        app.terminate()
+
+        // English counterpart on a fresh temp store.
+        app.launchArguments = [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
+            "-PalmyNoOnboarding", "-PalmyTempStore",
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Ask Palmy or search…"]
+            .waitForExistence(timeout: 10))
+        sleep(2)
+        shoot("app-today-light.png")
     }
 }

@@ -14,6 +14,11 @@ enum DemoData {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("-PalmyDemoData") else { return }
         Inbox().clear() // stale share-extension payloads survive reinstalls
+        seed(env: env)
+    }
+
+    /// Inserts the full demo set exactly once — a no-op when any item exists.
+    static func seed(env: AppEnvironment) {
         guard let seeded = try? env.db.queue.read({ d in
             try Bool.fetchOne(d, sql: "SELECT EXISTS(SELECT 1 FROM item)")
         }), !seeded else { return }
