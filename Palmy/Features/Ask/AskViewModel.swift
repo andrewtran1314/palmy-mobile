@@ -18,16 +18,19 @@ final class AskViewModel {
     private let calendar: Calendar
     /// DEBUG `-PalmyFakeAsk <question>`: canned parseQuery for screenshots.
     private let fakeQuestion: String?
+    /// Real question sent on open (Library's "Ask Palmy: <query>" row).
+    private let initialQuestion: String?
 
     init(provider: any ExtractionProvider, index: SearchIndex, repo: ItemRepository,
          now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
-         fakeQuestion: String? = nil) {
+         fakeQuestion: String? = nil, initialQuestion: String? = nil) {
         self.provider = provider
         self.index = index
         self.repo = repo
         self.now = now
         self.calendar = calendar
         self.fakeQuestion = fakeQuestion
+        self.initialQuestion = initialQuestion
     }
 
     /// Seed a Palmy message, e.g. the Palmy-says bubble text that opened Ask.
@@ -36,10 +39,11 @@ final class AskViewModel {
         messages.append(ChatMessage(role: .palmy, text: text))
     }
 
-    /// The fake ask auto-send: fires once, when the launch arg is set.
+    /// Auto-send a question on open: the fake ask (launch arg) or a real
+    /// question passed in (Library's "Ask Palmy: <query>" row).
     func autoSendIfRequested() {
-        guard let fakeQuestion, messages.isEmpty else { return }
-        Task { await send(fakeQuestion) }
+        guard let q = fakeQuestion ?? initialQuestion, messages.isEmpty else { return }
+        Task { await send(q) }
     }
 
     func send(_ text: String) async {

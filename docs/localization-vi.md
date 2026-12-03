@@ -9,14 +9,17 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | ` from %@` |  trong %@ |
 | ` — %@ in total` |  — tổng %@ |
 | `%@ is due %@. I'll remind you %@ at 9.` | %@ đến hạn %@. Mình sẽ nhắc bạn %@ lúc 9 giờ. |
+| `%lld items waiting for a connection` | %lld mục đang chờ kết nối |
 | `About` | Giới thiệu |
 | `Added %@ · %@` | Đã thêm %@ · %@ |
 | `Allow mic & speech` | Cho phép mic & giọng nói |
 | `Allow notifications` | Cho phép thông báo |
 | `Amount` | Số tiền |
+| `Any time` | Mọi lúc |
 | `Ask Palmy` | Hỏi Palmy |
 | `Ask Palmy or search` | Hỏi Palmy hoặc tìm kiếm |
 | `Ask Palmy or search…` | Hỏi Palmy hoặc tìm kiếm… |
+| `Ask Palmy: “%@”` | Hỏi Palmy: “%@” |
 | `Ask Palmy…` | Hỏi Palmy… |
 | `Ask about your bills, trips and notes.` | Hỏi về hoá đơn, chuyến đi và ghi chú của bạn. |
 | `Bill` | Hoá đơn |
@@ -28,6 +31,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Check the amount` | Kiểm tra số tiền |
 | `Check this` | Kiểm tra mục này |
 | `Choose photos` | Chọn ảnh |
+| `Clear search` | Xoá tìm kiếm |
 | `Close` | Đóng |
 | `Coffee spending in November` | Chi tiêu cà phê tháng 11 |
 | `Continue` | Tiếp tục |
@@ -35,6 +39,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Couldn't reach Palmy — pick a time.` | Không kết nối được Palmy — hãy chọn giờ. |
 | `Couldn't reach Palmy — saving as a note.` | Không kết nối được Palmy — sẽ lưu thành ghi chú. |
 | `Couldn't read · Retry` | Không đọc được · Thử lại |
+| `Custom range…` | Khoảng tuỳ chọn… |
 | `Delete` | Xoá |
 | `Delete all data` | Xoá toàn bộ dữ liệu |
 | `Delete everything` | Xoá tất cả |
@@ -52,6 +57,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Due tomorrow` | Đến hạn ngày mai |
 | `Edit` | Sửa |
 | `English` | English |
+| `Filter by date` | Lọc theo ngày |
 | `Find my passport` | Tìm hộ chiếu |
 | `Flight` | Chuyến bay |
 | `Font: Be Vietnam Pro (SIL Open Font License)` | Phông chữ: Be Vietnam Pro (SIL Open Font License) |
@@ -70,6 +76,8 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Item` | Mục |
 | `Just dropped in` | Vừa thả vào |
 | `Language` | Ngôn ngữ |
+| `Last month` | Tháng trước |
+| `Library` | Thư viện |
 | `Listening…` | Đang nghe… |
 | `Location` | Địa điểm |
 | `Mark paid` | Đã trả |
@@ -87,7 +95,9 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Note · %@` | Ghi chú · %@ |
 | `Notes` | Ghi chú |
 | `Nothing here yet.` | Chưa có gì ở đây. |
+| `Nothing matches.` | Không có gì khớp. |
 | `Nothing on the clipboard.` | Không có gì trong bộ nhớ tạm. |
+| `Nothing saved yet.` | Chưa có gì được lưu. |
 | `Nothing to remember. Lovely.` | Không có gì phải nhớ. Thật tuyệt. |
 | `Nothing to tune yet.` | Chưa có gì để chỉnh. |
 | `Notifications` | Thông báo |
@@ -106,18 +116,16 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Palmy follows your iPhone's language. You can pick English or Tiếng Việt for Palmy here.` | Palmy dùng theo ngôn ngữ của iPhone. Bạn có thể chọn English hoặc Tiếng Việt cho Palmy tại đây. |
 | `Palmy turns what you say into notes and reminders, on your iPhone.` | Palmy biến lời nói của bạn thành ghi chú và lời nhắc, ngay trên iPhone. |
 | `Palmy will listen, summarise and turn action items into reminders.` | Palmy sẽ lắng nghe, tóm tắt và biến việc cần làm thành lời nhắc. |
+| `Palmy will read %lld items tomorrow · saved` | Palmy sẽ đọc %lld mục vào ngày mai · đã lưu |
+| `Palmy will read this tomorrow · saved` | Palmy sẽ đọc mục này vào ngày mai · đã lưu |
 | `Palmy will sit in on your meetings soon.` | Palmy sẽ sớm tham dự các cuộc họp của bạn. |
 | `Paste` | Dán |
 | `Photo` | Ảnh |
 | `Photos` | Ảnh |
 | `Pick a time` | Chọn giờ |
-| `Reading your scan…` | Đang đọc bản quét… |
-| `Reading your note…` | Đang đọc ghi chú của bạn… |
-| `Waiting for a connection · saved` | Đang chờ kết nối · đã lưu |
-| `Palmy will read this tomorrow · saved` | Palmy sẽ đọc mục này vào ngày mai · đã lưu |
 | `Reading %lld items…` | Đang đọc %lld mục… |
-| `%lld items waiting for a connection` | %lld mục đang chờ kết nối |
-| `Palmy will read %lld items tomorrow · saved` | Palmy sẽ đọc %lld mục vào ngày mai · đã lưu |
+| `Reading your note…` | Đang đọc ghi chú của bạn… |
+| `Reading your scan…` | Đang đọc bản quét… |
 | `Receipt` | Biên lai |
 | `Release to send · Slide left to cancel` | Thả ra để gửi · Vuốt trái để huỷ |
 | `Remind at` | Nhắc lúc |
@@ -134,7 +142,9 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Saved to Palmy` | Đã lưu vào Palmy |
 | `Scan` | Quét |
 | `Scanning needs a camera. Try Photos instead.` | Quét cần camera. Hãy thử Ảnh nhé. |
+| `Search` | Tìm kiếm |
 | `Search everything Palmy has seen.` | Tìm trong mọi thứ Palmy đã thấy. |
+| `Search your things…` | Tìm đồ của bạn… |
 | `See all %lld` | Xem tất cả %lld |
 | `Send` | Gửi |
 | `Set reminder` | Đặt lời nhắc |
@@ -143,20 +153,25 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Soon` | Sắp có |
 | `Sounds good` | Nghe được |
 | `Suggested` | Gợi ý |
+| `Tag %@` | Thẻ %@ |
 | `Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Nothing is kept on our servers. Your originals stay on this iPhone.` | Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Không có gì được giữ lại trên máy chủ của chúng tôi. Bản gốc luôn nằm trên iPhone này. |
+| `This month` | Tháng này |
 | `This removes all items, photos and reminders from this iPhone. It can't be undone.` | Thao tác này xoá toàn bộ mục, ảnh và lời nhắc trên iPhone. Không thể hoàn tác. |
 | `This week` | Tuần này |
+| `This year` | Năm nay |
 | `Tiếng Việt` | Tiếng Việt |
 | `To` | Đến |
 | `Today` | Hôm nay |
 | `Today, %@` | Hôm nay, %@ |
 | `Tomorrow` | Ngày mai |
 | `Travel` | Du lịch |
+| `Trip` | Chuyến đi |
 | `Type` | Nhập |
 | `Untitled` | Chưa đặt tên |
 | `Vendor` | Nhà cung cấp |
 | `Version` | Phiên bản |
 | `Voice capture` | Ghi âm |
+| `Waiting for a connection · saved` | Đang chờ kết nối · đã lưu |
 | `What are you looking for?` | Bạn đang tìm gì? |
 | `What's due this week?` | Tuần này có gì đến hạn? |
 | `When` | Khi nào |

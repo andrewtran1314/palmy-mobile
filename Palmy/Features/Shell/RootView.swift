@@ -15,8 +15,10 @@ struct RootView: View {
     @State private var sheet: CaptureSheet?
     @State private var showAsk = false
     @State private var askContext: String?
+    /// A question sent automatically once Ask opens (Library's last row).
+    @State private var askQuestion: String?
     @State private var remindersVM: RemindersViewModel?
-    @State private var categoryVMs: [AppSection: CategoryViewModel] = [:]
+    @State private var libraryVM: LibraryViewModel?
     @State private var showScanner = false
     @State private var scanUnsupported = false
     @State private var typePrefill = ""
@@ -47,7 +49,8 @@ struct RootView: View {
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $detailItemId) { id in
-                    if let item = todayVM?.items.first(where: { $0.id == id }) {
+                    if let item = todayVM?.items.first(where: { $0.id == id })
+                        ?? (try? env.repo.item(id: id)) ?? nil {
                         ItemDetailView(viewModel: ItemDetailViewModel(item: item, db: env.db,
                                                                       repo: env.repo,
                                                                       filesDir: env.filesDir,
@@ -66,12 +69,7 @@ struct RootView: View {
             if drawerOpen {
                 DrawerView(selected: section, counts: viewModel?.counts ?? [:]) { s in
                     closeDrawer()
-                    if s == .search {
-                        askContext = nil
-                        showAsk = true
-                    } else {
-                        section = s
-                    }
+                    section = s
                 }
                 .transition(.move(edge: .leading))
                 .gesture(
@@ -91,6 +89,7 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $showAsk) {
             AskPalmyView(contextMessage: askContext,
+                         initialQuestion: askQuestion,
                          fakeQuestion: Self.fakeAskQuestion())
         }
         .fullScreenCover(isPresented: $showScanner) {
@@ -135,10 +134,10 @@ struct RootView: View {
                 remindersVM = rvm
                 rvm.start()
             }
-            for s in [AppSection.bills, .travel, .docs, .notes] where categoryVMs[s] == nil {
-                let cvm = CategoryViewModel(section: s, db: env.db, now: env.now)
-                cvm.start()
-                categoryVMs[s] = cvm
+            if libraryVM == nil {
+                let lvm = LibraryViewModel(db: env.db, now: env.now)
+                libraryVM = lvm
+                lvm.start()
             }
             #if DEBUG
             applyDebugArgs()
@@ -175,8 +174,8 @@ struct RootView: View {
                 TodayView(viewModel: vm,
                           onMenu: { openDrawer() },
                           onAsk: {
-                              askContext = nil
-                              showAsk = true
+                              section = .library
+                              libraryVM?.focusSearch = true
                           },
                           onAskContext: { text in
                               askContext = text
@@ -190,11 +189,16 @@ struct RootView: View {
                               onMenu: { openDrawer() },
                               onOpenItem: { detailItemId = $0.id })
             }
-        case .bills, .travel, .docs, .notes:
-            if let vm = categoryVMs[section] {
-                CategoryView(section: section, viewModel: vm,
-                             onMenu: { openDrawer() },
-                             onOpenItem: { detailItemId = $0.id })
+        case .library:
+            if let vm = libraryVM {
+                LibraryView(viewModel: vm,
+                            onMenu: { openDrawer() },
+                            onOpenItem: { detailItemId = $0.id },
+                            onAsk: { question in
+                                askContext = nil
+                                askQuestion = question.isEmpty ? nil : question
+                                showAsk = true
+                            })
             }
         case .meetings:
             MeetingsTeaserView { openDrawer() }

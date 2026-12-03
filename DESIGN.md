@@ -40,8 +40,12 @@ Full direction notes: `docs/design/direction-v2-marigold-pocket.md` (the "Round 
 Marigold mochi body (≈1.1× wide, flat bottom, two small feet), palm-leaf sprout (ink stem, accent leaf), ink oval eyes with surface highlight dots, mouth line, danger-25% blush, stubby arms attached to the body that hold the screen's object. States: idle, listening, reading, happy, sleepy. Drawn in SwiftUI shapes, port of the SVG in the v3 mockup. Sizes 28/36/40/44/120.
 
 ## Navigation
-- Hidden drawer (300 pt) opened by the Palmy avatar (top-left) or left-edge swipe on root screens. Rows: Today, Reminders, Bills, Travel, Docs, Notes, Meetings (Soon); footer Ask Palmy, Settings. Counts trailing.
-- Bottom dock on root screens: Scan · Photos | raised 64 pt marigold Mic | Paste · Type. Dock = save things.
+- Hidden drawer (300 pt) opened by the Palmy avatar (top-left) or left-edge swipe on root screens. Rows: **Today, Library, Reminders, Meetings (Soon)**; footer Settings. Counts trailing. No per-type sections (no Bills/Travel/Docs/Notes): Palmy stores anything; AI tags organise it.
+- **Library** = everything in one place: instant search field on top (local full-text, results as you type, no AI needed), filter chips row (Any time ▾ date-range picker, then the most-used tags, then kinds only as quiet chips when present), list of item cards (thumbnail, title, tag chips, date, amount). Last row of results: "Ask Palmy: “<query>”" to hand the question to chat.
+- Tags: 1–3 per item from AI (document language), editable by the user in Item detail (add/remove). Tags are searchable.
+- Bottom dock on root screens: Scan · Photos/Files | raised 64 pt marigold Mic | Paste · Type. Dock = save things. The Photos button opens a small menu: Photo library / Files.
+- Dates are always user-editable: every reminder shows its date/time as a tappable row (native DatePicker); every item can get or change a date (Add date / Due date) in Item detail.
+- Files: Item detail shows all pages/attachments; tapping opens a full-screen viewer (swipe between pages, pinch-zoom, PDFs via PDFKit, Share/Save to Files).
 - **Ask Palmy (chat)** = find and ask. Opens as a full-screen cover from the Ask bar on Today, a Palmy-says bubble, or the drawer. Conversation design from `docs/design/mockups/v4-home-chat.html` (frames 2, 3, 5), no "+" in its composer. Details: direction doc "Round 5 overrides".
 - Stack push for Item detail, sheets for Voice and Capture flows. Native back gesture.
 

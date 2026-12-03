@@ -8,6 +8,8 @@ struct AskPalmyView: View {
     @Environment(\.dismiss) private var dismiss
     /// Optional first Palmy message (e.g. a Palmy-says bubble opened Ask).
     let contextMessage: String?
+    /// Real question sent automatically on open (Library's Ask row).
+    let initialQuestion: String?
     /// DEBUG: `-PalmyFakeAsk <question>` auto-sends with a stub query.
     let fakeQuestion: String?
 
@@ -19,8 +21,10 @@ struct AskPalmyView: View {
     @State private var detailItemId: UUID?
     @State private var showAllResults: ChatMessage?
 
-    init(contextMessage: String? = nil, fakeQuestion: String? = nil) {
+    init(contextMessage: String? = nil, initialQuestion: String? = nil,
+         fakeQuestion: String? = nil) {
         self.contextMessage = contextMessage
+        self.initialQuestion = initialQuestion
         self.fakeQuestion = fakeQuestion
     }
 
@@ -72,7 +76,8 @@ struct AskPalmyView: View {
                 let vm = AskViewModel(provider: env.extraction,
                                       index: SearchIndex(db: env.db),
                                       repo: env.repo, now: env.now,
-                                      fakeQuestion: fakeQuestion)
+                                      fakeQuestion: fakeQuestion,
+                                      initialQuestion: initialQuestion)
                 viewModel = vm
                 if let contextMessage { vm.seedPalmyMessage(contextMessage) }
                 vm.autoSendIfRequested()

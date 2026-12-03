@@ -1,0 +1,244 @@
+import Foundation
+import Observation
+import GRDB
+import PalmyCore
+
+/// Date filter for the Library chips row.
+enum LibraryDateFilter: Equatable {
+    case any, thisWeek, thisMonth, lastMonth, thisYear, custom
+
+    /// Effective date range for SearchQuery.dateRange.
+    func range(now: Date, calendar: Calendar, customFrom: Date, customTo: Date) -> ClosedRange<Date>? {
+        let startOfToday = calendar.startOfDay(for: now)
+        switch self {
+        case .any: return nil
+        case .thisWeek:
+            let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? startOfToday
+            return start...now
+        case .thisMonth:
+            let start = calendar.dateInterval(of: .month, for: now)?.start ?? startOfToday
+            return start...now
+        case .lastMonth:
+            guard let thisMonth = calendar.dateInterval(of: .month, for: now)?.start,
+                  let last = calendar.dateInterval(of: .month, for: thisMonth.addingTimeInterval(-1))
+            else { return nil }
+            return last.start...last.end.addingTimeInterval(-1)
+        case .thisYear:
+            let start = calendar.dateInterval(of: .year, for: now)?.start ?? startOfToday
+            return start...now
+        case .custom:
+            return min(customFrom, customTo)...max(customFrom, customTo)
+        }
+    }
+}
+
+/// Drives the Library: debounced local FTS search + tag/date filters.
+@Observable
+final class LibraryViewModel {
+    private(set) var items: [Item] = []
+    private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
+    private(set) var tagsByItem: [UUID: [Tag]] = [:]
+    private(set) var thumbnails: [UUID: Data] = [:]
+    private(set) var topTags: [String] = []
+    private(set) var allItemsCount = 0
+
+    var query = "" { didSet { scheduleSearch() } }
+    var selectedTags: Set<String> = [] { didSet { scheduleSearch() } }
+    var dateFilter: LibraryDateFilter = .any { didSet { scheduleSearch() } }
+    var customFrom: Date { didSet { scheduleSearch() } }
+    var customTo: Date { didSet { scheduleSearch() } }
+    /// Set by Today when its Ask bar opens the Library — focus the field.
+    var focusSearch = false
+
+    let db: PalmyDatabase
+    private let now: () -> Date
+    private let calendar: Calendar
+    let debounceInterval: TimeInterval
+    private var searchTask: Task<Void, Never>?
+    private var cancellable: DatabaseCancellable?
+
+    init(db: PalmyDatabase, now: @escaping () -> Date = Date.init,
+         calendar: Calendar = .current, debounceInterval: TimeInterval = 0.15) {
+        self.db = db
+        self.now = now
+        self.calendar = calendar
+        self.debounceInterval = debounceInterval
+        let today = calendar.startOfDay(for: now())
+        self.customFrom = today
+        self.customTo = today
+    }
+
+    func start() {
+        let observation = ValueObservation.tracking { d -> ([Item], [ExtractedField], [Attachment], [ItemTag], [Tag]) in
+            let items = try Item
+                .filter(Column("deletedAt") == nil)
+                .order(Column("createdAt").desc).fetchAll(d)
+            let fields = try ExtractedField.filter(Column("deletedAt") == nil).fetchAll(d)
+            let attachments = try Attachment
+                .filter(Column("deletedAt") == nil && Column("pageIndex") == 0).fetchAll(d)
+            let itemTags = try ItemTag.filter(Column("deletedAt") == nil).fetchAll(d)
+            let tags = try Tag.filter(Column("deletedAt") == nil).fetchAll(d)
+            return (items, fields, attachments, itemTags, tags)
+        }
+        cancellable = observation.start(
+            in: db.queue,
+            scheduling: .async(onQueue: .main),
+            onError: { _ in },
+            onChange: { [weak self] snapshot in
+                guard let self else { return }
+                let (items, fields, attachments, itemTags, tags) = snapshot
+                self.allItemsCount = items.count
+                var fMap: [UUID: [ExtractedField]] = [:]
+                for f in fields { fMap[f.itemId, default: []].append(f) }
+                self.fieldsByItem = fMap
+                let tagById = Dictionary(uniqueKeysWithValues: tags.map { ($0.id, $0) })
+                var tMap: [UUID: [Tag]] = [:]
+                for it in itemTags {
+                    if let t = tagById[it.tagId] { tMap[it.itemId, default: []].append(t) }
+                }
+                self.tagsByItem = tMap
+                var counts: [String: Int] = [:]
+                for it in itemTags {
+                    if let t = tagById[it.tagId] { counts[t.name, default: 0] += 1 }
+                }
+                self.topTags = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                    .prefix(8).map(\.key)
+                var thumbs: [UUID: Data] = [:]
+                for a in attachments {
+                    if thumbs[a.itemId] == nil,
+                       let data = try? Data(contentsOf: URL(fileURLWithPath: a.localPath)) {
+                        thumbs[a.itemId] = data
+                    }
+                }
+                self.thumbnails = thumbs
+                self.applySearch()
+            })
+    }
+
+    // MARK: - search
+
+    func scheduleSearch() {
+        searchTask?.cancel()
+        searchTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: UInt64(debounceInterval * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            applySearch()
+        }
+    }
+
+    /// Runs the search immediately (tests call this after setting filters).
+    func applySearch() {
+        let range = dateFilter.range(now: now(), calendar: calendar,
+                                   customFrom: customFrom, customTo: customTo)
+        let q = SearchQuery(keywords: query, dateRange: range,
+                            tags: selectedTags.sorted())
+        items = (try? SearchIndex(db: db).search(q)) ?? []
+    }
+
+    var isFiltering: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !selectedTags.isEmpty || dateFilter != .any
+    }
+
+    // MARK: - display helpers
+
+    /// Month grouping for section headers: "December 2026".
+    var groups: [(title: String, items: [Item])] {
+        var out: [(String, [Item])] = []
+        let f = DateFormatter()
+        f.locale = .current
+        f.dateFormat = "LLLL yyyy"
+        for item in items {
+            let key = f.string(from: effectiveDate(item))
+            if let last = out.last, last.0 == key {
+                out[out.count - 1].1.append(item)
+            } else {
+                out.append((key, [item]))
+            }
+        }
+        return out
+    }
+
+    /// Effective date = first present of dueDate/issuedAt/flightAt, else createdAt.
+    func effectiveDate(_ item: Item) -> Date {
+        let fields = fieldsByItem[item.id] ?? []
+        for key in ["dueDate", "issuedAt", "flightAt"] {
+            if let d = fields.value(key)?.parsedDate { return d }
+        }
+        return item.createdAt
+    }
+
+    /// Snippet from rawText around the first query-term match.
+    func snippet(_ item: Item) -> String? {
+        let terms = queryTerms
+        guard !terms.isEmpty else { return nil }
+        let text = item.rawText.isEmpty ? item.summary : item.rawText
+        guard !text.isEmpty else { return nil }
+        let lower = text.lowercased()
+        for term in terms {
+            if let range = lower.range(of: term.lowercased()) {
+                let start = text.index(range.lowerBound, offsetBy: -30,
+                                       limitedBy: text.startIndex) ?? text.startIndex
+                let end = text.index(range.upperBound, offsetBy: 60,
+                                     limitedBy: text.endIndex) ?? text.endIndex
+                var s = String(text[start..<end])
+                if start != text.startIndex { s = "…" + s }
+                if end != text.endIndex { s += "…" }
+                return s
+            }
+        }
+        return nil
+    }
+
+    var queryTerms: [String] {
+        query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    /// Bill status line: "Paid", "Overdue · N days", "Due Mon, 7 Dec", or nil.
+    func billStatus(_ item: Item) -> (text: String, overdue: Bool)? {
+        guard item.kind == .bill else { return nil }
+        let fields = fieldsByItem[item.id] ?? []
+        if fields.has("paidAt") { return (String(localized: "Paid"), false) }
+        guard let due = fields.value("dueDate")?.parsedDate else { return nil }
+        let diff = calendar.dateComponents([.day],
+                                           from: calendar.startOfDay(for: now()),
+                                           to: calendar.startOfDay(for: due)).day ?? 0
+        if diff < 0 {
+            let d = -diff
+            return (d == 1
+                    ? String(localized: "Overdue · \(d) day")
+                    : String(localized: "Overdue · \(d) days"), true)
+        }
+        if diff == 0 { return (String(localized: "Due today"), false) }
+        if diff == 1 { return (String(localized: "Due tomorrow"), false) }
+        return (String(localized: "Due \(due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"), false)
+    }
+
+    /// Date line: travel → "Tue, 8 Dec at 07:30", else "2 Dec".
+    func dateLine(_ item: Item) -> String {
+        if item.kind == .travel,
+           let at = fieldsByItem[item.id]?.value("flightAt")?.parsedDate {
+            return at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+                .hour().minute())
+        }
+        return Self.shortDate(effectiveDate(item))
+    }
+
+    /// Travel route "HAN → SGN".
+    func route(_ item: Item) -> String {
+        let fields = fieldsByItem[item.id] ?? []
+        if let from = fields.value("from")?.value, let to = fields.value("to")?.value {
+            return "\(from) → \(to)"
+        }
+        return item.title
+    }
+
+    /// App date style "2 Dec".
+    static func shortDate(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "d MMM"
+        return f.string(from: d)
+    }
+}

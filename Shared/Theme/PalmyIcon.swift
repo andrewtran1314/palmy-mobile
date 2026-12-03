@@ -5,7 +5,7 @@ import SwiftUI
 // Glyph names: docs/design/mockups/icons/MANIFEST.md → solar/.
 
 public enum PalmyIconName: String, CaseIterable {
-    case today, reminders, bills, travel, docs, notes, meetings
+    case today, reminders, bills, travel, docs, notes, meetings, library
     case search, settings, scan, photos, paste, type, mic
     case calendar, receipt, send, close, add
     case globe, bell, trash

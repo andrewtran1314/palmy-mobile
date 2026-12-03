@@ -13,6 +13,7 @@ Normal = `*-linear`, selected = `*-bold-duotone` (duotone layer recoloured accen
 | docs | document-linear | document-bold-duotone |
 | notes | notes-linear | notes-bold-duotone |
 | meetings | chat-round-dots-linear | chat-round-dots-bold-duotone |
+| library | library-linear | library-bold-duotone |
 | search | magnifer-linear | magnifer-bold-duotone |
 | settings | settings-linear | settings-bold-duotone |
 | scan | scanner-2-linear | scanner-2-bold-duotone |

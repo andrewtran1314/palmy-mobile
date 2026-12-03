@@ -64,11 +64,11 @@ final class AuditUITests: XCTestCase {
             shoot("reminders-\(tag).png")
             app.terminate()
 
-            app = launch(["-PalmyOpenSection", "notes"], style: style)
+            app = launch(["-PalmyOpenSection", "library"], style: style)
             XCTAssertTrue(app.staticTexts["Mum's coffee order"]
                 .waitForExistence(timeout: 15))
             sleep(1)
-            shoot("notes-\(tag).png")
+            shoot("library-\(tag).png")
             app.terminate()
 
             app = launch(["-PalmyOpenSection", "settings"], style: style)

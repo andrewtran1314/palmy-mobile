@@ -18,16 +18,11 @@ final class DrawerViewModel {
         let db = self.db
         do {
             counts = try await db.queue.read { d in
-                let kinds: [AppSection: ItemKind] = [
-                    .bills: .bill, .travel: .travel, .docs: .document, .notes: .note,
-                ]
                 var out: [AppSection: Int] = [:]
-                for (section, kind) in kinds {
-                    let n = try Item
-                        .filter(Column("kind") == kind.rawValue && Column("deletedAt") == nil)
-                        .fetchCount(d)
-                    if n > 0 { out[section] = n }
-                }
+                let items = try Item
+                    .filter(Column("deletedAt") == nil)
+                    .fetchCount(d)
+                if items > 0 { out[.library] = items }
                 let reminders = try Reminder
                     .filter(Column("state") == ReminderState.scheduled.rawValue && Column("deletedAt") == nil)
                     .fetchCount(d)
