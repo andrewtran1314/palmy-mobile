@@ -46,19 +46,19 @@ struct RemindersView: View {
                         .padding(.top, 60)
                 } else {
                     if !viewModel.overdue.isEmpty {
-                        sectionHeader("Overdue", color: PalmyTheme.danger)
+                        sectionHeader(Text("Overdue"), color: PalmyTheme.danger)
                         ForEach(viewModel.overdue, id: \.id) { r in
                             reminderRow(r, actions: .overdue)
                         }
                     }
                     if !viewModel.suggested.isEmpty {
-                        sectionHeader("Suggested", color: PalmyTheme.fg)
+                        sectionHeader(Text("Suggested"), color: PalmyTheme.fg)
                         ForEach(viewModel.suggested, id: \.id) { r in
                             reminderRow(r, actions: .suggested)
                         }
                     }
                     ForEach(viewModel.upcomingGroups, id: \.day) { group in
-                        sectionHeader(viewModel.dayLabel(group.day), color: PalmyTheme.fg)
+                        sectionHeader(Text(viewModel.dayLabel(group.day)), color: PalmyTheme.fg)
                         ForEach(group.reminders, id: \.id) { r in
                             reminderRow(r, actions: .plain)
                         }
@@ -99,8 +99,8 @@ struct RemindersView: View {
         }
     }
 
-    private func sectionHeader(_ title: String, color: Color) -> some View {
-        Text(title)
+    private func sectionHeader(_ title: Text, color: Color) -> some View {
+        title
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(color)
             .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
@@ -161,7 +161,7 @@ struct RemindersView: View {
         }
     }
 
-    private func miniButton(_ title: String, fill: Bool = false,
+    private func miniButton(_ title: LocalizedStringKey, fill: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)

@@ -142,7 +142,7 @@ struct TodayView: View {
         }
     }
 
-    private func chip(_ title: String, fill: Bool = false, action: @escaping () -> Void) -> some View {
+    private func chip(_ title: LocalizedStringKey, fill: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
@@ -180,7 +180,8 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     PalmyIcon(e.item.kind == .travel ? .travel : .bills, size: 16)
-                    Text(e.item.kind == .travel ? "Flight" : "Bill")
+                    Text(e.item.kind == .travel
+                         ? String(localized: "Flight") : String(localized: "Bill"))
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
                 }
@@ -213,14 +214,18 @@ struct TodayView: View {
                         Spacer()
                     }
                     if e.isOverdue {
-                        Text("Overdue · \(e.overdueDays) \(e.overdueDays == 1 ? "day" : "days")")
+                        Text(e.overdueDays == 1
+                             ? String(localized: "Overdue · \(e.overdueDays) day")
+                             : String(localized: "Overdue · \(e.overdueDays) days"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(PalmyTheme.danger)
                             .lineLimit(1).fixedSize()
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(PalmyTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
                     } else {
-                        Text(e.countdownDays == 0 ? "Today" : e.countdownDays == 1 ? "Tomorrow" : "in \(e.countdownDays) days")
+                        Text(e.countdownDays == 0 ? String(localized: "Today")
+                             : e.countdownDays == 1 ? String(localized: "Tomorrow")
+                             : String(localized: "in \(e.countdownDays) days"))
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(PalmyTheme.fg)
                             .lineLimit(1).fixedSize()
@@ -291,7 +296,7 @@ struct TodayView: View {
 
     private func dropCard(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(item.title.isEmpty ? "Untitled" : item.title)
+            Text(item.title.isEmpty ? String(localized: "Untitled") : item.title)
                 .font(.system(size: 15, weight: .semibold))
                 .lineLimit(2)
             let fields = viewModel.fieldsByItem[item.id] ?? []
@@ -314,7 +319,8 @@ struct TodayView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "info.circle").font(.system(size: 12))
                     Text(fields.value("amount") != nil && (fields.value("amount")?.confidence ?? 1) < 0.7
-                         ? "Check the amount" : "Check this")
+                         ? String(localized: "Check the amount")
+                         : String(localized: "Check this"))
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .foregroundStyle(PalmyTheme.fgMuted)
@@ -332,8 +338,8 @@ struct TodayView: View {
     private func subLine(_ item: Item) -> String {
         let rel = viewModel.recencyLine(item)
         switch item.kind {
-        case .document: return "Document · \(rel)"
-        case .note: return "Note · \(rel)"
+        case .document: return String(localized: "Document · \(rel)")
+        case .note: return String(localized: "Note · \(rel)")
         default: return rel
         }
     }

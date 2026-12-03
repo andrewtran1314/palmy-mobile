@@ -70,7 +70,7 @@ final class TodayViewModel {
         }
         for r in reminders where r.state == .suggested {
             let title = r.itemId.flatMap { id in items.first { $0.id == id } }?.title ?? r.title
-            var dueWd = "soon"
+            var dueWd = String(localized: "soon")
             if let itemId = r.itemId,
                let fields = fieldsByItem[itemId],
                let key = r.anchorFieldKey, let due = fields.value(key)?.parsedDate {
@@ -79,7 +79,7 @@ final class TodayViewModel {
             let fire = r.fireAt ?? (r.itemId.flatMap { fieldsByItem[$0] }.flatMap {
                 ReminderPlanner.resolveFireDate(r, fields: $0)
             })
-            let remindWd = fire.map { PalmySay.weekday($0) } ?? "Saturday"
+            let remindWd = fire.map { PalmySay.weekday($0) } ?? String(localized: "Saturday")
             out.append(.suggested(reminder: r, itemTitle: title, dueWeekday: dueWd, remindWeekday: remindWd))
         }
         return out
@@ -136,9 +136,9 @@ final class TodayViewModel {
         if days == 0 {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"
-            return "Today, " + f.string(from: item.createdAt)
+            return String(localized: "Today, \(f.string(from: item.createdAt))")
         }
-        if days == 1 { return "Yesterday" }
+        if days == 1 { return String(localized: "Yesterday") }
         return item.createdAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 

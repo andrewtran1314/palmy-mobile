@@ -1,0 +1,16 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Saved to Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu vào Palmy"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

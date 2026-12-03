@@ -28,9 +28,9 @@ enum PalmySay: Identifiable {
         switch self {
         case .overdue(let item, let due):
             let wd = Self.weekday(due)
-            return "Your \(item.title.lowercased()) was due \(wd). Paid it already?"
+            return String(localized: "Your \(item.title.lowercased()) was due \(wd). Paid it already?")
         case .suggested(_, let title, let dueWd, let remindWd):
-            return "\(title) is due \(dueWd). I'll remind you \(remindWd) at 9."
+            return String(localized: "\(title) is due \(dueWd). I'll remind you \(remindWd) at 9.")
         }
     }
 
@@ -45,17 +45,17 @@ enum DropInState {
 
 struct FieldLabel {
     static let map: [String: String] = [
-        "dueDate": "Due date",
-        "billingPeriod": "Billing period",
-        "issued": "Issued",
-        "vendor": "Vendor",
-        "amount": "Amount",
-        "flightAt": "Flight",
-        "bookingCode": "Booking code",
-        "location": "Location",
-        "from": "From",
-        "to": "To",
-        "paidAt": "Paid",
+        "dueDate": String(localized: "Due date"),
+        "billingPeriod": String(localized: "Billing period"),
+        "issued": String(localized: "Issued"),
+        "vendor": String(localized: "Vendor"),
+        "amount": String(localized: "Amount"),
+        "flightAt": String(localized: "Flight"),
+        "bookingCode": String(localized: "Booking code"),
+        "location": String(localized: "Location"),
+        "from": String(localized: "From"),
+        "to": String(localized: "To"),
+        "paidAt": String(localized: "Paid"),
     ]
 
     static func label(_ key: String) -> String { map[key] ?? key }

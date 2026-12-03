@@ -56,4 +56,9 @@ public struct NotificationAdapter: Sendable {
         }
         await center.cancel(ids: plan.toCancel)
     }
+
+    /// Cancels every pending notification (used by Settings → Delete all).
+    public func cancelAllPending() async {
+        await center.cancel(ids: await center.pendingRequests())
+    }
 }

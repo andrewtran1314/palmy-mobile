@@ -86,8 +86,8 @@ final class RemindersViewModel {
     func dayLabel(_ day: Date) -> String {
         let today = calendar.startOfDay(for: now())
         let diff = calendar.dateComponents([.day], from: today, to: day).day ?? 0
-        if diff == 0 { return "Today" }
-        if diff == 1 { return "Tomorrow" }
+        if diff == 0 { return String(localized: "Today") }
+        if diff == 1 { return String(localized: "Tomorrow") }
         return day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 

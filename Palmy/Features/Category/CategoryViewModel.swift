@@ -74,15 +74,20 @@ final class CategoryViewModel {
     /// Bill status line: "Paid", "Overdue · N days", "Due Mon, 7 Dec", or "".
     func billStatus(_ item: Item) -> (text: String, overdue: Bool)? {
         let fields = fieldsByItem[item.id] ?? []
-        if fields.has("paidAt") { return ("Paid", false) }
+        if fields.has("paidAt") { return (String(localized: "Paid"), false) }
         guard let due = fields.value("dueDate")?.parsedDate else { return nil }
         let diff = calendar.dateComponents([.day],
                                            from: calendar.startOfDay(for: now()),
                                            to: calendar.startOfDay(for: due)).day ?? 0
-        if diff < 0 { return ("Overdue · \(-diff) \(-diff == 1 ? "day" : "days")", true) }
-        if diff == 0 { return ("Due today", false) }
-        if diff == 1 { return ("Due tomorrow", false) }
-        return ("Due \(due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))", false)
+        if diff < 0 {
+            let d = -diff
+            return (d == 1
+                    ? String(localized: "Overdue · \(d) day")
+                    : String(localized: "Overdue · \(d) days"), true)
+        }
+        if diff == 0 { return (String(localized: "Due today"), false) }
+        if diff == 1 { return (String(localized: "Due tomorrow"), false) }
+        return (String(localized: "Due \(due.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"), false)
     }
 
     /// Travel route "HAN → SGN" and departure time "Tue 8 · 07:30".

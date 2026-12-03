@@ -20,6 +20,9 @@ struct RootView: View {
     @State private var scanUnsupported = false
     @State private var typePrefill = ""
     @State private var showShareSheet = false
+    @AppStorage("palmy.onboarded") private var onboarded = false
+    @State private var showOnboarding = false
+    @State private var onboardingStep = 0
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -77,6 +80,12 @@ struct RootView: View {
         }
         .animation(PalmyTheme.spring, value: drawerOpen)
         .gesture(edgeDrag)
+        .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView(step: onboardingStep) {
+                onboarded = true
+                showOnboarding = false
+            }
+        }
         .fullScreenCover(isPresented: $showAsk) {
             AskPalmyView(contextMessage: askContext,
                          fakeQuestion: Self.fakeAskQuestion())
@@ -132,9 +141,26 @@ struct RootView: View {
             #endif
         }
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("-PalmyOpenDrawer") {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
             }
+            #if DEBUG
+            if args.contains("-PalmyResetOnboarding") { onboarded = false }
+            let obArg = args.first { $0.hasPrefix("-PalmyOnboardingStep") }
+            if let obArg, let n = Int(obArg.dropFirst("-PalmyOnboardingStep".count)) {
+                onboardingStep = n
+                showOnboarding = true
+            } else if let i = args.firstIndex(of: "-PalmyOnboarding"),
+                      args.indices.contains(i + 1), let n = Int(args[i + 1]) {
+                onboardingStep = n
+                showOnboarding = true
+            } else if !onboarded, !args.contains("-PalmyNoOnboarding") {
+                showOnboarding = true
+            }
+            #else
+            if !onboarded { showOnboarding = true }
+            #endif
         }
     }
 
@@ -168,6 +194,11 @@ struct RootView: View {
             }
         case .meetings:
             MeetingsTeaserView { openDrawer() }
+        case .settings:
+            SettingsView(viewModel: SettingsViewModel(repo: env.repo,
+                                                      filesDir: env.filesDir,
+                                                      notifications: env.notifications),
+                         onMenu: { openDrawer() })
         default:
             VStack(spacing: 0) {
                 SectionHeader(section: section) { openDrawer() }

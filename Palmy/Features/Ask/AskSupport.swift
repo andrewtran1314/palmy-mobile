@@ -19,28 +19,28 @@ enum AnswerSummary {
                      items: [Item], fieldsByItem: [UUID: [ExtractedField]],
                      calendar: Calendar = .current) -> String {
         if count == 0 {
-            return "I couldn't find anything for that. Try different words, or check the spelling."
+            return String(localized: "I couldn't find anything for that. Try different words, or check the spelling.")
         }
-        var s = "I found \(count) \(noun(count: count, kind: kind))\(period(dateRange, calendar: calendar))"
+        var s = String(localized: "I found \(count) \(noun(count: count, kind: kind))\(period(dateRange, calendar: calendar))")
         if let total = totalLine(items: items, fieldsByItem: fieldsByItem) {
-            s += " — \(total) in total"
+            s += String(localized: " — \(total) in total")
         }
         return s + "."
     }
 
     static func noun(count: Int, kind: ItemKind?) -> String {
         switch (kind, count == 1) {
-        case (.bill, true): return "bill"
-        case (.bill, false): return "bills"
-        case (.receipt, true): return "receipt"
-        case (.receipt, false): return "receipts"
-        case (.travel, true): return "trip"
-        case (.travel, false): return "trips"
-        case (.document, true): return "document"
-        case (.document, false): return "documents"
-        case (.note, true): return "note"
-        case (.note, false): return "notes"
-        default: return count == 1 ? "item" : "items"
+        case (.bill, true): return String(localized: "bill")
+        case (.bill, false): return String(localized: "bills")
+        case (.receipt, true): return String(localized: "receipt")
+        case (.receipt, false): return String(localized: "receipts")
+        case (.travel, true): return String(localized: "trip")
+        case (.travel, false): return String(localized: "trips")
+        case (.document, true): return String(localized: "document")
+        case (.document, false): return String(localized: "documents")
+        case (.note, true): return String(localized: "note")
+        case (.note, false): return String(localized: "notes")
+        default: return count == 1 ? String(localized: "item") : String(localized: "items")
         }
     }
 
@@ -56,10 +56,9 @@ enum AnswerSummary {
            lComp.day == 1,
            let next = calendar.date(byAdding: .month, value: 1, to: calendar.startOfDay(for: lower)),
            calendar.startOfDay(for: next) == calendar.startOfDay(for: range.upperBound) {
-            return " from \(lower.formatted(.dateTime.month(.wide)))"
+            return String(localized: " from \(lower.formatted(.dateTime.month(.wide)))")
         }
-        return " between \(lower.formatted(.dateTime.day().month(.abbreviated)))"
-            + " and \(upperInclusive.formatted(.dateTime.day().month(.abbreviated)))"
+        return String(localized: " between \(lower.formatted(.dateTime.day().month(.abbreviated))) and \(upperInclusive.formatted(.dateTime.day().month(.abbreviated)))")
     }
 
     /// "{sum} {symbol}" when every item has a parseable amount in one currency.

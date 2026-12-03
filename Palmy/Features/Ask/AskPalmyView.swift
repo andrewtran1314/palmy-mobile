@@ -103,7 +103,7 @@ struct AskPalmyView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], spacing: 8) {
                 ForEach(chips, id: \.self) { chip in
                     Button { send(chip) } label: {
-                        Text(chip)
+                        Text(LocalizedStringKey(chip))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(PalmyTheme.fg)
                             .lineLimit(2)
@@ -219,7 +219,7 @@ struct AskPalmyView: View {
                     .foregroundStyle(PalmyTheme.fgMuted)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 8) {
-                        Text(item.title.isEmpty ? "Untitled" : item.title)
+                        Text(item.title.isEmpty ? String(localized: "Untitled") : item.title)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(PalmyTheme.fg)
                             .lineLimit(1)
@@ -316,7 +316,7 @@ struct AskPalmyView: View {
                 PalmyMascot(state: .listening, size: 64)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(transcriber.finalText.isEmpty ? "Listening…" : transcriber.finalText)
+                Text(transcriber.finalText.isEmpty ? String(localized: "Listening…") : transcriber.finalText)
                     .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 20))
                     .foregroundStyle(transcriber.finalText.isEmpty ? PalmyTheme.fgMuted : PalmyTheme.fg)
                 if !transcriber.unfinalText.isEmpty {
@@ -384,7 +384,7 @@ struct AskPalmyView: View {
                         }
                     }
             )
-            .accessibilityLabel(draft.isEmpty ? "Hold to talk" : "Send")
+            .accessibilityLabel(draft.isEmpty ? String(localized: "Hold to talk") : String(localized: "Send"))
         }
         .padding(.leading, 16)
         .frame(height: 56)
@@ -430,7 +430,7 @@ private struct AskResultsView: View {
                 PalmyIcon(AskPalmyView.iconName(item.kind), size: 18)
                     .foregroundStyle(PalmyTheme.fgMuted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title.isEmpty ? "Untitled" : item.title)
+                    Text(item.title.isEmpty ? String(localized: "Untitled") : item.title)
                         .font(PalmyFont.headline)
                         .foregroundStyle(PalmyTheme.fg)
                     Text(fieldsByItem[item.id]?.value("amount")?.value

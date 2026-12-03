@@ -39,7 +39,7 @@ struct CaptureDock: View {
         }
     }
 
-    private func item(icon: PalmyIconName, label: String, action: @escaping () -> Void) -> some View {
+    private func item(icon: PalmyIconName, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
                 PalmyIcon(icon, size: 22)

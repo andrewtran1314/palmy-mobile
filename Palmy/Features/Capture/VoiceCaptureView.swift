@@ -125,7 +125,7 @@ struct VoiceCaptureView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "globe").font(.system(size: 12))
-                Text(vietnamese ? "Tiếng Việt" : "English")
+                Text(vietnamese ? String(localized: "Tiếng Việt") : String(localized: "English"))
                     .font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(PalmyTheme.fg)
@@ -140,7 +140,7 @@ struct VoiceCaptureView: View {
         VStack(spacing: 10) {
             if !stopped {
                 Button { finishListening() } label: {
-                    Text(askPermissions ? "Allow mic & speech" : "Done")
+                    Text(askPermissions ? String(localized: "Allow mic & speech") : String(localized: "Done"))
                         .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
                         .foregroundStyle(PalmyTheme.onAccent)
                         .frame(maxWidth: .infinity, minHeight: 52)
@@ -191,7 +191,7 @@ struct VoiceCaptureView: View {
             } else if let d = try? await env.extraction.parseReminder(text, now: env.now(), timeZone: .current) {
                 draft = d
             } else {
-                fallbackNote = "Couldn't reach Palmy — saving as a note."
+                fallbackNote = String(localized: "Couldn't reach Palmy — saving as a note.")
             }
         }
     }

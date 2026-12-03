@@ -1,0 +1,176 @@
+# Vietnamese localization (en → vi)
+
+Full key table for `Palmy/Localizable.xcstrings`.
+Source language: English. `Palmy` is never translated; Palmy speaks in first person "mình", the user is "bạn".
+
+| English key | Tiếng Việt |
+|---|---|
+| ` between %@ and %@` |  từ %@ đến %@ |
+| ` from %@` |  trong %@ |
+| ` — %@ in total` |  — tổng %@ |
+| `%@ is due %@. I'll remind you %@ at 9.` | %@ đến hạn %@. Mình sẽ nhắc bạn %@ lúc 9 giờ. |
+| `About` | Giới thiệu |
+| `Added %@ · %@` | Đã thêm %@ · %@ |
+| `Allow mic & speech` | Cho phép mic & giọng nói |
+| `Allow notifications` | Cho phép thông báo |
+| `Amount` | Số tiền |
+| `Ask Palmy` | Hỏi Palmy |
+| `Ask Palmy or search` | Hỏi Palmy hoặc tìm kiếm |
+| `Ask Palmy or search…` | Hỏi Palmy hoặc tìm kiếm… |
+| `Ask Palmy…` | Hỏi Palmy… |
+| `Ask about your bills, trips and notes.` | Hỏi về hoá đơn, chuyến đi và ghi chú của bạn. |
+| `Bill` | Hoá đơn |
+| `Billing period` | Kỳ hoá đơn |
+| `Bills` | Hoá đơn |
+| `Booking code` | Mã đặt chỗ |
+| `Cancel` | Huỷ |
+| `Change` | Đổi |
+| `Check the amount` | Kiểm tra số tiền |
+| `Check this` | Kiểm tra mục này |
+| `Choose photos` | Chọn ảnh |
+| `Close` | Đóng |
+| `Coffee spending in November` | Chi tiêu cà phê tháng 11 |
+| `Continue` | Tiếp tục |
+| `Copy text` | Sao chép văn bản |
+| `Couldn't reach Palmy — pick a time.` | Không kết nối được Palmy — hãy chọn giờ. |
+| `Couldn't reach Palmy — saving as a note.` | Không kết nối được Palmy — sẽ lưu thành ghi chú. |
+| `Couldn't read · Retry` | Không đọc được · Thử lại |
+| `Delete` | Xoá |
+| `Delete all data` | Xoá toàn bộ dữ liệu |
+| `Delete everything` | Xoá tất cả |
+| `Delete everything?` | Xoá tất cả? |
+| `Delete this item?` | Xoá mục này? |
+| `Dictate reminder` | Đọc lời nhắc |
+| `Dictation language` | Ngôn ngữ đọc |
+| `Docs` | Tài liệu |
+| `Document` | Tài liệu |
+| `Document · %@` | Tài liệu · %@ |
+| `Done` | Xong |
+| `Due %@` | Đến hạn %@ |
+| `Due date` | Ngày đến hạn |
+| `Due today` | Đến hạn hôm nay |
+| `Due tomorrow` | Đến hạn ngày mai |
+| `Edit` | Sửa |
+| `English` | English |
+| `Find my passport` | Tìm hộ chiếu của tôi |
+| `Flight` | Chuyến bay |
+| `Font: Be Vietnam Pro (SIL Open Font License)` | Phông chữ: Be Vietnam Pro (SIL Open Font License) |
+| `From` | Từ |
+| `Got it` | Đã hiểu |
+| `Hand me your bills, tickets and notes. I'll read them, keep them tidy and remind you before anything is due.` | Đưa mình hoá đơn, vé và ghi chú. Mình sẽ đọc, sắp xếp gọn gàng và nhắc bạn trước khi đến hạn. |
+| `Hi, I'm Palmy.` | Chào bạn, mình là Palmy. |
+| `Hold the mic and just talk.` | Giữ nút mic và cứ nói thôi. |
+| `Hold to talk` | Giữ để nói |
+| `How Palmy reads your things` | Palmy đọc đồ của bạn thế nào |
+| `I couldn't find anything for that. Try different words, or check the spelling.` | Mình không tìm thấy gì. Thử từ khác, hoặc kiểm tra chính tả nhé. |
+| `I found %lld %@%@` | Mình tìm thấy %lld %@%@ |
+| `I'll remind you before bills are due and before you fly. You can change every reminder.` | Mình sẽ nhắc bạn trước khi hoá đơn đến hạn và trước giờ bay. Bạn có thể đổi mọi lời nhắc. |
+| `Icons: Solar by 480 Design (CC BY 4.0)` | Biểu tượng: Solar của 480 Design (CC BY 4.0) |
+| `Issued` | Ngày phát hành |
+| `Item` | Mục |
+| `Just dropped in` | Vừa thả vào |
+| `Language` | Ngôn ngữ |
+| `Listening…` | Đang nghe… |
+| `Location` | Địa điểm |
+| `Mark paid` | Đã trả |
+| `Meeting notes are coming soon.` | Ghi chú cuộc họp sắp ra mắt. |
+| `Meetings` | Cuộc họp |
+| `Never miss a due date` | Không bao giờ trễ hạn |
+| `New reminder` | Lời nhắc mới |
+| `No bills yet.` | Chưa có hoá đơn nào. |
+| `No documents yet.` | Chưa có tài liệu nào. |
+| `No fields yet.` | Chưa có trường nào. |
+| `No notes yet.` | Chưa có ghi chú nào. |
+| `No trips yet.` | Chưa có chuyến đi nào. |
+| `Not now` | Để sau |
+| `Note` | Ghi chú |
+| `Note · %@` | Ghi chú · %@ |
+| `Notes` | Ghi chú |
+| `Nothing here yet.` | Chưa có gì ở đây. |
+| `Nothing on the clipboard.` | Không có gì trong bộ nhớ tạm. |
+| `Nothing to remember. Lovely.` | Không có gì phải nhớ. Thật tuyệt. |
+| `Nothing to tune yet.` | Chưa có gì để chỉnh. |
+| `Notifications` | Thông báo |
+| `OK` | OK |
+| `Offline — searched by keyword.` | Ngoại tuyến — đã tìm theo từ khoá. |
+| `Open` | Mở |
+| `Open %@` | Mở %@ |
+| `Open menu` | Mở menu |
+| `Open the bill to add a reminder to it.` | Mở hoá đơn để thêm lời nhắc vào đó. |
+| `Original` | Bản gốc |
+| `Overdue` | Quá hạn |
+| `Overdue · %lld day` | Quá hạn · %lld ngày |
+| `Overdue · %lld days` | Quá hạn · %lld ngày |
+| `Paid` | Đã trả |
+| `Palmy` | Palmy |
+| `Palmy follows your iPhone's language. You can pick English or Tiếng Việt for Palmy here.` | Palmy dùng theo ngôn ngữ của iPhone. Bạn có thể chọn English hoặc Tiếng Việt cho Palmy tại đây. |
+| `Palmy turns what you say into notes and reminders, on your iPhone.` | Palmy biến lời nói của bạn thành ghi chú và lời nhắc, ngay trên iPhone. |
+| `Palmy will listen, summarise and turn action items into reminders.` | Palmy sẽ lắng nghe, tóm tắt và biến việc cần làm thành lời nhắc. |
+| `Palmy will sit in on your meetings soon.` | Palmy sẽ sớm tham dự các cuộc họp của bạn. |
+| `Paste` | Dán |
+| `Photo` | Ảnh |
+| `Photos` | Ảnh |
+| `Pick a time` | Chọn giờ |
+| `Reading your scan…` | Đang đọc bản quét… |
+| `Receipt` | Biên lai |
+| `Release to send · Slide left to cancel` | Thả ra để gửi · Vuốt trái để huỷ |
+| `Remind at` | Nhắc lúc |
+| `Remind me to…` | Nhắc tôi… |
+| `Remind tonight` | Nhắc tối nay |
+| `Remind you %@ at 9?` | Nhắc bạn %@ lúc 9 giờ? |
+| `Reminder · %@` | Lời nhắc · %@ |
+| `Reminder · %@ · %@` | Lời nhắc · %@ · %@ |
+| `Reminders` | Lời nhắc |
+| `Results` | Kết quả |
+| `Retry reading` | Đọc lại |
+| `Saturday` | thứ Bảy |
+| `Save` | Lưu |
+| `Saved to Palmy` | Đã lưu vào Palmy |
+| `Scan` | Quét |
+| `Scanning needs a camera. Try Photos instead.` | Quét cần camera. Hãy thử Ảnh nhé. |
+| `Search everything Palmy has seen.` | Tìm trong mọi thứ Palmy đã thấy. |
+| `See all %lld` | Xem tất cả %lld |
+| `Send` | Gửi |
+| `Set reminder` | Đặt lời nhắc |
+| `Settings` | Cài đặt |
+| `Snooze` | Báo lại |
+| `Soon` | Sắp có |
+| `Sounds good` | Nghe được |
+| `Suggested` | Gợi ý |
+| `Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Nothing is kept on our servers. Your originals stay on this iPhone.` | Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Không có gì được giữ lại trên máy chủ của chúng tôi. Bản gốc luôn nằm trên iPhone này. |
+| `This removes all items, photos and reminders from this iPhone. It can't be undone.` | Thao tác này xoá toàn bộ mục, ảnh và lời nhắc trên iPhone. Không thể hoàn tác. |
+| `This week` | Tuần này |
+| `Tiếng Việt` | Tiếng Việt |
+| `To` | Đến |
+| `Today` | Hôm nay |
+| `Today, %@` | Hôm nay, %@ |
+| `Tomorrow` | Ngày mai |
+| `Travel` | Du lịch |
+| `Type` | Nhập |
+| `Untitled` | Chưa đặt tên |
+| `Vendor` | Nhà cung cấp |
+| `Version` | Phiên bản |
+| `Voice capture` | Ghi âm |
+| `What are you looking for?` | Bạn đang tìm gì? |
+| `What's due this week?` | Tuần này có gì đến hạn? |
+| `When` | Khi nào |
+| `When is my flight?` | Chuyến bay của tôi khi nào? |
+| `Yes` | Đồng ý |
+| `Yesterday` | Hôm qua |
+| `Your %@ was due %@. Paid it already?` | %@ của bạn đã đến hạn %@. Đã trả chưa? |
+| `bill` | hoá đơn |
+| `bills` | hoá đơn |
+| `document` | tài liệu |
+| `documents` | tài liệu |
+| `in %lld days` | còn %lld ngày |
+| `item` | mục |
+| `items` | mục |
+| `note` | ghi chú |
+| `notes` | ghi chú |
+| `receipt` | biên lai |
+| `receipts` | biên lai |
+| `soon` | sắp tới |
+| `trip` | chuyến đi |
+| `trips` | chuyến đi |
+
+The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

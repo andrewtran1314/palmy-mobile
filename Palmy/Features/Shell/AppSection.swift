@@ -5,7 +5,7 @@ public enum AppSection: String, CaseIterable, Identifiable {
 
     public var id: String { rawValue }
 
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
         case .today: "Today"
         case .reminders: "Reminders"
@@ -37,10 +37,10 @@ public enum AppSection: String, CaseIterable, Identifiable {
     static let drawerRows: [AppSection] = [.today, .reminders, .bills, .travel, .docs, .notes, .meetings]
     static let drawerFooter: [AppSection] = [.search, .settings]
 
-    var emptyCopy: String {
+    var emptyCopy: LocalizedStringKey {
         switch self {
         case .today: "Nothing here yet."
-        case .reminders: "No reminders yet."
+        case .reminders: "Nothing to remember. Lovely."
         case .bills: "No bills yet."
         case .travel: "No trips yet."
         case .docs: "No documents yet."

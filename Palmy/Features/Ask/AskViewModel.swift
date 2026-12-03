@@ -73,7 +73,8 @@ final class AskViewModel {
                                         dateRange: query.dateRange,
                                         items: results, fieldsByItem: fields,
                                         calendar: calendar)
-        let body = offline ? "Offline — searched by keyword.\n" + answer : answer
+        let body = offline
+            ? String(localized: "Offline — searched by keyword.") + "\n" + answer : answer
         messages.append(ChatMessage(role: .palmy, text: body,
                                     sources: results,
                                     totalResults: results.count, offline: offline))

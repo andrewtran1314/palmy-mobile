@@ -116,10 +116,10 @@ struct ReminderComposerView: View {
         HStack(spacing: 10) {
             PalmyIcon(.reminders, size: 18).foregroundStyle(PalmyTheme.accent)
             Text(draft.fireAt != nil
-                 ? "Reminder · \(draft.title.isEmpty ? text : draft.title) · \(draft.fireAt!.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))"
+                 ? String(localized: "Reminder · \(draft.title.isEmpty ? text : draft.title) · \(draft.fireAt!.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
                  : draft.anchorFieldKey != nil
-                    ? "Reminder · \(draft.title.isEmpty ? text : draft.title)"
-                    : "Note · \(draft.title.isEmpty ? String(text.prefix(40)) : draft.title)")
+                    ? String(localized: "Reminder · \(draft.title.isEmpty ? text : draft.title)")
+                    : String(localized: "Note · \(draft.title.isEmpty ? String(text.prefix(40)) : draft.title)"))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fg)
             Spacer()

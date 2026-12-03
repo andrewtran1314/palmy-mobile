@@ -70,7 +70,7 @@ struct CategoryView: View {
 
     private func billCard(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(item.title.isEmpty ? "Bill" : item.title)
+            Text(item.title.isEmpty ? String(localized: "Bill") : item.title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fg)
                 .lineLimit(2)
@@ -131,7 +131,7 @@ struct CategoryView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title.isEmpty ? "Document" : item.title)
+                    Text(item.title.isEmpty ? String(localized: "Document") : item.title)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(PalmyTheme.fg)
                         .lineLimit(2)
@@ -165,7 +165,7 @@ struct CategoryView: View {
 
     private func noteCard(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(item.title.isEmpty ? "Note" : item.title)
+            Text(item.title.isEmpty ? String(localized: "Note") : item.title)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fg)
                 .lineLimit(2)

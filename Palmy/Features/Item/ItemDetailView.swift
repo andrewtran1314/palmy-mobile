@@ -155,7 +155,7 @@ struct ItemDetailView: View {
                 .accessibilityIdentifier("field-\(row.field.key)")
             }
             if viewModel.displayRows.isEmpty {
-                Text(viewModel.item.rawText.isEmpty ? "No fields yet." : viewModel.item.rawText)
+                Text(viewModel.item.rawText.isEmpty ? String(localized: "No fields yet.") : viewModel.item.rawText)
                     .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .padding(.vertical, 8)
@@ -168,13 +168,13 @@ struct ItemDetailView: View {
 
     private var kindTitle: String {
         switch viewModel.item.kind {
-        case .bill: return "Bill"
-        case .receipt: return "Receipt"
-        case .travel: return "Travel"
-        case .document: return "Document"
-        case .note: return "Note"
-        case .photo: return "Photo"
-        case .other: return "Item"
+        case .bill: return String(localized: "Bill")
+        case .receipt: return String(localized: "Receipt")
+        case .travel: return String(localized: "Travel")
+        case .document: return String(localized: "Document")
+        case .note: return String(localized: "Note")
+        case .photo: return String(localized: "Photo")
+        case .other: return String(localized: "Item")
         }
     }
 

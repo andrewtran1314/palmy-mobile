@@ -81,6 +81,6 @@ struct DrawerView: View {
             .contentShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(section.title)
+        .accessibilityLabel(Text(section.title))
     }
 }
