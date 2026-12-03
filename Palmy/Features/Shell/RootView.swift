@@ -19,6 +19,7 @@ struct RootView: View {
     @State private var showScanner = false
     @State private var scanUnsupported = false
     @State private var typePrefill = ""
+    @State private var showShareSheet = false
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -89,6 +90,14 @@ struct RootView: View {
         .sheet(item: $sheet) { s in
             captureSheet(s)
         }
+        #if DEBUG
+        .onChange(of: showShareSheet) { _, on in
+            if on {
+                Task { await ActivityPresenter.present(items: ["Test note for Palmy"]) }
+                showShareSheet = false
+            }
+        }
+        #endif
         .alert("Scanning needs a camera. Try Photos instead.", isPresented: $scanUnsupported) {
             Button("OK", role: .cancel) {}
         }
@@ -229,6 +238,7 @@ struct RootView: View {
     private func applyDebugArgs() {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-PalmyOpenType") { sheet = .type }
+        if args.contains("-PalmyShareTest") { showShareSheet = true }
         if args.contains("-PalmyOpenVoice") { sheet = .voice }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
             || args.contains("-PalmyAskListening") { showAsk = true }
@@ -249,3 +259,27 @@ struct RootView: View {
     }
     #endif
 }
+
+#if DEBUG
+/// DEBUG-only: presents the system share sheet so tests/screenshots can
+/// exercise the Palmy share extension in-process.
+enum ActivityPresenter {
+    /// Retries briefly — at launch the key window may not be up yet.
+    @MainActor
+    static func present(items: [Any]) async {
+        for _ in 0..<50 {
+            if let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene }).first,
+               let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
+               var top = window.rootViewController {
+                while let presented = top.presentedViewController { top = presented }
+                let vc = UIActivityViewController(activityItems: items,
+                                                applicationActivities: nil)
+                top.present(vc, animated: true)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+    }
+}
+#endif

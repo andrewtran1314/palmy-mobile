@@ -18,6 +18,7 @@ targets:
     platform: iOS
     sources:
       - Palmy
+      - Shared
     dependencies:
       - package: PalmyCore
         product: PalmyCore
@@ -51,6 +52,7 @@ targets:
     platform: iOS
     sources:
       - PalmyShare
+      - Shared
     dependencies:
       - package: PalmyCore
         product: PalmyCore
@@ -62,6 +64,11 @@ targets:
         CFBundleDisplayName: Palmy Share
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - BeVietnamPro-Regular.ttf
+          - BeVietnamPro-Medium.ttf
+          - BeVietnamPro-SemiBold.ttf
+          - BeVietnamPro-Bold.ttf
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

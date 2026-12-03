@@ -1,16 +1,96 @@
 import UIKit
-import Social
+import SwiftUI
+import UniformTypeIdentifiers
+import PalmyCore
 
-final class ShareViewController: SLComposeServiceViewController {
-    override func isContentValid() -> Bool {
-        true
+/// Share extension: drops the payload into the App Group inbox, shows a tiny
+/// "Saved to Palmy" sheet and closes — no compose UI.
+final class ShareViewController: UIViewController {
+    private let inbox = Inbox()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        Task { await process() }
     }
 
-    override func didSelectPost() {
-        extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
+    private func process() async {
+        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+        for item in items {
+            for provider in item.attachments ?? [] {
+                await drop(provider)
+            }
+        }
+        await MainActor.run { showSaved() }
+        #if DEBUG
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        #else
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        #endif
+        extensionContext?.completeRequest(returningItems: nil)
     }
 
-    override func configurationItems() -> [Any] {
-        []
+    /// text, URL, image and PDF payloads → one inbox drop each.
+    private func drop(_ provider: NSItemProvider) async {
+        if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+            let item = await load(provider, type: UTType.pdf.identifier)
+            if let url = item as? URL, let data = try? Data(contentsOf: url) {
+                try? inbox.drop(data: data, mime: "application/pdf")
+            } else if let data = item as? Data {
+                try? inbox.drop(data: data, mime: "application/pdf")
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            let item = await load(provider, type: UTType.image.identifier)
+            if let url = item as? URL, let data = try? Data(contentsOf: url) {
+                try? inbox.drop(data: data, mime: "image/\(url.pathExtension)")
+            } else if let data = item as? Data {
+                try? inbox.drop(data: data, mime: "image/png")
+            } else if let image = item as? UIImage, let data = image.pngData() {
+                try? inbox.drop(data: data, mime: "image/png")
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                  let url = await load(provider, type: UTType.url.identifier) as? URL {
+            try? inbox.drop(text: url.absoluteString, kind: .url)
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                  let text = await load(provider, type: UTType.plainText.identifier) as? String {
+            try? inbox.drop(text: text, kind: .text)
+        }
+    }
+
+    private func load(_ provider: NSItemProvider, type: String) async -> Any? {
+        await withCheckedContinuation { cont in
+            provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
+                cont.resume(returning: item)
+            }
+        }
+    }
+
+    @MainActor private func showSaved() {
+        let host = UIHostingController(rootView: SavedToast())
+        host.view.backgroundColor = .clear
+        addChild(host)
+        view.addSubview(host.view)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            host.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            host.view.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        host.didMove(toParent: self)
+    }
+}
+
+private struct SavedToast: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            PalmyMascot(state: .happy, size: 44)
+            Text("Saved to Palmy")
+                .font(PalmyFont.callout)
+                .foregroundStyle(PalmyTheme.fg)
+        }
+        .padding(.horizontal, 28).padding(.vertical, 20)
+        .background(PalmyTheme.surface,
+                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
     }
 }
