@@ -26,7 +26,7 @@ Normal = `*-linear`, selected = `*-bold-duotone` (duotone layer recoloured accen
 
 Note: Solar has no icon literally named `receipt`; the collection's receipt/bill glyph lives in the `bill*` family.
 
-Additional glyphs fetched for v4 (composer): plus → `add-linear`, send → `arrow-up-linear`, import file → `import-linear` (saved as `add.svg`, `send.svg`, `import.svg`).
+Additional glyphs fetched for v4 (composer): plus → `add-linear`, send → `arrow-up-linear`, import file → `import-linear` (saved as `add.svg`, `send.svg`, `import.svg`). Settings rows: language → `earth-linear` (`globe.svg`), notifications → `bell-linear` (`bell.svg`), delete all → `trash-bin-trash-linear` (`trash.svg`).
 
 ## ph/ — Phosphor, MIT (official SwiftUI package)
 Normal = Regular, selected = `*-duotone` (duotone layer recoloured accent).

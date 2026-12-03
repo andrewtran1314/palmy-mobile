@@ -52,7 +52,7 @@ struct TodayView: View {
             }
             .frame(width: 44, height: 44)
             .accessibilityLabel("Open menu")
-            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+            Text(viewModel.currentDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .font(.system(size: 14))
                 .foregroundStyle(PalmyTheme.fgMuted)
             Spacer()

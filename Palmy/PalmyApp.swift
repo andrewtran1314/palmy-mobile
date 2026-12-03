@@ -21,6 +21,9 @@ struct PalmyApp: App {
         WindowGroup {
             root
                 .environment(env)
+                #if DEBUG
+                .preferredColorScheme(debugColorScheme)
+                #endif
                 .onReceive(NotificationCenter.default.publisher(
                     for: UIScene.willEnterForegroundNotification)) { _ in
                     Task { await env.rescheduleNotifications() }
@@ -32,6 +35,14 @@ struct PalmyApp: App {
 
     /// Consume payloads the share extension dropped into the App Group inbox.
     private func ingestInbox() {
+        #if DEBUG
+        // Demo screenshots need a clean slate; stale extension payloads
+        // survive reinstalls because the App Group container does.
+        if ProcessInfo.processInfo.arguments.contains("-PalmyDemoData") {
+            Inbox().clear()
+            return
+        }
+        #endif
         Task {
             let inbox = Inbox()
             for payload in inbox.pending() {
@@ -58,6 +69,16 @@ struct PalmyApp: App {
             await env.queue.drain()
         }
     }
+
+    #if DEBUG
+    /// Screenshot helper: `-PalmyForceDark` / `-PalmyForceLight`.
+    private var debugColorScheme: ColorScheme? {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-PalmyForceDark") { return .dark }
+        if args.contains("-PalmyForceLight") { return .light }
+        return nil
+    }
+    #endif
 
     @ViewBuilder private var root: some View {
         #if DEBUG

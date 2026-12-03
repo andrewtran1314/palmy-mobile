@@ -12,15 +12,18 @@ final class ItemDetailViewModel {
 
     private let db: PalmyDatabase
     private let repo: ItemRepository
+    private let filesDir: URL?
     private let now: () -> Date
     private var cancellable: DatabaseCancellable?
 
     static let reviewThreshold = ExtractionValidator().reviewThreshold
 
-    init(item: Item, db: PalmyDatabase, repo: ItemRepository, now: @escaping () -> Date = Date.init) {
+    init(item: Item, db: PalmyDatabase, repo: ItemRepository, filesDir: URL? = nil,
+         now: @escaping () -> Date = Date.init) {
         self.item = item
         self.db = db
         self.repo = repo
+        self.filesDir = filesDir
         self.now = now
     }
 
@@ -70,7 +73,12 @@ final class ItemDetailViewModel {
 
     var firstImageData: Data? {
         guard let path = self.attachments.first?.localPath else { return nil }
-        return try? Data(contentsOf: URL(fileURLWithPath: path))
+        let stored = URL(fileURLWithPath: path)
+        if let data = try? Data(contentsOf: stored) { return data }
+        // Paths are absolute; containers move on reinstall/restore — retry by
+        // file name under the current filesDir.
+        guard let filesDir else { return nil }
+        return try? Data(contentsOf: filesDir.appendingPathComponent(stored.lastPathComponent))
     }
 
     func saveField(_ field: ExtractedField, newValue: String) async throws {

@@ -8,17 +8,21 @@ public enum PalmyIconName: String, CaseIterable {
     case today, reminders, bills, travel, docs, notes, meetings
     case search, settings, scan, photos, paste, type, mic
     case calendar, receipt, send, close, add
+    case globe, bell, trash
 }
 
 public struct PalmyIcon: View {
     let name: PalmyIconName
     let selected: Bool
     let size: CGFloat
+    let tint: Color
 
-    public init(_ name: PalmyIconName, selected: Bool = false, size: CGFloat = 24) {
+    public init(_ name: PalmyIconName, selected: Bool = false, size: CGFloat = 24,
+                tint: Color = PalmyTheme.fg) {
         self.name = name
         self.selected = selected
         self.size = size
+        self.tint = tint
     }
 
     public var body: some View {
@@ -35,7 +39,7 @@ public struct PalmyIcon: View {
             } else {
                 Image("ic-\(name.rawValue)")
                     .resizable().interpolation(.high)
-                    .foregroundStyle(PalmyTheme.fg)
+                    .foregroundStyle(tint)
             }
         }
         .frame(width: size, height: size)

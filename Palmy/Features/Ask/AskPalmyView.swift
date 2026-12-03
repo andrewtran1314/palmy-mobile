@@ -56,7 +56,9 @@ struct AskPalmyView: View {
             .navigationDestination(item: $detailItemId) { id in
                 if let item = item(for: id) {
                     ItemDetailView(viewModel: ItemDetailViewModel(item: item, db: env.db,
-                                                                  repo: env.repo, now: env.now))
+                                                                  repo: env.repo,
+                                                                  filesDir: env.filesDir,
+                                                                  now: env.now))
                 }
             }
             .navigationDestination(item: $showAllResults) { message in

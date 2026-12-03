@@ -1446,7 +1446,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tìm hộ chiếu của tôi"
+            "value": "Tìm hộ chiếu"
           }
         }
       }
@@ -1486,7 +1486,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ của bạn đã đến hạn %@. Đã trả chưa?"
+            "value": "%@ của bạn đã đến hạn vào %@. Bạn trả chưa?"
           }
         }
       }

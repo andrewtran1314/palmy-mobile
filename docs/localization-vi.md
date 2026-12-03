@@ -52,7 +52,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Due tomorrow` | Đến hạn ngày mai |
 | `Edit` | Sửa |
 | `English` | English |
-| `Find my passport` | Tìm hộ chiếu của tôi |
+| `Find my passport` | Tìm hộ chiếu |
 | `Flight` | Chuyến bay |
 | `Font: Be Vietnam Pro (SIL Open Font License)` | Phông chữ: Be Vietnam Pro (SIL Open Font License) |
 | `From` | Từ |
@@ -157,7 +157,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `When is my flight?` | Chuyến bay của tôi khi nào? |
 | `Yes` | Đồng ý |
 | `Yesterday` | Hôm qua |
-| `Your %@ was due %@. Paid it already?` | %@ của bạn đã đến hạn %@. Đã trả chưa? |
+| `Your %@ was due %@. Paid it already?` | %@ của bạn đã đến hạn vào %@. Bạn trả chưa? |
 | `bill` | hoá đơn |
 | `bills` | hoá đơn |
 | `document` | tài liệu |

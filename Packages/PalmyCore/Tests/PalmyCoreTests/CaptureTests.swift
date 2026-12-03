@@ -32,6 +32,8 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(jobs, 0)
         let saved = try await repo.item(id: item.id)
         XCTAssertNotNil(saved)
+        XCTAssertEqual(try repo.attachments(itemId: item.id).count, 1,
+                       "the original image must be kept")
     }
 
     func testMultiPageScanCreatesOneItemWithPageIndexedAttachments() async throws {

@@ -17,6 +17,8 @@ final class TodayViewModel {
     private let repo: ItemRepository
     private let queue: AIJobQueue
     private let now: () -> Date
+
+    var currentDate: Date { now() }
     private let calendar: Calendar
     private var cancellable: DatabaseCancellable?
 

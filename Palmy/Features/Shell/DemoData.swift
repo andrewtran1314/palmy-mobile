@@ -13,6 +13,7 @@ enum DemoData {
     static func seedIfRequested(env: AppEnvironment) {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("-PalmyDemoData") else { return }
+        Inbox().clear() // stale share-extension payloads survive reinstalls
         guard let seeded = try? env.db.queue.read({ d in
             try Bool.fetchOne(d, sql: "SELECT EXISTS(SELECT 1 FROM item)")
         }), !seeded else { return }

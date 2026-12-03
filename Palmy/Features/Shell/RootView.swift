@@ -48,7 +48,9 @@ struct RootView: View {
                 .navigationDestination(item: $detailItemId) { id in
                     if let item = todayVM?.items.first(where: { $0.id == id }) {
                         ItemDetailView(viewModel: ItemDetailViewModel(item: item, db: env.db,
-                                                                      repo: env.repo, now: env.now))
+                                                                      repo: env.repo,
+                                                                      filesDir: env.filesDir,
+                                                                      now: env.now))
                     }
                 }
             }

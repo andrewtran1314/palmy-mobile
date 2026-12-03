@@ -28,7 +28,11 @@ enum PalmySay: Identifiable {
         switch self {
         case .overdue(let item, let due):
             let wd = Self.weekday(due)
-            return String(localized: "Your \(item.title.lowercased()) was due \(wd). Paid it already?")
+            // English reads naturally lowercase mid-sentence; Vietnamese keeps
+            // the title as the user wrote it (sentence starts with the title).
+            let title = Locale.current.language.languageCode?.identifier == "vi"
+                ? item.title : item.title.lowercased()
+            return String(localized: "Your \(title) was due \(wd). Paid it already?")
         case .suggested(_, let title, let dueWd, let remindWd):
             return String(localized: "\(title) is due \(dueWd). I'll remind you \(remindWd) at 9.")
         }
@@ -79,11 +83,14 @@ extension ExtractedField {
         }
     }
 
-    var parsedDate: Date? {
+    var parsedDate: Date? { parsedDate(in: .current) }
+
+    func parsedDate(in timeZone: TimeZone) -> Date? {
         // Date-only values are local calendar dates; datetimes carry their own offset.
         if value.count <= 10 {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = timeZone
             f.dateFormat = "yyyy-MM-dd"
             return f.date(from: String(value.prefix(10)))
         }

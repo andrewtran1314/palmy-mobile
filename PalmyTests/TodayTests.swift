@@ -285,4 +285,26 @@ final class TodayTests: XCTestCase {
         XCTAssertTrue(rescheduled)
         XCTAssertEqual(try repo.recent(limit: 50).count, 0, "reminder path should not create an item")
     }
+
+    /// Date-only fields are local calendar dates: "2026-12-01" is a Tuesday
+    /// regardless of the device's time zone or locale. Regression for the vi
+    /// screenshot showing a shifted weekday (Wed instead of Tue).
+    func testDateOnlyWeekdayIsCorrectAcrossTimeZonesAndLocales() throws {
+        let f = mkField(UUID(), "dueDate", "2026-12-01", type: .date)
+        for tzID in ["Asia/Ho_Chi_Minh", "America/Los_Angeles"] {
+            let tz = TimeZone(identifier: tzID)!
+            let parsed = try XCTUnwrap(f.parsedDate(in: tz),
+                                       "date-only value must parse in \(tzID)")
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = tz
+            XCTAssertEqual(cal.component(.weekday, from: parsed), 3,
+                           "2026-12-01 is a Tuesday in \(tzID)")
+            XCTAssertEqual(cal.component(.day, from: parsed), 1, tzID)
+            let df = DateFormatter()
+            df.dateFormat = "EEEE"
+            df.timeZone = tz
+            df.locale = Locale(identifier: "vi_VN")
+            XCTAssertEqual(df.string(from: parsed), "Thứ Ba", tzID)
+        }
+    }
 }

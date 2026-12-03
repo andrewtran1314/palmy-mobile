@@ -17,8 +17,11 @@ struct SettingsView: View {
                         UIApplication.shared.open(
                             URL(string: UIApplication.openSettingsURLString)!)
                     } label: {
-                        Label(String(localized: "Language"), systemImage: "globe")
-                            .foregroundStyle(PalmyTheme.fg)
+                        HStack(spacing: 12) {
+                            PalmyIcon(.globe, size: 20)
+                            Text("Language")
+                        }
+                        .foregroundStyle(PalmyTheme.fg)
                     }
                     .accessibilityIdentifier("settingsLanguage")
                 } footer: {
@@ -31,8 +34,11 @@ struct SettingsView: View {
                             URL(string: UIApplication.openSettingsURLString)!)
                     } label: {
                         HStack {
-                            Label(String(localized: "Notifications"), systemImage: "bell")
-                                .foregroundStyle(PalmyTheme.fg)
+                            HStack(spacing: 12) {
+                                PalmyIcon(.bell, size: 20)
+                                Text("Notifications")
+                            }
+                            .foregroundStyle(PalmyTheme.fg)
                             Spacer()
                             Text("\(viewModel.pendingNotifications)")
                                 .foregroundStyle(PalmyTheme.fgMuted)
@@ -46,7 +52,10 @@ struct SettingsView: View {
                     Button(role: .destructive) {
                         confirmDelete = true
                     } label: {
-                        Label(String(localized: "Delete all data"), systemImage: "trash")
+                        HStack(spacing: 12) {
+                            PalmyIcon(.trash, size: 20, tint: PalmyTheme.danger)
+                            Text("Delete all data")
+                        }
                     }
                     .disabled(deleting)
                     .accessibilityIdentifier("settingsDeleteAll")
