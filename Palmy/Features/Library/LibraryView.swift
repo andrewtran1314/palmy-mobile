@@ -34,6 +34,9 @@ struct LibraryView: View {
             }
             #endif
         }
+        .onChange(of: searchFocused) { _, focused in
+            viewModel.searchFocused = focused
+        }
         .sheet(isPresented: $showDateSheet) {
             dateFilterSheet
                 .presentationDetents([.medium, .large])
@@ -264,6 +267,7 @@ struct LibraryView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 88)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 

@@ -129,7 +129,7 @@ struct RemindersView: View {
                         await env.rescheduleNotifications()
                     }
                 })
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
         }
     }
 
@@ -235,22 +235,23 @@ struct ReminderEditSheet: View {
                     .foregroundStyle(PalmyTheme.fg)
                     .padding(12)
                     .palmyCard()
-                DatePicker("When", selection: $date,
-                           displayedComponents: [.date, .hourAndMinute])
+                DatePicker("Date", selection: $date,
+                           displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .tint(PalmyTheme.accent)
                     .labelsHidden()
-                Spacer(minLength: 0)
-                Button {
-                    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    onSave(t.isEmpty ? reminder.title : t, date)
-                } label: {
-                    Text("Save")
-                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
-                        .foregroundStyle(PalmyTheme.onAccent)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                HStack {
+                    Text("Time")
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fg)
+                    Spacer()
+                    DatePicker("Time", selection: $date,
+                               displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .tint(PalmyTheme.accent)
                 }
+                .frame(minHeight: 44)
+                Spacer(minLength: 0)
                 Button(role: .destructive, action: onDelete) {
                     Text("Delete reminder")
                         .font(PalmyFont.body.weight(.semibold))
@@ -265,8 +266,16 @@ struct ReminderEditSheet: View {
             .navigationTitle("Edit reminder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.foregroundStyle(PalmyTheme.fg)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        onSave(t.isEmpty ? reminder.title : t, date)
+                    }
+                    .font(PalmyFont.body.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.accent)
                 }
             }
         }

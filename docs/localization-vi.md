@@ -43,6 +43,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Couldn't read · Retry` | Không đọc được · Thử lại |
 | `Custom range…` | Khoảng tuỳ chọn… |
 | `Date` | Ngày |
+| `Time` | Giờ |
 | `Delete` | Xoá |
 | `Delete all data` | Xoá toàn bộ dữ liệu |
 | `Delete everything` | Xoá tất cả |

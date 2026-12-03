@@ -25,6 +25,7 @@ struct RootView: View {
     @State private var typePrefill = ""
     @State private var showShareSheet = false
     @State private var showFileImporter = false
+    @State private var keyboardVisible = false
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
@@ -49,6 +50,9 @@ struct RootView: View {
                     )
                     .padding(.horizontal, PalmyTheme.Spacing.md)
                     .padding(.bottom, 12)
+                    .opacity(dockHidden ? 0 : 1)
+                    .offset(y: dockHidden ? 20 : 0)
+                    .allowsHitTesting(!dockHidden)
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $detailItemId) { id in
@@ -83,7 +87,16 @@ struct RootView: View {
             }
         }
         .animation(PalmyTheme.spring, value: drawerOpen)
+        .animation(.easeOut(duration: 0.2), value: dockHidden)
         .gesture(edgeDrag)
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
                 onboarded = true
@@ -271,6 +284,12 @@ struct RootView: View {
                     openDrawer()
                 }
             }
+    }
+
+    /// Dock gets out of the way while the keyboard is up or Library's search
+    /// field is focused.
+    private var dockHidden: Bool {
+        keyboardVisible || (section == .library && libraryVM?.searchFocused == true)
     }
 
     private func openDrawer() {

@@ -50,6 +50,9 @@ final class LibraryViewModel {
     var customTo: Date { didSet { scheduleSearch() } }
     /// Set by Today when its Ask bar opens the Library — focus the field.
     var focusSearch = false
+    /// Mirrors the view's @FocusState so the shell can hide the dock while
+    /// the search field is focused (even without a visible keyboard).
+    var searchFocused = false
 
     let db: PalmyDatabase
     private let now: () -> Date

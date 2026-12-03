@@ -1651,6 +1651,16 @@
         }
       }
     },
+    "Time": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giờ"
+          }
+        }
+      }
+    },
     "Tiếng Việt": {
       "localizations": {
         "vi": {
