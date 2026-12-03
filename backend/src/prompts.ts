@@ -41,6 +41,7 @@ Return only one JSON object, no prose, no code fences:
 - title: short reminder text, in the request's language.
 - When the request is relative to a document date ("3 hours before the flight", "2 ngày trước hạn"), set anchorFieldKey and offsetSeconds (negative = before, positive = after) and set fireAt to null.
 - Otherwise set fireAt to an absolute ISO 8601 time with offset in the user's time zone, and set anchorFieldKey and offsetSeconds to null.
-- If no time of day is given for an absolute date, use 09:00.`;
+- If no time of day is given for an absolute date, use 09:00.
+- If the request does not ask to be reminded of anything (it is just a note or a thought), keep title as a short summary and set anchorFieldKey, offsetSeconds and fireAt all to null.`;
 
 export const OCR_PROMPT = `Transcribe all text in this image exactly as written. Keep line breaks and Vietnamese diacritics. Output only the text. If there is no readable text, output nothing.`;
