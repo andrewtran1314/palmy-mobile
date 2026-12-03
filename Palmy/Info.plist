@@ -39,5 +39,14 @@
 		<string>BeVietnamPro-SemiBold.ttf</string>
 		<string>BeVietnamPro-Bold.ttf</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>mascot-launch</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

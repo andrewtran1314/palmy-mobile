@@ -12,11 +12,14 @@ public enum PalmyState {
 public struct PalmyMascot: View {
     let state: PalmyState
     let size: CGFloat
+    /// The held prop (slip / mic / paper). Off for icon-style clean renders.
+    let prop: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(state: PalmyState = .idle, size: CGFloat = 120) {
+    public init(state: PalmyState = .idle, size: CGFloat = 120, prop: Bool = true) {
         self.state = state
         self.size = size
+        self.prop = prop
     }
 
     public var body: some View {
@@ -29,7 +32,9 @@ public struct PalmyMascot: View {
         }
     }
 
-    private func canvas(t: TimeInterval) -> some View {
+    /// Single frozen frame — used directly by icon/launch rendering for a
+    /// deterministic t=0 mascot (no TimelineView).
+    func canvas(t: TimeInterval) -> some View {
         Canvas { ctx, canvasSize in
             let s = canvasSize.width / 120
             ctx.scaleBy(x: s, y: s)
@@ -97,7 +102,7 @@ public struct PalmyMascot: View {
         case .idle, .sleepy:
             ctx.fill(armEllipse(cx: 17, cy: 80, rx: 8, ry: 12, deg: 18), with: .color(accent))
             ctx.fill(armEllipse(cx: 103, cy: 80, rx: 8, ry: 12, deg: -18), with: .color(accent))
-            if state == .idle {
+            if state == .idle && prop {
                 // slip of paper
                 let slip = RoundedRectangle(cornerRadius: 3).path(in: CGRect(x: 46, y: 78, width: 28, height: 22))
                 ctx.fill(slip, with: .color(PalmyTheme.surfaceRaised))
@@ -111,6 +116,7 @@ public struct PalmyMascot: View {
         case .listening:
             ctx.fill(armEllipse(cx: 26, cy: 82, rx: 7, ry: 11, deg: 32), with: .color(accent))
             ctx.fill(armEllipse(cx: 94, cy: 82, rx: 7, ry: 11, deg: -32), with: .color(accent))
+            if prop {
             // mic
             let mic = Circle().path(in: CGRect(x: 51, y: 79, width: 18, height: 18))
             ctx.fill(mic, with: .color(PalmyTheme.surfaceRaised))
@@ -119,6 +125,7 @@ public struct PalmyMascot: View {
             stem.move(to: CGPoint(x: 60, y: 97)); stem.addLine(to: CGPoint(x: 60, y: 103))
             stem.move(to: CGPoint(x: 55, y: 103)); stem.addLine(to: CGPoint(x: 65, y: 103))
             ctx.stroke(stem, with: .color(PalmyTheme.fg), style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+            }
             // rings, staggered 0.7 s over 2.2 s
             for i in 0..<3 {
                 let p = ((t / 2.2) + Double(i) * (0.7 / 2.2)).truncatingRemainder(dividingBy: 1)
@@ -129,6 +136,7 @@ public struct PalmyMascot: View {
         case .reading:
             ctx.fill(armEllipse(cx: 20, cy: 80, rx: 7, ry: 11, deg: 20), with: .color(accent))
             ctx.fill(armEllipse(cx: 100, cy: 80, rx: 7, ry: 11, deg: -20), with: .color(accent))
+            if prop {
             // paper
             let paper = RoundedRectangle(cornerRadius: 3).path(in: CGRect(x: 40, y: 80, width: 30, height: 24))
             ctx.fill(paper, with: .color(PalmyTheme.surfaceRaised))
@@ -152,6 +160,7 @@ public struct PalmyMascot: View {
             var handle = Path()
             handle.move(to: CGPoint(x: 90, y: 82)); handle.addLine(to: CGPoint(x: 98, y: 90))
             ctx.stroke(handle, with: .color(PalmyTheme.fg), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
         case .happy:
             ctx.fill(armEllipse(cx: 14, cy: 72, rx: 7, ry: 12, deg: 55), with: .color(accent))
             ctx.fill(armEllipse(cx: 106, cy: 72, rx: 7, ry: 12, deg: -55), with: .color(accent))

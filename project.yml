@@ -41,6 +41,10 @@ targets:
         NSCameraUsageDescription: Palmy needs the camera to scan bills and documents.
         NSMicrophoneUsageDescription: Palmy needs the microphone to hear your notes and reminders.
         NSSpeechRecognitionUsageDescription: Palmy turns what you say into notes and reminders, on your iPhone.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: mascot-launch
+          UIImageRespectsSafeAreaInsets: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app

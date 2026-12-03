@@ -202,7 +202,8 @@ struct TodayView: View {
                             .font(PalmyFont.amount)
                             .foregroundStyle(PalmyTheme.fg)
                             .tabular()
-                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
                             .padding(.top, 2)
                     }
                 }
@@ -330,7 +331,7 @@ struct TodayView: View {
             let fields = viewModel.fieldsByItem[item.id] ?? []
             if let amount = fields.value("amount")?.value {
                 Text(amount).font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 17)).tabular()
-                    .lineLimit(2).padding(.top, 3)
+                    .minimumScaleFactor(0.7).lineLimit(1).padding(.top, 3)
             }
             Text(subLine(item))
                 .font(PalmyFont.caption)

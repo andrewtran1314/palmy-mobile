@@ -353,7 +353,8 @@ struct LibraryView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(PalmyTheme.fg)
                     .tabular()
-                    .lineLimit(1).fixedSize()
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
             }
         }
         .padding(12)

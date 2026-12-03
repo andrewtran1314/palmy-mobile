@@ -136,6 +136,8 @@ struct ItemDetailView: View {
                             .font(PalmyFont.amountXL)
                             .foregroundStyle(PalmyTheme.fg)
                             .tabular()
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
                     }
                 }
                 Spacer()

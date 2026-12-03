@@ -240,7 +240,8 @@ struct AskPalmyView: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(PalmyTheme.fg)
                                 .tabular()
-                                .lineLimit(1).fixedSize()
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
                         }
                     }
                     Text(sourceLine(item))
