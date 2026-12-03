@@ -1,3 +1,10 @@
 name = "palmy-proxy"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
+
+[durable_objects]
+bindings = [{ name = "USAGE_COUNTER", class_name = "UsageCounterDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageCounterDO"]
