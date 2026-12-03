@@ -2,11 +2,11 @@ import { authenticate, jsonError } from "./auth";
 import {
   DOUsageCounter,
   LIMITS,
-  UsageCounter,
   retryAfterSeconds,
   utcDay,
   UsageCounterDO,
 } from "./rateLimit";
+import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
 import { isExtractionResult, isQueryFilter, isReminder } from "./schema";
 import { EXTRACT_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";

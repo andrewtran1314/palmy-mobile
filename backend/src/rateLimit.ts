@@ -30,18 +30,26 @@ export class InMemoryUsageCounter implements UsageCounter {
 }
 
 export class DOUsageCounter implements UsageCounter {
-  constructor(private namespace: DurableObjectNamespace<UsageCounterDO>) {}
+  constructor(private namespace: DurableObjectNamespace) {}
 
   increment(deviceKey: string, bucket: string, day: string): Promise<number> {
-    const stub = this.namespace.get(this.namespace.idFromName(deviceKey));
+    const stub = this.namespace.get(this.namespace.idFromName(deviceKey)) as unknown as {
+      increment(bucket: string, day: string): Promise<number>;
+    };
     return stub.increment(bucket, day);
   }
 }
 
 // DurableObject only exists inside the Workers runtime; tests import this
 // module under plain Node, so fall back to an empty base class there.
-const DurableObjectBase: typeof DurableObject =
-  (globalThis as any).DurableObject ?? class {} as any;
+interface DurableObjectBaseCtor {
+  new (ctx: DurableObjectState, env: Env): { ctx: DurableObjectState };
+}
+const DurableObjectBase: DurableObjectBaseCtor =
+  (globalThis as any).DurableObject ??
+  (class {
+    constructor(public ctx: DurableObjectState, _env: Env) {}
+  } as any);
 
 export class UsageCounterDO extends DurableObjectBase {
   constructor(ctx: DurableObjectState, env: Env) {
