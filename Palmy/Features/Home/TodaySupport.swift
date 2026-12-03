@@ -64,6 +64,7 @@ enum PendingSummary: Equatable {
 struct FieldLabel {
     static let map: [String: String] = [
         "dueDate": String(localized: "Due date"),
+        "issuedAt": String(localized: "Date"),
         "billingPeriod": String(localized: "Billing period"),
         "issued": String(localized: "Issued"),
         "vendor": String(localized: "Vendor"),

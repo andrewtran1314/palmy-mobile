@@ -11,6 +11,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `%@ is due %@. I'll remind you %@ at 9.` | %@ đến hạn %@. Mình sẽ nhắc bạn %@ lúc 9 giờ. |
 | `%lld items waiting for a connection` | %lld mục đang chờ kết nối |
 | `About` | Giới thiệu |
+| `Add date` | Thêm ngày |
 | `Added %@ · %@` | Đã thêm %@ · %@ |
 | `Allow mic & speech` | Cho phép mic & giọng nói |
 | `Allow notifications` | Cho phép thông báo |
@@ -28,6 +29,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Booking code` | Mã đặt chỗ |
 | `Cancel` | Huỷ |
 | `Change` | Đổi |
+| `Change date and time` | Đổi ngày giờ |
 | `Check the amount` | Kiểm tra số tiền |
 | `Check this` | Kiểm tra mục này |
 | `Choose photos` | Chọn ảnh |
@@ -40,10 +42,12 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Couldn't reach Palmy — saving as a note.` | Không kết nối được Palmy — sẽ lưu thành ghi chú. |
 | `Couldn't read · Retry` | Không đọc được · Thử lại |
 | `Custom range…` | Khoảng tuỳ chọn… |
+| `Date` | Ngày |
 | `Delete` | Xoá |
 | `Delete all data` | Xoá toàn bộ dữ liệu |
 | `Delete everything` | Xoá tất cả |
 | `Delete everything?` | Xoá tất cả? |
+| `Delete reminder` | Xoá lời nhắc |
 | `Delete this item?` | Xoá mục này? |
 | `Dictate reminder` | Đọc lời nhắc |
 | `Dictation language` | Ngôn ngữ đọc |
@@ -56,6 +60,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Due today` | Đến hạn hôm nay |
 | `Due tomorrow` | Đến hạn ngày mai |
 | `Edit` | Sửa |
+| `Edit reminder` | Sửa lời nhắc |
 | `English` | English |
 | `Filter by date` | Lọc theo ngày |
 | `Find my passport` | Tìm hộ chiếu |
@@ -132,6 +137,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Remind me to…` | Nhắc tôi… |
 | `Remind tonight` | Nhắc tối nay |
 | `Remind you %@ at 9?` | Nhắc bạn %@ lúc 9 giờ? |
+| `Reminder` | Lời nhắc |
 | `Reminder · %@` | Lời nhắc · %@ |
 | `Reminder · %@ · %@` | Lời nhắc · %@ · %@ |
 | `Reminders` | Lời nhắc |

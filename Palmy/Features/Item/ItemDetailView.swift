@@ -17,6 +17,7 @@ struct ItemDetailView: View {
     @State private var showViewer = false
     @State private var confirmDelete = false
     @State private var pickTime = false
+    @State private var showAddDate = false
 
     var body: some View {
         ScrollView {
@@ -73,13 +74,22 @@ struct ItemDetailView: View {
             }
         }
         .sheet(isPresented: $pickTime) {
-            TimePickerSheet { date in
+            TimePickerSheet(initial: viewModel.suggestedReminder?.fireAt ?? Date()) { date in
                 Task {
                     try? await viewModel.confirmSuggestedReminder(fireAt: date)
                     await env.rescheduleNotifications()
                 }
             }
-            .presentationDetents([.height(360)])
+            .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showAddDate) {
+            AddDateSheet(defaultDate: env.now()) { key, date in
+                Task {
+                    try? await viewModel.addDateField(key: key, date: date)
+                    await env.rescheduleNotifications()
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .confirmationDialog("Delete this item?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -90,7 +100,14 @@ struct ItemDetailView: View {
                 }
             }
         }
-        .onAppear { viewModel.start() }
+        .onAppear {
+            viewModel.start()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-PalmyOpenAddDate") {
+                showAddDate = true
+            }
+            #endif
+        }
     }
 
     private var titleBlock: some View { EmptyView() }
@@ -153,6 +170,25 @@ struct ItemDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("field-\(row.field.key)")
+            }
+            if !viewModel.hasDateField {
+                Button { showAddDate = true } label: {
+                    HStack(spacing: 8) {
+                        PalmyIcon(.calendar, size: 16)
+                            .foregroundStyle(PalmyTheme.accent)
+                        Text("Add date")
+                            .font(PalmyFont.body.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                        Spacer()
+                        Text("▾")
+                            .font(.system(size: 11))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add date")
             }
             if viewModel.displayRows.isEmpty {
                 Text(viewModel.item.rawText.isEmpty ? String(localized: "No fields yet.") : viewModel.item.rawText)
@@ -361,12 +397,19 @@ struct ImageViewer: View {
 struct TimePickerSheet: View {
     let onPick: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var date = Date()
+    @State private var date: Date
+
+    init(initial: Date = Date(), onPick: @escaping (Date) -> Void) {
+        self.onPick = onPick
+        _date = State(initialValue: initial)
+    }
 
     var body: some View {
         VStack {
-            DatePicker("Remind at", selection: $date)
+            DatePicker("Remind at", selection: $date,
+                       displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.graphical)
+                .tint(PalmyTheme.accent)
             Button {
                 onPick(date); dismiss()
             } label: {
@@ -415,6 +458,62 @@ struct Perforation: View {
             p.move(to: CGPoint(x: 0, y: rect.midY))
             p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
             return p
+        }
+    }
+}
+
+// MARK: - Add date
+
+/// Lets the user attach a date (Due date / plain Date) to a date-less item.
+struct AddDateSheet: View {
+    let defaultDate: Date
+    let onSave: (String, Date) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var kind = "dueDate"
+    @State private var date: Date
+
+    init(defaultDate: Date, onSave: @escaping (String, Date) -> Void) {
+        self.defaultDate = defaultDate
+        self.onSave = onSave
+        _date = State(initialValue: defaultDate)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: PalmyTheme.Spacing.md) {
+                Picker("Type", selection: $kind) {
+                    Text("Due date").tag("dueDate")
+                    Text("Date").tag("issuedAt")
+                }
+                .pickerStyle(.segmented)
+                DatePicker(kind == "dueDate" ? "Due date" : "Date",
+                           selection: $date, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(PalmyTheme.accent)
+                    .labelsHidden()
+                Spacer(minLength: 0)
+                Button {
+                    onSave(kind, date)
+                    dismiss()
+                } label: {
+                    Text("Save")
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                }
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, PalmyTheme.Spacing.md)
+            .padding(.bottom, PalmyTheme.Spacing.sm)
+            .background(PalmyTheme.surface)
+            .navigationTitle("Add date")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { dismiss() }.foregroundStyle(PalmyTheme.fg)
+                }
+            }
         }
     }
 }

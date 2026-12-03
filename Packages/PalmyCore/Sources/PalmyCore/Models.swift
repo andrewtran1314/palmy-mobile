@@ -78,7 +78,7 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
     }
 }
 
-public struct Attachment: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+public struct Attachment: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable, Identifiable {
     public static let databaseTableName = "attachment"
 
     public var id: UUID
@@ -146,7 +146,7 @@ public struct ExtractedField: Codable, FetchableRecord, PersistableRecord, Equat
     }
 }
 
-public struct Reminder: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+public struct Reminder: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable, Identifiable {
     public static let databaseTableName = "reminder"
 
     public var id: UUID

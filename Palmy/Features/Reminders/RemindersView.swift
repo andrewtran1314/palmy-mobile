@@ -9,6 +9,7 @@ struct RemindersView: View {
     let onOpenItem: (Item) -> Void
     @State private var showComposer = false
     @State private var showDone = false
+    @State private var editing: Reminder?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,6 +98,33 @@ struct RemindersView: View {
                 onCancel: { showComposer = false })
             .presentationDetents([.medium, .large])
         }
+        #if DEBUG
+        .onChange(of: viewModel.reminders.count) { _, _ in
+            if ProcessInfo.processInfo.arguments.contains("-PalmyEditReminder"),
+               editing == nil, let r = viewModel.reminders.first {
+                editing = r
+            }
+        }
+        #endif
+        .sheet(item: $editing) { r in
+            ReminderEditSheet(
+                reminder: r,
+                onSave: { title, fireAt in
+                    editing = nil
+                    Task {
+                        try? await viewModel.updateReminder(r, title: title, fireAt: fireAt)
+                        await env.rescheduleNotifications()
+                    }
+                },
+                onDelete: {
+                    editing = nil
+                    Task {
+                        try? await viewModel.deleteReminder(r)
+                        await env.rescheduleNotifications()
+                    }
+                })
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private func sectionHeader(_ title: Text, color: Color) -> some View {
@@ -151,14 +179,8 @@ struct RemindersView: View {
         .padding(12)
         .palmyCard()
         .padding(.bottom, 8)
-        return Group {
-            if let item {
-                Button { onOpenItem(item) } label: { row }
-                    .buttonStyle(.plain)
-            } else {
-                row
-            }
-        }
+        return Button { editing = r } label: { row }
+            .buttonStyle(.plain)
     }
 
     private func miniButton(_ title: LocalizedStringKey, fill: Bool = false,
@@ -176,5 +198,71 @@ struct RemindersView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Edit sheet
+
+/// Reminder edit: title, date/time, delete.
+struct ReminderEditSheet: View {
+    let reminder: Reminder
+    let onSave: (String, Date) -> Void
+    let onDelete: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var date: Date
+
+    init(reminder: Reminder, onSave: @escaping (String, Date) -> Void,
+         onDelete: @escaping () -> Void) {
+        self.reminder = reminder
+        self.onSave = onSave
+        self.onDelete = onDelete
+        _title = State(initialValue: reminder.title)
+        _date = State(initialValue: reminder.fireAt ?? Date())
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: PalmyTheme.Spacing.md) {
+                TextField("Reminder", text: $title)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .padding(12)
+                    .palmyCard()
+                DatePicker("When", selection: $date,
+                           displayedComponents: [.date, .hourAndMinute])
+                    .datePickerStyle(.graphical)
+                    .tint(PalmyTheme.accent)
+                    .labelsHidden()
+                Spacer(minLength: 0)
+                Button {
+                    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    onSave(t.isEmpty ? reminder.title : t, date)
+                } label: {
+                    Text("Save")
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                }
+                Button(role: .destructive, action: onDelete) {
+                    Text("Delete reminder")
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.danger)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, PalmyTheme.Spacing.md)
+            .padding(.bottom, PalmyTheme.Spacing.sm)
+            .background(PalmyTheme.surface)
+            .navigationTitle("Edit reminder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { dismiss() }.foregroundStyle(PalmyTheme.fg)
+                }
+            }
+        }
     }
 }

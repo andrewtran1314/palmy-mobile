@@ -11,6 +11,8 @@ struct VoiceCaptureView: View {
     @State private var transcriber = SpeechTranscriber()
     @State private var vietnamese = true
     @State private var draft: ReminderDraft?
+    /// The fire date the user can edit in the preview slip.
+    @State private var editedFire: Date?
     @State private var fallbackNote: String?
     @State private var stopped = false
     @State private var askPermissions = true
@@ -84,20 +86,24 @@ struct VoiceCaptureView: View {
 
     @ViewBuilder private var previewSlip: some View {
         if let draft {
-            HStack(spacing: 10) {
-                PalmyIcon(.reminders, size: 18).foregroundStyle(PalmyTheme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    if let fire = draft.fireAt {
-                        Text("Reminder · \((draft.title.isEmpty ? "Reminder" : draft.title)) · \(fire.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
-                    } else if draft.anchorFieldKey != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    PalmyIcon(.reminders, size: 18).foregroundStyle(PalmyTheme.accent)
+                    if draft.fireAt != nil || draft.anchorFieldKey != nil {
                         Text("Reminder · \((draft.title.isEmpty ? "Reminder" : draft.title))")
                     } else {
                         Text("Note · \((draft.title.isEmpty ? String(transcriber.transcript.prefix(40)) : draft.title))")
                     }
+                    Spacer()
                 }
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fg)
-                Spacer()
+                if editedFire != nil {
+                    EditableDateRow(date: Binding(
+                        get: { editedFire ?? Date() },
+                        set: { editedFire = $0 }))
+                        .padding(.leading, 28)
+                }
             }
             .padding(12)
             .palmyCard()
@@ -188,8 +194,10 @@ struct VoiceCaptureView: View {
                 draft = ReminderDraft(title: "Pay internet", anchorFieldKey: nil,
                                       offsetSeconds: nil,
                                       fireAt: day.addingTimeInterval(9 * 3600))
+                editedFire = draft?.fireAt
             } else if let d = try? await env.extraction.parseReminder(text, now: env.now(), timeZone: .current) {
                 draft = d
+                editedFire = d.fireAt
             } else {
                 fallbackNote = String(localized: "Couldn't reach Palmy — saving as a note.")
             }
@@ -197,7 +205,8 @@ struct VoiceCaptureView: View {
     }
 
     private func save() {
-        let d = draft ?? ReminderDraft(title: "", anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
+        var d = draft ?? ReminderDraft(title: "", anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
+        if let editedFire { d.fireAt = editedFire }
         onSave(d, transcriber.transcript, transcriber.recordedSeconds)
     }
 }

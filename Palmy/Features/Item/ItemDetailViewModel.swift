@@ -68,6 +68,33 @@ final class ItemDetailViewModel {
 
     var amount: String? { fields.value("amount")?.value }
 
+    /// Keys that carry the item's effective date.
+    static let dateKeys = ["dueDate", "issuedAt", "flightAt"]
+
+    var hasDateField: Bool { fields.contains { Self.dateKeys.contains($0.key) } }
+
+    /// User-added date field; for dueDate also plants the suggested reminder.
+    func addDateField(key: String, date: Date, calendar: Calendar = .current) async throws {
+        let iso = DateFormatter()
+        iso.locale = Locale(identifier: "en_US_POSIX")
+        iso.dateFormat = "yyyy-MM-dd"
+        var f = fields
+        f.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
+                                deviceId: item.deviceId, itemId: item.id, key: key,
+                                value: iso.string(from: date), valueType: .date,
+                                confidence: 1, origin: .user))
+        try repo.setFields(itemId: item.id, f)
+        if key == "dueDate" {
+            let newSuggestions = ReminderPlanner.suggestions(
+                item: item, fields: f, now: now(), timeZone: calendar.timeZone)
+            try await db.queue.write { d in
+                for var s in newSuggestions where s.anchorFieldKey == "dueDate" {
+                    try s.insert(d)
+                }
+            }
+        }
+    }
+
     var suggestedReminder: Reminder? { reminders.first { $0.state == .suggested } }
     var scheduledReminder: Reminder? { reminders.first { $0.state == .scheduled } }
 

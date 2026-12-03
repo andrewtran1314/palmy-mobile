@@ -287,7 +287,7 @@ struct RootView: View {
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
             let title = args[idx + 1]
             Task {
-                for _ in 0..<40 {
+                for _ in 0..<120 {
                     if let item = todayVM?.items.first(where: { $0.title == title }) {
                         await MainActor.run { detailItemId = item.id }
                         return

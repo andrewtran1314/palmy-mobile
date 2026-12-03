@@ -120,6 +120,23 @@ final class RemindersViewModel {
         try await write({ r, _ in r.state = .scheduled }, on: r)
     }
 
+    /// Edit sheet save: new title + fire date keep the reminder scheduled.
+    func updateReminder(_ r: Reminder, title: String, fireAt: Date) async throws {
+        try await write({ r, _ in
+            r.title = title
+            r.fireAt = fireAt
+            if r.state != .done { r.state = .scheduled }
+        }, on: r)
+    }
+
+    func deleteReminder(_ r: Reminder) async throws {
+        try await db.queue.write { d in
+            var x = r
+            x.deletedAt = now()
+            try x.update(d)
+        }
+    }
+
     func addReminder(title: String, fireAt: Date) async throws {
         let r = Reminder(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
                          deviceId: "", itemId: nil, title: title,

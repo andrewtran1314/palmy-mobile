@@ -6,6 +6,8 @@ import PalmyCore
 final class ReminderComposerViewModel {
     private(set) var draft: ReminderDraft?
     private(set) var offline = false
+    /// Always-visible date row value — the parse pre-fills it, the user edits it.
+    var editableDate: Date
     private let provider: any ExtractionProvider
     private let now: () -> Date
     private let timeZone: TimeZone
@@ -15,6 +17,7 @@ final class ReminderComposerViewModel {
         self.provider = provider
         self.now = now
         self.timeZone = timeZone
+        self.editableDate = now().addingTimeInterval(3600)
     }
 
     /// Online parse; any error flips to manual mode (offline = true).
@@ -22,6 +25,7 @@ final class ReminderComposerViewModel {
         offline = false
         do {
             draft = try await provider.parseReminder(text, now: now(), timeZone: timeZone)
+            if let fire = draft?.fireAt { editableDate = fire }
         } catch {
             draft = nil
             offline = true
@@ -37,7 +41,6 @@ struct ReminderComposerView: View {
     @State private var viewModel: ReminderComposerViewModel?
     @State private var text = ""
     @State private var parsing = false
-    @State private var manualDate = Date().addingTimeInterval(3600)
 
     var body: some View {
         NavigationStack {
@@ -61,16 +64,25 @@ struct ReminderComposerView: View {
 
                 if parsing {
                     ProgressView().tint(PalmyTheme.accent).padding(.top, 16)
-                } else if let vm = viewModel, vm.offline {
-                    Text("Couldn't reach Palmy — pick a time.")
-                        .font(PalmyFont.caption)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .padding(.top, 16)
-                    DatePicker("When", selection: $manualDate, displayedComponents: [.date, .hourAndMinute])
-                        .datePickerStyle(.graphical)
-                        .tint(PalmyTheme.accent)
-                } else if let draft = viewModel?.draft {
-                    previewSlip(draft)
+                } else {
+                    if let draft = viewModel?.draft {
+                        previewSlip(draft)
+                    }
+                    if let vm = viewModel {
+                        if vm.offline {
+                            Text("Couldn't reach Palmy — pick a time.")
+                                .font(PalmyFont.caption)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                                .padding(.top, 16)
+                        }
+                        EditableDateRow(date: Binding(
+                            get: { vm.editableDate },
+                            set: { vm.editableDate = $0 }),
+                                        label: "When")
+                            .padding(12)
+                            .palmyCard()
+                            .padding(.top, 16)
+                    }
                 }
 
                 Spacer()
@@ -104,22 +116,16 @@ struct ReminderComposerView: View {
         }
     }
 
-    private var resolvedFire: Date? {
-        if let fire = viewModel?.draft?.fireAt { return fire }
-        if viewModel?.offline == true { return manualDate }
-        return nil
-    }
+    private var resolvedFire: Date? { viewModel?.editableDate }
 
     private var canSave: Bool { resolvedFire != nil }
 
     private func previewSlip(_ draft: ReminderDraft) -> some View {
         HStack(spacing: 10) {
             PalmyIcon(.reminders, size: 18).foregroundStyle(PalmyTheme.accent)
-            Text(draft.fireAt != nil
-                 ? String(localized: "Reminder · \(draft.title.isEmpty ? text : draft.title) · \(draft.fireAt!.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
-                 : draft.anchorFieldKey != nil
-                    ? String(localized: "Reminder · \(draft.title.isEmpty ? text : draft.title)")
-                    : String(localized: "Note · \(draft.title.isEmpty ? String(text.prefix(40)) : draft.title)"))
+            Text(draft.fireAt != nil || draft.anchorFieldKey != nil
+                 ? String(localized: "Reminder · \(draft.title.isEmpty ? text : draft.title)")
+                 : String(localized: "Note · \(draft.title.isEmpty ? String(text.prefix(40)) : draft.title)"))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fg)
             Spacer()
