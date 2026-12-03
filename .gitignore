@@ -1,0 +1,9 @@
+.claude/
+.agents/
+*.xcodeproj
+.build/
+node_modules/
+.wrangler/
+.remember/
+DerivedData/
+.DS_Store

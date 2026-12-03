@@ -1,0 +1,86 @@
+name: Palmy
+options:
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+packages:
+  PalmyCore:
+    path: Packages/PalmyCore
+targets:
+  Palmy:
+    type: application
+    platform: iOS
+    sources:
+      - Palmy
+    dependencies:
+      - package: PalmyCore
+        product: PalmyCore
+      - target: PalmyShare
+        embed: true
+    entitlements:
+      path: Palmy/Palmy.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  PalmyShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PalmyShare
+    dependencies:
+      - package: PalmyCore
+        product: PalmyCore
+    entitlements:
+      path: PalmyShare/PalmyShare.entitlements
+    info:
+      path: PalmyShare/Info.plist
+      properties:
+        CFBundleDisplayName: Palmy Share
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.share
+        GENERATE_INFOPLIST_FILE: NO
+  PalmyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - PalmyTests
+    dependencies:
+      - target: Palmy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Palmy:
+    build:
+      targets:
+        Palmy: all
+        PalmyShare: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PalmyTests
