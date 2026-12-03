@@ -1,0 +1,134 @@
+import XCTest
+import Foundation
+import GRDB
+@testable import PalmyCore
+
+final class TestClock: @unchecked Sendable {
+    var now = Date(timeIntervalSince1970: 1_780_000_000)
+}
+
+final class StubExtractionProvider: ExtractionProvider, @unchecked Sendable {
+    var results: [Result<ExtractionResult, Error>] = []
+    var calls = 0
+
+    func extract(text: String, locale: Locale) async throws -> ExtractionResult {
+        calls += 1
+        let r = results.isEmpty ? .failure(ProviderError.server(status: 500)) : results.removeFirst()
+        return try r.get()
+    }
+    func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
+        SearchQuery(keywords: text)
+    }
+    func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft {
+        ReminderDraft(title: text, anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
+    }
+}
+
+final class StubOCRProvider: OCRProvider {
+    let result: OCRResult
+    init(_ result: OCRResult) { self.result = result }
+    func recognize(_ image: Data) async throws -> OCRResult { result }
+}
+
+final class QueueTests: XCTestCase {
+    let clock = TestClock()
+
+    private var now: Date { clock.now }
+
+    private func makeQueue(provider: StubExtractionProvider) throws -> (AIJobQueue, ItemRepository, PalmyDatabase) {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let clock = self.clock
+        let queue = AIJobQueue(repo: repo, provider: provider,
+                               validator: ExtractionValidator(),
+                               now: { clock.now },
+                               dailyCap: 50)
+        return (queue, repo, db)
+    }
+
+    private func makeItem(rawText: String = "EVN Hóa đơn 100.000đ") -> Item {
+        Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+             deviceId: "dev", source: .camera, kind: .document, title: "t",
+             summary: "", rawText: rawText, language: "vi", status: .captured,
+             contentHash: nil, duplicateOf: nil)
+    }
+
+    func testRetriesThreeTimesWithBackoffThenFails() async throws {
+        let provider = StubExtractionProvider()
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeItem()
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain() // attempt 1 -> +30s
+        var job = try await jobFor(itemId: item.id, repo: repo)
+        XCTAssertEqual(provider.calls, 1)
+        XCTAssertEqual(job.attempts, 1)
+        XCTAssertEqual(job.nextAttemptAt.timeIntervalSince(now), 30, accuracy: 0.5)
+
+        clock.now += 31
+        await queue.drain() // attempt 2 -> +120s
+        job = try await jobFor(itemId: item.id, repo: repo)
+        XCTAssertEqual(provider.calls, 2)
+        XCTAssertEqual(job.nextAttemptAt.timeIntervalSince(now), 120, accuracy: 0.5)
+
+        clock.now += 121
+        await queue.drain() // attempt 3 -> failed
+        job = try await jobFor(itemId: item.id, repo: repo)
+        XCTAssertEqual(provider.calls, 3)
+        XCTAssertEqual(job.state, .failed)
+        let finalItem = try await repo.item(id: item.id)
+        XCTAssertEqual(finalItem?.status, .failed)
+    }
+
+    func testOfflineErrorKeepsItemSearchableByRawText() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.failure(ProviderError.offline)]
+        let (queue, repo, db) = try makeQueue(provider: provider)
+        let item = makeItem(rawText: "unique-raw-text-token")
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let job = try await jobFor(itemId: item.id, repo: repo)
+        XCTAssertEqual(provider.calls, 1)
+        XCTAssertEqual(job.attempts, 0, "offline must not consume an attempt")
+        XCTAssertEqual(job.state, .queued)
+        XCTAssertEqual(job.nextAttemptAt.timeIntervalSince(now), 30, accuracy: 0.5)
+
+        let found = try SearchIndex(db: db).search(SearchQuery(keywords: "unique-raw-text-token"))
+        XCTAssertEqual(found.count, 1)
+    }
+
+    func testDailyCapDefersJobToNextDay() async throws {
+        let provider = StubExtractionProvider()
+        let (queue, repo, db) = try makeQueue(provider: provider)
+        let currentNow = now
+        try await db.queue.write { db in
+            for _ in 0..<50 {
+                let run = ExtractionRun(id: UUID(), createdAt: currentNow, updatedAt: currentNow,
+                                        deletedAt: nil, deviceId: "dev", itemId: UUID(),
+                                        model: "proxy", schemaVersion: 1,
+                                        tokensIn: 0, tokensOut: 0, costEstimate: 0)
+                try run.insert(db)
+            }
+        }
+        let item = makeItem()
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+        await queue.drain()
+
+        XCTAssertEqual(provider.calls, 0)
+        let job = try await jobFor(itemId: item.id, repo: repo)
+        XCTAssertEqual(job.state, .queued)
+        let nextDay = Calendar.current.date(byAdding: .day, value: 1,
+                                            to: Calendar.current.startOfDay(for: now))!
+        XCTAssertEqual(job.nextAttemptAt.timeIntervalSince(nextDay), 0, accuracy: 1)
+    }
+
+    private func jobFor(itemId: UUID, repo: ItemRepository) async throws -> AIJob {
+        try await repo.db.queue.read { db in
+            try AIJob.filter(Column("itemId") == itemId).fetchOne(db)!
+        }
+    }
+}
