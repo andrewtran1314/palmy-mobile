@@ -1,0 +1,173 @@
+import Foundation
+import Observation
+import GRDB
+import PalmyCore
+
+/// Drives the v3 Today screen: Palmy-says bubble, This week shelf, Just dropped in.
+@Observable
+final class TodayViewModel {
+    private(set) var items: [Item] = []
+    private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
+    private(set) var reminders: [Reminder] = []
+    private(set) var failedItemIds: Set<UUID> = []
+    /// Item that should animate the orchestrated drop-in (set right after a save).
+    var droppedInItemId: UUID?
+
+    private let db: PalmyDatabase
+    private let repo: ItemRepository
+    private let queue: AIJobQueue
+    private let now: () -> Date
+    private let calendar: Calendar
+    private var cancellable: DatabaseCancellable?
+
+    init(db: PalmyDatabase, repo: ItemRepository, queue: AIJobQueue,
+         now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
+        self.db = db
+        self.repo = repo
+        self.queue = queue
+        self.now = now
+        self.calendar = calendar
+    }
+
+    func start() {
+        let observation = ValueObservation.tracking { d -> ([Item], [ExtractedField], [Reminder], [AIJob]) in
+            let items = try Item.filter(Column("deletedAt") == nil)
+                .order(Column("createdAt").desc).fetchAll(d)
+            let fields = try ExtractedField.filter(Column("deletedAt") == nil).fetchAll(d)
+            let reminders = try Reminder.filter(Column("deletedAt") == nil).fetchAll(d)
+            let jobs = try AIJob.filter(Column("type") == AIJobType.extract.rawValue).fetchAll(d)
+            return (items, fields, reminders, jobs)
+        }
+        cancellable = observation.start(
+            in: db.queue,
+            scheduling: .async(onQueue: .main),
+            onError: { _ in },
+            onChange: { [weak self] snapshot in
+                guard let self else { return }
+                let (items, fields, reminders, jobs) = snapshot
+                self.items = items
+                self.reminders = reminders
+                var map: [UUID: [ExtractedField]] = [:]
+                for f in fields { map[f.itemId, default: []].append(f) }
+                self.fieldsByItem = map
+                var failed = Set<UUID>()
+                for job in jobs where job.state == .failed { failed.insert(job.itemId) }
+                self.failedItemIds = failed
+            })
+    }
+
+    // MARK: derived
+
+    var palmySays: [PalmySay] {
+        let start = calendar.startOfDay(for: now())
+        var out: [PalmySay] = []
+        for item in items where item.kind == .bill {
+            let fields = fieldsByItem[item.id] ?? []
+            guard !fields.has("paidAt"),
+                  let due = fields.value("dueDate")?.parsedDate,
+                  calendar.startOfDay(for: due) < start else { continue }
+            out.append(.overdue(item: item, dueDate: due))
+        }
+        for r in reminders where r.state == .suggested {
+            let title = r.itemId.flatMap { id in items.first { $0.id == id } }?.title ?? r.title
+            var dueWd = "soon"
+            if let itemId = r.itemId,
+               let fields = fieldsByItem[itemId],
+               let key = r.anchorFieldKey, let due = fields.value(key)?.parsedDate {
+                dueWd = PalmySay.weekday(due)
+            }
+            let fire = r.fireAt ?? (r.itemId.flatMap { fieldsByItem[$0] }.flatMap {
+                ReminderPlanner.resolveFireDate(r, fields: $0)
+            })
+            let remindWd = fire.map { PalmySay.weekday($0) } ?? "Saturday"
+            out.append(.suggested(reminder: r, itemTitle: title, dueWeekday: dueWd, remindWeekday: remindWd))
+        }
+        return out
+    }
+
+    var thisWeek: [WeekEntry] {
+        let start = calendar.startOfDay(for: now())
+        var overdue: [WeekEntry] = []
+        var upcoming: [WeekEntry] = []
+        for item in items {
+            let fields = fieldsByItem[item.id] ?? []
+            var date: Date? = nil
+            var isBillDue = false
+            if let due = fields.value("dueDate")?.parsedDate { date = due; isBillDue = item.kind == .bill }
+            if date == nil, let flight = fields.value("flightAt")?.parsedDate { date = flight }
+            guard let date else { continue }
+            let dayDiff = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day ?? 0
+            let amount = fields.value("amount")?.value
+            if isBillDue && dayDiff < 0 && !fields.has("paidAt") {
+                overdue.append(WeekEntry(item: item, date: date, overdueDays: -dayDiff,
+                                         countdownDays: dayDiff, amount: amount))
+            } else if dayDiff >= 0 && dayDiff <= 7 {
+                upcoming.append(WeekEntry(item: item, date: date, overdueDays: 0,
+                                          countdownDays: dayDiff, amount: amount))
+            }
+        }
+        return overdue.sorted { $0.date < $1.date } + upcoming.sorted { $0.date < $1.date }
+    }
+
+    var recent: [Item] { Array(items.prefix(6)) }
+
+    var isEmpty: Bool { items.isEmpty }
+
+    func dropState(_ item: Item) -> DropInState {
+        if failedItemIds.contains(item.id) || item.status == .failed { return .failed }
+        switch item.status {
+        case .processing, .captured: return .processing
+        case .needsReview: return .needsReview
+        case .ready, .failed: return .ready
+        }
+    }
+
+    // MARK: actions
+
+    func markPaid(_ item: Item) async throws {
+        let iso = DateFormatter()
+        iso.locale = Locale(identifier: "en_US_POSIX")
+        iso.dateFormat = "yyyy-MM-dd"
+        var fields = fieldsByItem[item.id] ?? []
+        fields.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(),
+                                     deletedAt: nil, deviceId: item.deviceId, itemId: item.id,
+                                     key: "paidAt", value: iso.string(from: now()),
+                                     valueType: .date, confidence: 1, origin: .user))
+        try repo.setFields(itemId: item.id, fields)
+    }
+
+    func remindTonight(_ item: Item) async throws {
+        let fire = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now()) ?? now()
+        let reminder = Reminder(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
+                                deviceId: item.deviceId, itemId: item.id,
+                                title: item.title, anchorFieldKey: nil, offsetSeconds: nil,
+                                fireAt: fire, timeZoneId: calendar.timeZone.identifier,
+                                origin: .user, state: .scheduled, notificationId: nil)
+        try await db.queue.write { d in try reminder.insert(d) }
+    }
+
+    func acceptSuggested(_ reminder: Reminder) async throws {
+        try await db.queue.write { d in
+            var r = reminder
+            r.state = .scheduled
+            r.updatedAt = self.now()
+            try r.update(d)
+        }
+    }
+
+    /// "Change" chip: user picks a new fire time, then the suggestion is scheduled.
+    func scheduleSuggested(_ reminder: Reminder, fireAt: Date) async throws {
+        try await db.queue.write { d in
+            var r = reminder
+            r.state = .scheduled
+            r.fireAt = fireAt
+            r.updatedAt = self.now()
+            try r.update(d)
+        }
+    }
+
+    func retry(_ item: Item) async throws {
+        try await queue.enqueueExtract(itemId: item.id)
+        await queue.drain()
+    }
+}

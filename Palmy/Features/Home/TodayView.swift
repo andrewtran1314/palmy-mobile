@@ -1,0 +1,339 @@
+import SwiftUI
+import PalmyCore
+
+/// v3 Today frame: avatar+date header, Ask bar, Palmy-says, This week, Just dropped in.
+struct TodayView: View {
+    @Environment(AppEnvironment.self) private var env
+    let viewModel: TodayViewModel
+    let onMenu: () -> Void
+    let onAsk: () -> Void
+    let onOpenItem: (Item) -> Void
+    var onCelebrate: () -> Void = {}
+    @State private var changeTarget: Reminder?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                askBar
+                palmySays
+                if viewModel.isEmpty {
+                    EmptyStateView(section: .today)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 60)
+                } else {
+                    thisWeek
+                    justDroppedIn
+                }
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.bottom, 100)
+        }
+        .background(PalmyTheme.bg)
+        .sheet(isPresented: Binding(get: { changeTarget != nil },
+                                    set: { if !$0 { changeTarget = nil } })) {
+            TimePickerSheet { date in
+                guard let r = changeTarget else { return }
+                Task {
+                    try? await viewModel.scheduleSuggested(r, fireAt: date)
+                    await env.rescheduleNotifications()
+                }
+            }
+            .presentationDetents([.height(360)])
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: PalmyTheme.Spacing.md) {
+            Button(action: onMenu) {
+                PalmyMascot(state: env.mascotCelebrating ? .happy : .idle, size: 36)
+            }
+            .frame(width: 44, height: 44)
+            .accessibilityLabel("Open menu")
+            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.system(size: 14))
+                .foregroundStyle(PalmyTheme.fgMuted)
+            Spacer()
+        }
+        .padding(.top, PalmyTheme.Spacing.sm)
+    }
+
+    private var askBar: some View {
+        Button(action: onAsk) {
+            HStack(spacing: 10) {
+                PalmyIcon(.search, size: 18)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Text("Ask Palmy or search…")
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .background(PalmyTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, PalmyTheme.Spacing.md)
+        .accessibilityLabel("Ask Palmy or search")
+    }
+
+    @ViewBuilder private var palmySays: some View {
+        let bubbles = viewModel.palmySays
+        if let first = bubbles.first {
+            HStack(alignment: .bottom, spacing: 10) {
+                PalmyMascot(state: .idle, size: 44)
+                VStack(alignment: .leading, spacing: 8) {
+                    bubbleCard(first)
+                    if bubbles.count > 1 {
+                        HStack(spacing: 5) {
+                            ForEach(Array(bubbles.enumerated()), id: \.offset) { i, _ in
+                                Circle().fill(i == 0 ? PalmyTheme.fgMuted : PalmyTheme.fgMuted.opacity(0.4))
+                                    .frame(width: 5, height: 5)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.top, 14)
+        }
+    }
+
+    private func bubbleCard(_ say: PalmySay) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(say.text)
+                .font(PalmyFont.speech)
+                .foregroundStyle(PalmyTheme.fg)
+            HStack(spacing: 8) {
+                switch say {
+                case .overdue(let item, _):
+                    chip("Mark paid", fill: true) { Task {
+                        try? await viewModel.markPaid(item)
+                        await env.rescheduleNotifications()
+                    }}
+                    chip("Remind tonight") { Task {
+                        try? await viewModel.remindTonight(item)
+                        await env.rescheduleNotifications()
+                    }}
+                case .suggested(let reminder, _, _, _):
+                    chip("Sounds good", fill: true) { Task {
+                        try? await viewModel.acceptSuggested(reminder)
+                        await env.rescheduleNotifications()
+                    }}
+                    chip("Change") { changeTarget = reminder }
+                }
+            }
+        }
+        .padding(12)
+        .background(PalmyTheme.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        .overlay(alignment: .bottomLeading) {
+            // Tail pointing at the mascot.
+            Rectangle()
+                .fill(PalmyTheme.surfaceRaised)
+                .frame(width: 10, height: 10)
+                .rotationEffect(.degrees(45))
+                .offset(x: -5, y: -14)
+        }
+    }
+
+    private func chip(_ title: String, fill: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(fill ? PalmyTheme.onAccent : PalmyTheme.fg)
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(fill ? AnyShapeStyle(PalmyTheme.accent) : AnyShapeStyle(.clear))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                    .strokeBorder(fill ? .clear : PalmyTheme.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var thisWeek: some View {
+        let entries = viewModel.thisWeek
+        if !entries.isEmpty {
+            Text("This week")
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(entries) { entry in
+                        weekCard(entry)
+                    }
+                }
+                .padding(.trailing, 40)
+            }
+            .padding(.horizontal, -PalmyTheme.Spacing.lg)
+            .padding(.leading, PalmyTheme.Spacing.lg)
+        }
+    }
+
+    private func weekCard(_ e: WeekEntry) -> some View {
+        Button { onOpenItem(e.item) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    PalmyIcon(e.item.kind == .travel ? .travel : .bills, size: 16)
+                    Text(kindLabel(e.item))
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+                if e.item.kind == .travel {
+                    Text(routeLine(e.item))
+                        .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 15))
+                        .padding(.top, 6)
+                } else {
+                    Text(e.amount ?? e.item.title)
+                        .font(PalmyFont.amount)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .tabular()
+                        .lineLimit(1)
+                        .padding(.top, 4)
+                }
+                if e.isOverdue {
+                    Text("Overdue · \(e.overdueDays) \(e.overdueDays == 1 ? "day" : "days")")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.danger)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(PalmyTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.top, 6)
+                }
+                Spacer(minLength: 0)
+                HStack {
+                    Text(dateLine(e))
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                        .lineLimit(1)
+                    Spacer()
+                    if !e.isOverdue {
+                        Text(e.countdownDays == 0 ? "Today" : e.countdownDays == 1 ? "Tomorrow" : "in \(e.countdownDays) days")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                            .lineLimit(1).fixedSize()
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(PalmyTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+            .padding(12)
+            .frame(width: 168, height: 140, alignment: .topLeading)
+            .palmyCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(weekCardLabel(e))
+    }
+
+    private func kindLabel(_ item: Item) -> String {
+        switch item.kind {
+        case .bill, .receipt: return item.title
+        case .travel: return item.title
+        default: return item.title
+        }
+    }
+
+    private func routeLine(_ item: Item) -> String {
+        let fields = viewModel.fieldsByItem[item.id] ?? []
+        if let from = fields.value("from")?.value, let to = fields.value("to")?.value {
+            return "\(from) → \(to)"
+        }
+        return item.title
+    }
+
+    private func dateLine(_ e: WeekEntry) -> String {
+        e.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    private func weekCardLabel(_ e: WeekEntry) -> String {
+        "\(e.item.title), \(e.amount ?? ""), due \(dateLine(e))"
+    }
+
+    @ViewBuilder private var justDroppedIn: some View {
+        let recents = viewModel.recent
+        if !recents.isEmpty {
+            Text("Just dropped in")
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+            let processing = recents.filter { viewModel.dropState($0) == .processing }
+            let rest = recents.filter { viewModel.dropState($0) != .processing }
+            ForEach(processing, id: \.id) { item in
+                HStack(spacing: 10) {
+                    PalmyMascot(state: .reading, size: 40)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Reading your scan…").font(.system(size: 15, weight: .semibold))
+                        ProgressView().progressViewStyle(.linear)
+                            .tint(PalmyTheme.accent)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 66)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .palmyCard()
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                ForEach(rest, id: \.id) { item in
+                    Button { onOpenItem(item) } label: {
+                        dropCard(item)
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .top).combined(with: .scale(scale: 0.9)).combined(with: .opacity),
+                        removal: .opacity))
+                }
+            }
+        }
+    }
+
+    private func dropCard(_ item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.title.isEmpty ? "Untitled" : item.title)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1)
+            let fields = viewModel.fieldsByItem[item.id] ?? []
+            if let amount = fields.value("amount")?.value {
+                Text(amount).font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 17)).tabular().padding(.top, 3)
+            }
+            Text(subLine(item))
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .lineLimit(1)
+            if viewModel.dropState(item) == .failed {
+                Button { Task { try? await viewModel.retry(item) } } label: {
+                    Label("Couldn't read · Retry", systemImage: "arrow.clockwise")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.danger)
+                }
+                .padding(.top, 5)
+            } else if viewModel.dropState(item) == .needsReview {
+                HStack(spacing: 4) {
+                    Image(systemName: "info.circle").font(.system(size: 12))
+                    Text(fields.value("amount") != nil && (fields.value("amount")?.confidence ?? 1) < 0.7
+                         ? "Check the amount" : "Check this")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(Color(uiColor: PalmyUIColor.border).opacity(0.55),
+                            in: RoundedRectangle(cornerRadius: 9))
+                .padding(.top, 5)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+        .palmyCard()
+    }
+
+    private func subLine(_ item: Item) -> String {
+        if !item.summary.isEmpty { return item.summary }
+        let rel = item.createdAt.formatted(.relative(presentation: .named))
+        switch item.kind {
+        case .document: return "Document · \(rel)"
+        case .note: return "Note · \(rel)"
+        default: return rel
+        }
+    }
+}

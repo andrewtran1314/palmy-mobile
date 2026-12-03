@@ -1,0 +1,186 @@
+import SwiftUI
+import PalmyCore
+
+/// v3 Voice capture sheet: listening mascot + live transcript + preview slip.
+struct VoiceCaptureView: View {
+    @Environment(AppEnvironment.self) private var env
+    let onSave: (ReminderDraft, String) -> Void   // draft + raw transcript
+    let onEdit: (String) -> Void
+    let onCancel: () -> Void
+
+    @State private var transcriber = SpeechTranscriber()
+    @State private var vietnamese = true
+    @State private var draft: ReminderDraft?
+    @State private var fallbackNote: String?
+    @State private var stopped = false
+    @State private var askPermissions = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Capsule().fill(PalmyTheme.border).frame(width: 36, height: 5)
+                .padding(.top, 10)
+            PalmyMascot(state: transcriber.isRunning ? .listening : .idle, size: 120)
+                .padding(.top, 26)
+            transcriptBlock
+            if stopped { previewSlip }
+            languageChip
+            Spacer(minLength: 8)
+            controls
+        }
+        .background(PalmyTheme.surface)
+        .onAppear {
+            transcriber.locale = Locale(identifier: vietnamese ? "vi-VN" : "en-US")
+            if env.speechPermissionsGranted || transcriber.isFake {
+                askPermissions = false
+                transcriber.start()
+            }
+        }
+        .onDisappear { transcriber.stop() }
+        .onChange(of: transcriber.isRunning) { _, running in
+            // Fake stream finished → auto-finish for screenshots.
+            if transcriber.isFake && !running && !stopped && !askPermissions {
+                finishListening()
+            }
+        }
+    }
+
+    private var transcriptBlock: some View {
+        VStack(spacing: 0) {
+            if askPermissions {
+                Text("Palmy turns what you say into notes and reminders, on your iPhone.")
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(transcriber.finalText)
+                        .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 24))
+                        .foregroundStyle(PalmyTheme.fg)
+                    if !transcriber.unfinalText.isEmpty {
+                        Text(transcriber.unfinalText)
+                            .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 24))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                }
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+            }
+        }
+        .frame(minHeight: 100, alignment: .top)
+        .padding(.top, 14)
+    }
+
+    @ViewBuilder private var previewSlip: some View {
+        if let draft {
+            HStack(spacing: 10) {
+                PalmyIcon(.reminders, size: 18).foregroundStyle(PalmyTheme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let fire = draft.fireAt {
+                        Text("Reminder · \((draft.title.isEmpty ? "Reminder" : draft.title)) · \(fire.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
+                    } else if draft.anchorFieldKey != nil {
+                        Text("Reminder · \((draft.title.isEmpty ? "Reminder" : draft.title))")
+                    } else {
+                        Text("Note · \((draft.title.isEmpty ? String(transcriber.transcript.prefix(40)) : draft.title))")
+                    }
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fg)
+                Spacer()
+            }
+            .padding(12)
+            .palmyCard()
+            .padding(.horizontal, 24)
+            .padding(.top, 10)
+            if draft.anchorFieldKey != nil && draft.fireAt == nil {
+                Text("Open the bill to add a reminder to it.")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .padding(.top, 6)
+            }
+        } else if let fallbackNote {
+            Text(fallbackNote)
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.top, 6)
+        }
+    }
+
+    private var languageChip: some View {
+        Button {
+            vietnamese.toggle()
+            transcriber.locale = Locale(identifier: vietnamese ? "vi-VN" : "en-US")
+            if transcriber.isRunning { transcriber.stop(); transcriber.start() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "globe").font(.system(size: 12))
+                Text(vietnamese ? "Tiếng Việt" : "English")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(PalmyTheme.fg)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(PalmyTheme.accentSoft, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .padding(.top, 14)
+        .accessibilityLabel("Dictation language")
+    }
+
+    private var controls: some View {
+        VStack(spacing: 10) {
+            if !stopped {
+                Button { finishListening() } label: {
+                    Text(askPermissions ? "Allow mic & speech" : "Done")
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                }
+            } else {
+                Button { save() } label: {
+                    Text("Save")
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                }
+                Button { onEdit(transcriber.transcript) } label: {
+                    Text("Edit")
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 22)
+    }
+
+    private func finishListening() {
+        if askPermissions {
+            Task {
+                askPermissions = false
+                let ok = await SpeechTranscriber.requestPermissions()
+                env.speechPermissionsGranted = ok
+                if ok { transcriber.start() }
+            }
+            return
+        }
+        transcriber.stop()
+        stopped = true
+        let text = transcriber.transcript
+        guard !text.isEmpty else { fallbackNote = "Nothing heard."; return }
+        Task {
+            if let d = try? await env.extraction.parseReminder(text, now: env.now(), timeZone: .current) {
+                draft = d
+            } else {
+                fallbackNote = "Couldn't reach Palmy — saving as a note."
+            }
+        }
+    }
+
+    private func save() {
+        let d = draft ?? ReminderDraft(title: "", anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
+        onSave(d, transcriber.transcript)
+    }
+}

@@ -15,8 +15,15 @@ public final class AppEnvironment {
     public let notifications: NotificationAdapter
     public let deviceId: String
     public let filesDir: URL
+    /// App clock — fixed when `-PalmyNow <ISO8601>` is passed (DEBUG/demo).
+    public let now: @Sendable () -> Date
+    /// Brief window where the header mascot plays `happy` after a capture.
+    public var mascotCelebrating = false
+    /// Mic + speech permission already granted.
+    public var speechPermissionsGranted = false
 
     public init() {
+        now = Self.parseClock()
         let token = Keychain.deviceToken()
         deviceId = token
 
@@ -46,6 +53,24 @@ public final class AppEnvironment {
         capture = CaptureService(repo: repo, ocr: ocr, queue: queue,
                                  deviceId: token, filesDir: files)
         notifications = NotificationAdapter(center: SystemNotificationCenter())
+    }
+
+    private static func parseClock() -> @Sendable () -> Date {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-PalmyNow"),
+              args.indices.contains(idx + 1),
+              let fixed = ISO8601DateFormatter().date(from: args[idx + 1]) else {
+            return { Date() }
+        }
+        let offset = fixed.timeIntervalSinceNow
+        return { Date().addingTimeInterval(offset) }
+    }
+
+    public func celebrate() {
+        mascotCelebrating = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            self?.mascotCelebrating = false
+        }
     }
 
     /// All live reminders, for NotificationAdapter.apply.

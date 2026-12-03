@@ -1,4 +1,6 @@
 import SwiftUI
+import VisionKit
+import PalmyCore
 
 /// App shell: section content + hidden drawer + bottom capture dock.
 struct RootView: View {
@@ -6,6 +8,14 @@ struct RootView: View {
     @State private var section: AppSection = .today
     @State private var drawerOpen = false
     @State private var viewModel: DrawerViewModel?
+    @State private var todayVM: TodayViewModel?
+    @State private var coordinator: CaptureCoordinator?
+    @State private var detailItemId: UUID?
+    @State private var sheet: CaptureSheet?
+    @State private var showAsk = false
+    @State private var showScanner = false
+    @State private var scanUnsupported = false
+    @State private var typePrefill = ""
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -13,15 +23,27 @@ struct RootView: View {
             NavigationStack {
                 ZStack(alignment: .bottom) {
                     PalmyTheme.bg.ignoresSafeArea()
-                    VStack(spacing: 0) {
-                        SectionHeader(section: section) { openDrawer() }
-                        EmptyStateView(section: section)
-                    }
-                    CaptureDock()
-                        .padding(.horizontal, PalmyTheme.Spacing.md)
-                        .padding(.bottom, 26)
+                    sectionContent
+                    CaptureDock(
+                        onScan: {
+                            if VNDocumentCameraViewController.isSupported { showScanner = true }
+                            else { scanUnsupported = true }
+                        },
+                        onPhotos: { sheet = .photos },
+                        onMic: { sheet = .voice },
+                        onPaste: { sheet = .paste },
+                        onType: { typePrefill = ""; sheet = .type }
+                    )
+                    .padding(.horizontal, PalmyTheme.Spacing.md)
+                    .padding(.bottom, 26)
                 }
                 .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(item: $detailItemId) { id in
+                    if let item = todayVM?.items.first(where: { $0.id == id }) {
+                        ItemDetailView(viewModel: ItemDetailViewModel(item: item, db: env.db,
+                                                                      repo: env.repo, now: env.now))
+                    }
+                }
             }
             .offset(x: drawerOpen ? 24 : 0)
 
@@ -46,17 +68,91 @@ struct RootView: View {
         }
         .animation(PalmyTheme.spring, value: drawerOpen)
         .gesture(edgeDrag)
+        .fullScreenCover(isPresented: $showAsk) { AskPalmyView() }
+        .fullScreenCover(isPresented: $showScanner) {
+            DocumentScanner(
+                onSave: { images in showScanner = false; coordinator?.saveImages(images, source: .camera) },
+                onCancel: { showScanner = false })
+            .ignoresSafeArea()
+        }
+        .sheet(item: $sheet) { s in
+            captureSheet(s)
+        }
+        .alert("Scanning needs a camera. Try Photos instead.", isPresented: $scanUnsupported) {
+            Button("OK", role: .cancel) {}
+        }
         .task {
             if viewModel == nil {
                 let vm = DrawerViewModel(db: env.db)
                 viewModel = vm
                 await vm.refresh()
             }
+            if todayVM == nil {
+                let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue, now: env.now)
+                let coord = CaptureCoordinator(env: env)
+                coord.onDroppedIn = { id in
+                    withAnimation(PalmyTheme.spring) { tvm.droppedInItemId = id }
+                }
+                todayVM = tvm
+                coordinator = coord
+                tvm.start()
+            }
+            #if DEBUG
+            applyDebugArgs()
+            #endif
         }
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
             }
+        }
+    }
+
+    @ViewBuilder private var sectionContent: some View {
+        if section == .today, let vm = todayVM {
+            TodayView(viewModel: vm,
+                      onMenu: { openDrawer() },
+                      onAsk: { showAsk = true },
+                      onOpenItem: { detailItemId = $0.id })
+        } else {
+            VStack(spacing: 0) {
+                SectionHeader(section: section) { openDrawer() }
+                EmptyStateView(section: section)
+            }
+        }
+    }
+
+    @ViewBuilder private func captureSheet(_ s: CaptureSheet) -> some View {
+        switch s {
+        case .photos:
+            PhotosSheet { data in
+                sheet = nil
+                coordinator?.saveImages(data, source: .photo)
+            } onCancel: { sheet = nil }
+        case .paste:
+            PasteSheet(
+                onSaveText: { t in sheet = nil; coordinator?.saveText(t, source: .paste) },
+                onSaveImage: { d in sheet = nil; coordinator?.saveImages([d], source: .paste) },
+                onCancel: { sheet = nil })
+        case .type:
+            TypeSheet(initialText: typePrefill,
+                      onSave: { t in sheet = nil; coordinator?.saveText(t) },
+                      onCancel: { sheet = nil })
+        case .voice:
+            VoiceCaptureView(
+                onSave: { draft, transcript in
+                    sheet = nil
+                    coordinator?.saveVoice(draft: draft, transcript: transcript)
+                },
+                onEdit: { transcript in
+                    typePrefill = transcript
+                    sheet = .type
+                },
+                onCancel: { sheet = nil })
+            .presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
+        case .scan:
+            EmptyView()
         }
     }
 
@@ -75,4 +171,25 @@ struct RootView: View {
     }
 
     private func closeDrawer() { drawerOpen = false }
+
+    #if DEBUG
+    /// Screenshot/debug launch args: -PalmyOpenItem <title>, -PalmyOpenType, -PalmyOpenVoice.
+    private func applyDebugArgs() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-PalmyOpenType") { sheet = .type }
+        if args.contains("-PalmyOpenVoice") { sheet = .voice }
+        if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
+            let title = args[idx + 1]
+            Task {
+                for _ in 0..<40 {
+                    if let item = todayVM?.items.first(where: { $0.title == title }) {
+                        await MainActor.run { detailItemId = item.id }
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+        }
+    }
+    #endif
 }

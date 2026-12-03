@@ -1,0 +1,257 @@
+import XCTest
+import Foundation
+import GRDB
+import PalmyCore
+@testable import Palmy
+
+private final class Clock: @unchecked Sendable {
+    var now: Date
+    init(_ d: Date) { now = d }
+}
+
+fileprivate struct FailingProvider: ExtractionProvider {
+    func extract(text: String, locale: Locale) async throws -> ExtractionResult {
+        throw ProviderError.server(status: 503)
+    }
+    func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
+        SearchQuery(keywords: text)
+    }
+    func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft {
+        ReminderDraft(title: "", anchorFieldKey: nil, offsetSeconds: nil, fireAt: nil)
+    }
+}
+
+fileprivate struct EmptyOCR: OCRProvider {
+    func recognize(_ image: Data) async throws -> OCRResult {
+        OCRResult(text: "", confidence: 0)
+    }
+}
+
+final class TodayTests: XCTestCase {
+    fileprivate let clock = Clock(ISO8601DateFormatter().date(from: "2026-12-03T08:40:00+07:00")!)
+
+    private var now: Date { clock.now }
+    private let cal = Calendar.current
+
+    private func makeStack() throws -> (PalmyDatabase, ItemRepository, AIJobQueue, CaptureService) {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let queue = AIJobQueue(repo: repo, provider: FailingProvider(),
+                               validator: ExtractionValidator(),
+                               now: { [clock] in clock.now }, dailyCap: 50)
+        let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let capture = CaptureService(repo: repo, ocr: EmptyOCR(), queue: queue,
+                                     deviceId: "dev", filesDir: files,
+                                     now: { [clock] in clock.now })
+        return (db, repo, queue, capture)
+    }
+
+    private func day(_ offset: Int) -> Date {
+        cal.startOfDay(for: now).addingTimeInterval(TimeInterval(offset * 86400))
+    }
+
+    private func iso(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
+    private func mkItem(_ title: String = "t", kind: ItemKind = .bill,
+                        status: ItemStatus = .ready, created: Date? = nil) -> Item {
+        Item(id: UUID(), createdAt: created ?? now, updatedAt: now, deletedAt: nil,
+             deviceId: "dev", source: .camera, kind: kind, title: title,
+             summary: "", rawText: "", language: "vi", status: status,
+             contentHash: UUID().uuidString, duplicateOf: nil)
+    }
+
+    private func mkField(_ itemId: UUID, _ key: String, _ value: String,
+                         type: FieldValueType = .text, conf: Double = 0.95) -> ExtractedField {
+        ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                       deviceId: "dev", itemId: itemId, key: key, value: value,
+                       valueType: type, confidence: conf, origin: .ai)
+    }
+
+    private func makeVM(_ db: PalmyDatabase, _ repo: ItemRepository, _ queue: AIJobQueue) -> TodayViewModel {
+        let vm = TodayViewModel(db: db, repo: repo, queue: queue,
+                                now: { [clock] in clock.now }, calendar: cal)
+        vm.start()
+        return vm
+    }
+
+    private func waitFor(_ vm: TodayViewModel, _ pred: @escaping (TodayViewModel) -> Bool,
+                         timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if pred(vm) { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return pred(vm)
+    }
+
+    func testScanSaveShowsItemInHomeWithoutNetwork() async throws {
+        let (db, repo, queue, capture) = try makeStack()
+        let vm = makeVM(db, repo, queue)
+        // Provider fails → item still lands in Just dropped in.
+        _ = try await capture.capture(text: "coffee 50k", source: .text)
+        XCTAssertTrue(waitFor(vm) { $0.recent.count == 1 })
+        XCTAssertEqual(vm.recent.first?.kind, .document)
+    }
+
+    func testThisWeekOrdersOverdueFirst() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let overdue = mkItem("Water bill", created: day(-4))
+        let upcoming = mkItem("Internet bill", created: day(-3))
+        try repo.insert(overdue, attachments: [])
+        try repo.setFields(itemId: overdue.id, [
+            mkField(overdue.id, "amount", "186,000 ₫"),
+            mkField(overdue.id, "dueDate", iso(day(-2)), type: .date)])
+        try repo.insert(upcoming, attachments: [])
+        try repo.setFields(itemId: upcoming.id, [
+            mkField(upcoming.id, "amount", "265,000 ₫"),
+            mkField(upcoming.id, "dueDate", iso(day(5)), type: .date)])
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { $0.thisWeek.count == 2 })
+        XCTAssertTrue(vm.thisWeek[0].isOverdue)
+        XCTAssertEqual(vm.thisWeek[0].item.title, "Water bill")
+        XCTAssertEqual(vm.thisWeek[0].overdueDays, 2)
+        // Day 9 is outside the 7-day window but still listed? verify boundary:
+        XCTAssertEqual(vm.thisWeek[1].item.title, "Internet bill")
+    }
+
+    func testMarkPaidRemovesOverdueBubble() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let bill = mkItem("Water bill", created: day(-4))
+        try repo.insert(bill, attachments: [])
+        try repo.setFields(itemId: bill.id, [
+            mkField(bill.id, "dueDate", iso(day(-2)), type: .date)])
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { !$0.palmySays.isEmpty })
+        guard case .overdue = vm.palmySays[0] else { return XCTFail("expected overdue bubble") }
+        try await vm.markPaid(bill)
+        XCTAssertTrue(waitFor(vm) { $0.palmySays.isEmpty }, "paidAt should clear the bubble")
+    }
+
+    func testSuggestedReminderShowsBubble() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let bill = mkItem("Electricity bill", created: day(-2))
+        try repo.insert(bill, attachments: [])
+        try repo.setFields(itemId: bill.id, [mkField(bill.id, "dueDate", iso(day(4)), type: .date)])
+        let reminder = Reminder(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                deviceId: "dev", itemId: bill.id, title: "Electricity bill",
+                                anchorFieldKey: "dueDate", offsetSeconds: nil,
+                                fireAt: day(2), timeZoneId: "Asia/Ho_Chi_Minh",
+                                origin: .suggested, state: .suggested, notificationId: nil)
+        try await db.queue.write { d in try reminder.insert(d) }
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { !$0.palmySays.isEmpty })
+        guard case .suggested(let r, let title, _, _) = vm.palmySays[0] else {
+            return XCTFail("expected suggested bubble")
+        }
+        XCTAssertEqual(r.id, reminder.id)
+        XCTAssertEqual(title, "Electricity bill")
+        try await vm.acceptSuggested(reminder)
+        XCTAssertTrue(waitFor(vm) { $0.palmySays.isEmpty })
+    }
+
+    func testEditingFieldSetsOriginUser() async throws {
+        let (db, repo, _, _) = try makeStack()
+        let vat = mkItem("VAT invoice", kind: .receipt, status: .needsReview)
+        try repo.insert(vat, attachments: [])
+        let weak = mkField(vat.id, "amount", "4,320,000 ₫", conf: 0.5)
+        try repo.setFields(itemId: vat.id, [weak])
+        let vm = ItemDetailViewModel(item: vat, db: db, repo: repo, now: { [clock] in clock.now })
+        vm.start()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.fieldRows.isEmpty && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertFalse(vm.fieldRows.isEmpty)
+        try await vm.saveField(weak, newValue: "4,230,000 ₫")
+        let saved = try await db.queue.read { d in
+            try ExtractedField.fetchAll(d, sql: "SELECT * FROM extractedField WHERE itemId = ?",
+                                        arguments: [vat.id])
+        }
+        XCTAssertEqual(saved.first?.origin, .user)
+        XCTAssertEqual(saved.first?.confidence, 1)
+        XCTAssertEqual(saved.first?.value, "4,230,000 ₫")
+        XCTAssertEqual(vm.item.status, .ready)
+    }
+
+    func testNeedsReviewShowsForLowConfidence() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let vat = mkItem("VAT invoice", kind: .receipt, status: .needsReview)
+        try repo.insert(vat, attachments: [])
+        try repo.setFields(itemId: vat.id, [mkField(vat.id, "amount", "4,320,000 ₫", conf: 0.5)])
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { $0.recent.count == 1 })
+        XCTAssertEqual(vm.dropState(vat), .needsReview)
+        let dvm = ItemDetailViewModel(item: vat, db: db, repo: repo, now: { [clock] in clock.now })
+        dvm.start()
+        let deadline = Date().addingTimeInterval(5)
+        while dvm.fieldRows.isEmpty && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(dvm.fieldRows.first?.needsCheck == true)
+    }
+
+    private func makeCoordinator(_ db: PalmyDatabase, _ repo: ItemRepository,
+                                 _ queue: AIJobQueue, _ capture: CaptureService) -> CaptureCoordinator {
+        CaptureCoordinator(db: db, repo: repo, capture: capture, queue: queue,
+                           deviceId: "dev", now: { [clock] in clock.now })
+    }
+
+    private func waitForItems(_ repo: ItemRepository, _ n: Int) async throws -> [Item] {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let items = try repo.recent(limit: 50)
+            if items.count >= n { return items }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return try repo.recent(limit: 50)
+    }
+
+    func testVoiceNoteWithoutReminderSavesNote() async throws {
+        let (db, repo, queue, capture) = try makeStack()
+        let coord = makeCoordinator(db, repo, queue, capture)
+        coord.saveVoice(draft: ReminderDraft(title: "Buy milk", anchorFieldKey: nil,
+                                             offsetSeconds: nil, fireAt: nil),
+                        transcript: "buy milk tomorrow")
+        let items = try await waitForItems(repo, 1)
+        XCTAssertEqual(items.first?.kind, .note)
+        XCTAssertEqual(items.first?.title, "Buy milk")
+    }
+
+    func testVoiceAnchoredReminderWithoutItemFallsBackToNote() async throws {
+        let (db, repo, queue, capture) = try makeStack()
+        let coord = makeCoordinator(db, repo, queue, capture)
+        coord.saveVoice(draft: ReminderDraft(title: "", anchorFieldKey: "dueDate",
+                                             offsetSeconds: 86400, fireAt: nil),
+                        transcript: "nhắc tôi đóng tiền internet")
+        let items = try await waitForItems(repo, 1)
+        XCTAssertEqual(items.first?.kind, .note)
+    }
+
+    func testVoiceReminderWithFireAtSchedules() async throws {
+        let (db, repo, queue, capture) = try makeStack()
+        let coord = makeCoordinator(db, repo, queue, capture)
+        var rescheduled = false
+        coord.reschedule = { rescheduled = true }
+        let fire = now.addingTimeInterval(86400)
+        coord.saveVoice(draft: ReminderDraft(title: "Pay internet", anchorFieldKey: nil,
+                                             offsetSeconds: nil, fireAt: fire),
+                        transcript: "remind me to pay internet tomorrow at 9")
+        let deadline = Date().addingTimeInterval(5)
+        var count = 0
+        while Date() < deadline {
+            count = try await db.queue.read { d in
+                try Int.fetchOne(d, sql: "SELECT COUNT(*) FROM reminder")!
+            }
+            if count == 1 && rescheduled { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(rescheduled)
+        XCTAssertEqual(try repo.recent(limit: 50).count, 0, "reminder path should not create an item")
+    }
+}

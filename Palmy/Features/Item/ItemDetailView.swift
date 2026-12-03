@@ -1,0 +1,378 @@
+import SwiftUI
+import PalmyCore
+
+/// v3 Item detail: paper card, dotted-leader fields, Palmy peek bubble.
+struct ItemDetailView: View {
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
+    // @State so the VM instance created at first render survives re-renders
+    // of the navigationDestination closure.
+    @State private var viewModel: ItemDetailViewModel
+
+    init(viewModel: ItemDetailViewModel) {
+        _viewModel = State(initialValue: viewModel)
+    }
+
+    @State private var editingField: ExtractedField?
+    @State private var showViewer = false
+    @State private var confirmDelete = false
+    @State private var pickTime = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                titleBlock
+                card
+                palmyPeek
+                metaFooter
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.bottom, 40)
+        }
+        .background(PalmyTheme.bg)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 4) {
+                    if let data = viewModel.firstImageData, let img = UIImage(data: data) {
+                        ShareLink(item: Image(uiImage: img),
+                                  preview: SharePreview("Original", image: Image(uiImage: img))) {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
+                        }
+                    } else if !viewModel.item.rawText.isEmpty {
+                        ShareLink(item: viewModel.item.rawText) {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
+                        }
+                    }
+                    Menu {
+                        Button("Copy text") {
+                            UIPasteboard.general.string = viewModel.item.rawText.isEmpty
+                                ? viewModel.item.title : viewModel.item.rawText
+                        }
+                        Button("Retry reading") {
+                            Task { try? await env.queue.enqueueExtract(itemId: viewModel.item.id); await env.queue.drain() }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 16, weight: .medium))
+                    }
+                }
+                .foregroundStyle(PalmyTheme.fg)
+            }
+        }
+        .sheet(isPresented: Binding(get: { editingField != nil }, set: { if !$0 { editingField = nil } })) {
+            if let field = editingField {
+                FieldEditor(field: field) { newValue in
+                    Task { try? await viewModel.saveField(field, newValue: newValue) }
+                }
+            }
+        }
+        .sheet(isPresented: $showViewer) {
+            if let data = viewModel.firstImageData, let img = UIImage(data: data) {
+                ImageViewer(image: img)
+            }
+        }
+        .sheet(isPresented: $pickTime) {
+            TimePickerSheet { date in
+                Task {
+                    try? await viewModel.confirmSuggestedReminder(fireAt: date)
+                    await env.rescheduleNotifications()
+                }
+            }
+            .presentationDetents([.height(360)])
+        }
+        .confirmationDialog("Delete this item?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                Task {
+                    await env.notifications.center.cancel(ids: viewModel.scheduledNotificationIds)
+                    try? await viewModel.delete()
+                    dismiss()
+                }
+            }
+        }
+        .onAppear { viewModel.start() }
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(kindTitle)
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+            Text(viewModel.item.title)
+                .font(PalmyFont.title)
+                .foregroundStyle(PalmyTheme.fg)
+            if let amount = viewModel.amount {
+                Text(amount)
+                    .font(PalmyFont.amountXL)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .tabular()
+            }
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+    }
+
+    private var kindTitle: String {
+        switch viewModel.item.kind {
+        case .bill: return "Bill"
+        case .receipt: return "Receipt"
+        case .travel: return "Travel"
+        case .document: return "Document"
+        case .note: return "Note"
+        case .photo: return "Photo"
+        case .other: return "Item"
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if viewModel.firstImageData != nil {
+                Button { showViewer = true } label: {
+                    VStack(spacing: 6) {
+                        if let data = viewModel.firstImageData, let img = UIImage(data: data) {
+                            Image(uiImage: img).resizable().scaledToFill()
+                                .frame(width: 64, height: 84)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                        }
+                        Text("Original").font(.system(size: 11)).foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            ForEach(viewModel.fieldRows, id: \.field.id) { row in
+                Button { editingField = row.field } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(FieldLabel.label(row.field.key))
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Text(dots)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fgMuted.opacity(0.4))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(-1)
+                        Text(row.field.value)
+                            .font(PalmyFont.body.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                            .multilineTextAlignment(.trailing)
+                        if row.needsCheck {
+                            checkPill
+                        }
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("field-\(row.field.key)")
+            }
+            if viewModel.fieldRows.isEmpty {
+                Text(viewModel.item.rawText.isEmpty ? "No fields yet." : viewModel.item.rawText)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .padding(.vertical, 8)
+            }
+        }
+        .padding(16)
+        .palmyCard()
+        .padding(.top, 4)
+    }
+
+    private var dots: String { String(repeating: "·", count: 40) }
+
+    private var checkPill: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "info.circle").font(.system(size: 11))
+            Text("Check this").font(.system(size: 11.5, weight: .semibold))
+        }
+        .foregroundStyle(PalmyTheme.fgMuted)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Color(uiColor: PalmyUIColor.border).opacity(0.55),
+                    in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    @ViewBuilder private var palmyPeek: some View {
+        if let r = viewModel.suggestedReminder {
+            HStack(alignment: .bottom, spacing: 10) {
+                PalmyMascot(state: .idle, size: 28)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Remind you \(remindWeekday(r)) at 9?")
+                        .font(PalmyFont.speech)
+                    HStack(spacing: 8) {
+                        Button { Task {
+                            let fire = r.fireAt ?? Date()
+                            try? await viewModel.confirmSuggestedReminder(fireAt: fire)
+                            await env.rescheduleNotifications()
+                        }} label: {
+                            Text("Yes")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PalmyTheme.onAccent)
+                                .padding(.horizontal, 14).frame(height: 36)
+                                .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                        }
+                        Button { pickTime = true } label: {
+                            Text("Pick a time")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                                .padding(.horizontal, 14).frame(height: 36)
+                                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                                    .strokeBorder(PalmyTheme.border, lineWidth: 1))
+                        }
+                    }
+                }
+                .padding(12)
+                .background(PalmyTheme.surfaceRaised,
+                            in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            }
+            .padding(.top, 12)
+        } else if let r = viewModel.scheduledReminder, let fire = r.fireAt {
+            HStack(spacing: 6) {
+                PalmyIcon(.reminders, size: 14).foregroundStyle(PalmyTheme.fgMuted)
+                Text("Reminder · \(fire.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    private func remindWeekday(_ r: Reminder) -> String {
+        (r.fireAt ?? Date()).formatted(.dateTime.weekday(.wide))
+    }
+
+    private var metaFooter: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Added \(viewModel.item.createdAt.formatted(.relative(presentation: .named))) · \(viewModel.item.source.rawValue.capitalized)")
+                .font(.system(size: 13))
+                .foregroundStyle(PalmyTheme.fgMuted)
+            HStack(spacing: 16) {
+                if viewModel.item.kind == .bill {
+                    Button("Mark paid") {
+                        Task { try? await viewModel.markPaid() }
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                }
+                Button("Delete", role: .destructive) { confirmDelete = true }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PalmyTheme.danger)
+            }
+        }
+        .padding(.top, 18)
+    }
+}
+
+// MARK: - Field editor
+
+struct FieldEditor: View {
+    let field: ExtractedField
+    let onSave: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var date: Date
+
+    init(field: ExtractedField, onSave: @escaping (String) -> Void) {
+        self.field = field
+        self.onSave = onSave
+        _text = State(initialValue: field.value)
+        _date = State(initialValue: field.parsedDate ?? Date())
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: PalmyTheme.Spacing.lg) {
+                if field.valueType == .date {
+                    DatePicker(FieldLabel.label(field.key), selection: $date, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                } else {
+                    TextField(FieldLabel.label(field.key), text: $text)
+                        .font(PalmyFont.body)
+                        .padding(12)
+                        .palmyCard()
+                }
+                Spacer()
+                Button {
+                    if field.valueType == .date {
+                        let iso = DateFormatter()
+                        iso.locale = Locale(identifier: "en_US_POSIX")
+                        iso.dateFormat = "yyyy-MM-dd"
+                        onSave(iso.string(from: date))
+                    } else {
+                        onSave(text)
+                    }
+                    dismiss()
+                } label: {
+                    Text("Save")
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                }
+            }
+            .padding(PalmyTheme.Spacing.xl)
+            .background(PalmyTheme.surface)
+            .navigationTitle(FieldLabel.label(field.key))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { dismiss() }.foregroundStyle(PalmyTheme.fg)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Image viewer
+
+struct ImageViewer: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+
+    var body: some View {
+        NavigationStack {
+            Image(uiImage: image)
+                .resizable().scaledToFit()
+                .scaleEffect(scale)
+                .gesture(MagnifyGesture().onChanged { scale = $0.magnification })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(PalmyTheme.bg)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark").foregroundStyle(PalmyTheme.fg)
+                        }
+                    }
+                }
+        }
+    }
+}
+
+// MARK: - Time picker
+
+struct TimePickerSheet: View {
+    let onPick: (Date) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var date = Date()
+
+    var body: some View {
+        VStack {
+            DatePicker("Remind at", selection: $date)
+                .datePickerStyle(.graphical)
+            Button {
+                onPick(date); dismiss()
+            } label: {
+                Text("Set reminder")
+                    .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+            }
+            .padding(.horizontal)
+        }
+        .padding(.vertical)
+        .background(PalmyTheme.surface)
+    }
+}

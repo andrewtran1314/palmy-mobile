@@ -86,15 +86,28 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.tests
         GENERATE_INFOPLIST_FILE: YES
+  PalmyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - PalmyUITests
+    dependencies:
+      - target: Palmy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   Palmy:
     build:
       targets:
         Palmy: all
         PalmyShare: all
+        PalmyUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - PalmyTests
+        - PalmyUITests
