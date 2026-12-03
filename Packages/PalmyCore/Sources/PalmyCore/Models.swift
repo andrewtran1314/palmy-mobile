@@ -280,9 +280,10 @@ public struct ItemTag: Codable, FetchableRecord, PersistableRecord, Equatable, S
     public var deviceId: String
     public var itemId: UUID
     public var tagId: UUID
+    public var origin: FieldOrigin
 
     public init(id: UUID, createdAt: Date, updatedAt: Date, deletedAt: Date?, deviceId: String,
-                itemId: UUID, tagId: UUID) {
+                itemId: UUID, tagId: UUID, origin: FieldOrigin = .user) {
         self.id = id
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -290,5 +291,6 @@ public struct ItemTag: Codable, FetchableRecord, PersistableRecord, Equatable, S
         self.deviceId = deviceId
         self.itemId = itemId
         self.tagId = tagId
+        self.origin = origin
     }
 }

@@ -7,15 +7,29 @@ public struct ExtractionResult: Codable, Sendable {
     public var summary: String
     public var language: String
     public var fields: [FieldDraft]
+    /// Optional AI topic tags; missing → [].
+    public var tags: [String]
 
     public init(schemaVersion: Int, kind: ItemKind, title: String, summary: String,
-                language: String, fields: [FieldDraft]) {
+                language: String, fields: [FieldDraft], tags: [String] = []) {
         self.schemaVersion = schemaVersion
         self.kind = kind
         self.title = title
         self.summary = summary
         self.language = language
         self.fields = fields
+        self.tags = tags
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        kind = try c.decode(ItemKind.self, forKey: .kind)
+        title = try c.decode(String.self, forKey: .title)
+        summary = try c.decode(String.self, forKey: .summary)
+        language = try c.decode(String.self, forKey: .language)
+        fields = try c.decode([FieldDraft].self, forKey: .fields)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     }
 }
 

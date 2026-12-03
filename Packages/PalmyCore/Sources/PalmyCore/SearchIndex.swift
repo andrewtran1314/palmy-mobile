@@ -4,14 +4,20 @@ import GRDB
 public struct SearchQuery: Sendable {
     public var keywords: String
     public var kind: ItemKind?
+    /// Filters on the item's effective date: first present of dueDate,
+    /// issuedAt, flightAt (local date part), else createdAt.
     public var dateRange: ClosedRange<Date>?
+    /// AND filter — item must carry every tag.
+    public var tags: [String]
     public var fieldEquals: [String: String]
 
     public init(keywords: String = "", kind: ItemKind? = nil,
-                dateRange: ClosedRange<Date>? = nil, fieldEquals: [String: String] = [:]) {
+                dateRange: ClosedRange<Date>? = nil, tags: [String] = [],
+                fieldEquals: [String: String] = [:]) {
         self.keywords = keywords
         self.kind = kind
         self.dateRange = dateRange
+        self.tags = tags
         self.fieldEquals = fieldEquals
     }
 }
@@ -40,8 +46,33 @@ public struct SearchIndex: Sendable {
                 arguments += [kind.rawValue]
             }
             if let range = q.dateRange {
-                conditions.append("item.createdAt BETWEEN ? AND ?")
-                arguments += [range.lowerBound, range.upperBound]
+                // Effective date = first present of dueDate/issuedAt/flightAt
+                // (local date part), else createdAt.
+                conditions.append("""
+                    date(COALESCE(
+                        (SELECT ef.value FROM extractedField ef
+                          WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
+                            AND ef.key = 'dueDate' LIMIT 1),
+                        (SELECT ef.value FROM extractedField ef
+                          WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
+                            AND ef.key = 'issuedAt' LIMIT 1),
+                        (SELECT ef.value FROM extractedField ef
+                          WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
+                            AND ef.key = 'flightAt' LIMIT 1),
+                        item.createdAt)) BETWEEN date(?) AND date(?)
+                    """)
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = "yyyy-MM-dd"
+                arguments += [f.string(from: range.lowerBound), f.string(from: range.upperBound)]
+            }
+            for tag in q.tags {
+                conditions.append("""
+                    EXISTS (SELECT 1 FROM itemTag it JOIN tag t ON t.id = it.tagId
+                            WHERE it.itemId = item.id AND it.deletedAt IS NULL
+                              AND t.deletedAt IS NULL AND t.name = ?)
+                    """)
+                arguments += [tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
             }
             for (key, value) in q.fieldEquals.sorted(by: { $0.key < $1.key }) {
                 conditions.append("""

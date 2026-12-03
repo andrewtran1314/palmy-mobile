@@ -66,4 +66,37 @@ describe("POST /v1/extract", () => {
     expect(res.status).toBe(400);
     expect(f).not.toHaveBeenCalled();
   });
+
+  it("valid tags pass through; missing tags decode as empty", async () => {
+    const withTags = { ...goodExtraction, tags: ["electricity", "home"] };
+    const h = createHandler({
+      fetch: llmFetch(withTags) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    expect(res.status).toBe(200);
+    expect((await res.json() as any).tags).toEqual(["electricity", "home"]);
+
+    const h2 = createHandler({
+      fetch: llmFetch(goodExtraction) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res2 = await h2.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    expect(res2.status).toBe(200);
+    expect((await res2.json() as any).tags).toEqual([]);
+  });
+
+  it("over-long, empty and extra tags are dropped, not a 502", async () => {
+    const messy = {
+      ...goodExtraction,
+      tags: ["ok", "  spaced  ", "", "x".repeat(31), 7, "fourth-tag-dropped"],
+    };
+    const h = createHandler({
+      fetch: llmFetch(messy) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    expect(res.status).toBe(200);
+    expect((await res.json() as any).tags).toEqual(["ok", "spaced", "fourth-tag-dropped"]);
+  });
 });

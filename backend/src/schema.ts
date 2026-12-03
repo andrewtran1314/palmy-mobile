@@ -42,6 +42,21 @@ export function isQueryFilter(v: unknown): boolean {
   return Object.values(v.fieldEquals).every(isStr);
 }
 
+/// tags is optional in the model output: keep the first 3 valid entries
+/// (non-empty strings, ≤30 chars after trim); drop the rest — never 502 over tags.
+export function sanitizeTags(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const t of v) {
+    if (!isStr(t)) continue;
+    const s = t.trim();
+    if (s.length === 0 || s.length > 30) continue;
+    out.push(s);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
 export function isReminder(v: unknown): boolean {
   if (!isObj(v)) return false;
   if (!isStr(v.title)) return false;

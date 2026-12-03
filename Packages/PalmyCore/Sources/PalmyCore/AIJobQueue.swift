@@ -92,6 +92,8 @@ public actor AIJobQueue {
                                confidence: $0.confidence, origin: .ai)
             }
             try await repo.setFields(itemId: item.id, extracted)
+            try await repo.setAITags(itemId: item.id, names: result.tags,
+                                     deviceId: item.deviceId, now: now)
             item.kind = result.kind
             item.title = result.title
             item.summary = result.summary

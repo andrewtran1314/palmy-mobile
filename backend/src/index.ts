@@ -8,7 +8,7 @@ import {
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
-import { isExtractionResult, isQueryFilter, isReminder } from "./schema";
+import { isExtractionResult, isQueryFilter, isReminder, sanitizeTags } from "./schema";
 import { EXTRACT_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
 
 export { UsageCounterDO };
@@ -90,6 +90,8 @@ async function extract(request: Request, deps: HandlerDeps): Promise<Response> {
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }
+  (output as Record<string, unknown>).tags =
+    sanitizeTags((output as Record<string, unknown>).tags);
   return Response.json(output);
 }
 

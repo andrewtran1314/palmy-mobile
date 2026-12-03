@@ -170,6 +170,24 @@ enum DemoData {
             try env.db.queue.write { d in
                 try reminder.insert(d); try waterRemind.insert(d); try flightRemind.insert(d)
             }
+            // Demo tags (1–3 per item).
+            let tagSets: [(UUID, [String])] = [
+                (water.id, ["water", "home"]),
+                (elec.id, ["electricity", "home"]),
+                (flight.id, ["flight", "work"]),
+                (net.id, ["internet", "home"]),
+                (coffee.id, ["coffee"]),
+                (vat.id, ["tax"]),
+                (passport.id, ["passport", "id"]),
+                (note1.id, ["family"]),
+                (note2.id, ["car"]),
+            ] + coffeeReceipts.map { ($0.0.id, ["coffee"]) }
+            for (id, names) in tagSets {
+                for n in names {
+                    try env.repo.addTag(itemId: id, name: n, origin: .ai,
+                                        deviceId: dev, now: now)
+                }
+            }
         } catch {
             NSLog("DemoData seed failed: \(error)")
         }

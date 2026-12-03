@@ -132,6 +132,56 @@ public final class PalmyDatabase: Sendable {
                 )
                 """)
         }
+        migrator.registerMigration("v3") { db in
+            // Tag links keep who added them so AI re-extraction only replaces its own.
+            try db.alter(table: "itemTag") { t in
+                t.add(column: "origin", .text).notNull().defaults(to: FieldOrigin.ai.rawValue)
+            }
+            // Rebuild the FTS table with a tags column and re-index everything.
+            try db.execute(sql: "DROP TABLE itemSearch")
+            try db.execute(sql: """
+                CREATE VIRTUAL TABLE itemSearch USING fts5(
+                    itemId UNINDEXED,
+                    title,
+                    summary,
+                    rawText,
+                    fieldValues,
+                    tags,
+                    tokenize = 'unicode61 remove_diacritics 2'
+                )
+                """)
+            for item in try Item.fetchAll(db) where item.deletedAt == nil {
+                let fieldValues = try String.fetchAll(
+                    db,
+                    sql: "SELECT value FROM extractedField WHERE itemId = ? AND deletedAt IS NULL",
+                    arguments: [item.id]
+                ).joined(separator: " ")
+                let tagNames = try String.fetchAll(
+                    db,
+                    sql: """
+                        SELECT tag.name FROM tag
+                        JOIN itemTag ON itemTag.tagId = tag.id
+                        WHERE itemTag.itemId = ? AND itemTag.deletedAt IS NULL
+                          AND tag.deletedAt IS NULL
+                        """,
+                    arguments: [item.id]
+                ).joined(separator: " ")
+                try db.execute(
+                    sql: """
+                        INSERT INTO itemSearch(itemId, title, summary, rawText, fieldValues, tags)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                    arguments: [
+                        item.id,
+                        SearchIndex.foldSearchText(item.title),
+                        SearchIndex.foldSearchText(item.summary),
+                        SearchIndex.foldSearchText(item.rawText),
+                        SearchIndex.foldSearchText(fieldValues),
+                        SearchIndex.foldSearchText(tagNames),
+                    ]
+                )
+            }
+        }
         return migrator
     }
 }
