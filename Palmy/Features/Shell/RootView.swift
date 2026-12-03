@@ -35,7 +35,7 @@ struct RootView: View {
                         onType: { typePrefill = ""; sheet = .type }
                     )
                     .padding(.horizontal, PalmyTheme.Spacing.md)
-                    .padding(.bottom, 26)
+                    .padding(.bottom, 12)
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $detailItemId) { id in

@@ -19,7 +19,7 @@ struct VoiceCaptureView: View {
         VStack(spacing: 0) {
             Capsule().fill(PalmyTheme.border).frame(width: 36, height: 5)
                 .padding(.top, 10)
-            PalmyMascot(state: transcriber.isRunning ? .listening : .idle, size: 120)
+            PalmyMascot(state: .listening, size: 120)
                 .padding(.top, 26)
             transcriptBlock
             if stopped { previewSlip }
@@ -171,7 +171,14 @@ struct VoiceCaptureView: View {
         let text = transcriber.transcript
         guard !text.isEmpty else { fallbackNote = "Nothing heard."; return }
         Task {
-            if let d = try? await env.extraction.parseReminder(text, now: env.now(), timeZone: .current) {
+            if transcriber.isFake {
+                // DEBUG: canned parse so screenshots show the reminder slip.
+                let cal = Calendar.current
+                let day = cal.startOfDay(for: env.now()).addingTimeInterval(8 * 86400)
+                draft = ReminderDraft(title: "Pay internet", anchorFieldKey: nil,
+                                      offsetSeconds: nil,
+                                      fireAt: day.addingTimeInterval(9 * 3600))
+            } else if let d = try? await env.extraction.parseReminder(text, now: env.now(), timeZone: .current) {
                 draft = d
             } else {
                 fallbackNote = "Couldn't reach Palmy — saving as a note."

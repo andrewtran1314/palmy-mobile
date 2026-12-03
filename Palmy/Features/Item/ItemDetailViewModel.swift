@@ -50,6 +50,19 @@ final class ItemDetailViewModel {
         fields.map { ($0, $0.confidence < Self.reviewThreshold) }
     }
 
+    /// Rows shown in the card — the amount and vendor already appear in the header.
+    var displayRows: [(field: ExtractedField, needsCheck: Bool)] {
+        fieldRows.filter { $0.field.key != "amount" && $0.field.key != "vendor" }
+    }
+
+    func displayValue(for f: ExtractedField) -> String {
+        var v = f.displayValue
+        if f.key == "flightAt", let from = fields.value("from")?.value {
+            v += " (\(from))"
+        }
+        return v
+    }
+
     var amount: String? { fields.value("amount")?.value }
 
     var suggestedReminder: Reminder? { reminders.first { $0.state == .suggested } }

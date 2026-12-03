@@ -27,7 +27,7 @@ struct TodayView: View {
                 }
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.bottom, 100)
+            .padding(.bottom, 88)
         }
         .background(PalmyTheme.bg)
         .sheet(isPresented: Binding(get: { changeTarget != nil },
@@ -177,7 +177,7 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     PalmyIcon(e.item.kind == .travel ? .travel : .bills, size: 16)
-                    Text(kindLabel(e.item))
+                    Text(e.item.kind == .travel ? "Flight" : "Bill")
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
                 }
@@ -186,31 +186,37 @@ struct TodayView: View {
                         .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 15))
                         .padding(.top, 6)
                 } else {
-                    Text(e.amount ?? e.item.title)
-                        .font(PalmyFont.amount)
-                        .foregroundStyle(PalmyTheme.fg)
-                        .tabular()
-                        .lineLimit(1)
+                    Text(e.item.title)
+                        .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 15))
+                        .lineLimit(2)
                         .padding(.top, 4)
-                }
-                if e.isOverdue {
-                    Text("Overdue · \(e.overdueDays) \(e.overdueDays == 1 ? "day" : "days")")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(PalmyTheme.danger)
-                        .lineLimit(1).fixedSize()
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(PalmyTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
-                        .padding(.top, 6)
+                    if let amount = e.amount {
+                        Text(amount)
+                            .font(PalmyFont.amount)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .tabular()
+                            .lineLimit(2)
+                            .padding(.top, 2)
+                    }
                 }
                 Spacer(minLength: 0)
                 HStack {
-                    Text(dateLine(e))
-                        .font(PalmyFont.caption)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .tabular()
-                        .lineLimit(1)
-                    Spacer()
                     if !e.isOverdue {
+                        Text(dateLine(e))
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                            .lineLimit(2)
+                        Spacer()
+                    }
+                    if e.isOverdue {
+                        Text("Overdue · \(e.overdueDays) \(e.overdueDays == 1 ? "day" : "days")")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PalmyTheme.danger)
+                            .lineLimit(1).fixedSize()
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(PalmyTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
+                    } else {
                         Text(e.countdownDays == 0 ? "Today" : e.countdownDays == 1 ? "Tomorrow" : "in \(e.countdownDays) days")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(PalmyTheme.fg)
@@ -221,19 +227,12 @@ struct TodayView: View {
                 }
             }
             .padding(12)
-            .frame(width: 168, height: 140, alignment: .topLeading)
+            .frame(width: 168)
+            .frame(minHeight: 140, maxHeight: 180, alignment: .topLeading)
             .palmyCard()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(weekCardLabel(e))
-    }
-
-    private func kindLabel(_ item: Item) -> String {
-        switch item.kind {
-        case .bill, .receipt: return item.title
-        case .travel: return item.title
-        default: return item.title
-        }
     }
 
     private func routeLine(_ item: Item) -> String {
@@ -253,13 +252,12 @@ struct TodayView: View {
     }
 
     @ViewBuilder private var justDroppedIn: some View {
-        let recents = viewModel.recent
-        if !recents.isEmpty {
+        let recents = viewModel.dropIns
+        let processing = viewModel.processingItems
+        if !recents.isEmpty || !processing.isEmpty {
             Text("Just dropped in")
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
-            let processing = recents.filter { viewModel.dropState($0) == .processing }
-            let rest = recents.filter { viewModel.dropState($0) != .processing }
             ForEach(processing, id: \.id) { item in
                 HStack(spacing: 10) {
                     PalmyMascot(state: .reading, size: 40)
@@ -275,7 +273,7 @@ struct TodayView: View {
                 .palmyCard()
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                ForEach(rest, id: \.id) { item in
+                ForEach(recents, id: \.id) { item in
                     Button { onOpenItem(item) } label: {
                         dropCard(item)
                     }
@@ -292,15 +290,16 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.title.isEmpty ? "Untitled" : item.title)
                 .font(.system(size: 15, weight: .semibold))
-                .lineLimit(1)
+                .lineLimit(2)
             let fields = viewModel.fieldsByItem[item.id] ?? []
             if let amount = fields.value("amount")?.value {
-                Text(amount).font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 17)).tabular().padding(.top, 3)
+                Text(amount).font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 17)).tabular()
+                    .lineLimit(2).padding(.top, 3)
             }
             Text(subLine(item))
                 .font(PalmyFont.caption)
                 .foregroundStyle(PalmyTheme.fgMuted)
-                .lineLimit(1)
+                .lineLimit(2)
             if viewModel.dropState(item) == .failed {
                 Button { Task { try? await viewModel.retry(item) } } label: {
                     Label("Couldn't read · Retry", systemImage: "arrow.clockwise")
@@ -323,13 +322,12 @@ struct TodayView: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
         .palmyCard()
     }
 
     private func subLine(_ item: Item) -> String {
-        if !item.summary.isEmpty { return item.summary }
-        let rel = item.createdAt.formatted(.relative(presentation: .named))
+        let rel = viewModel.recencyLine(item)
         switch item.kind {
         case .document: return "Document · \(rel)"
         case .note: return "Note · \(rel)"

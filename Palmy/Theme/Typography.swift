@@ -28,11 +28,18 @@ public enum PalmyFont {
     /// Card amounts.
     public static var amount: Font { bvp(BVP.semibold, size: 22, relativeTo: .title3) }
 
-    public static var body: Font { .system(size: 16, weight: .regular) }
+    public static var body: Font { scaled(16, weight: .regular, style: .body) }
     /// Callout-size labels, 600 (links are fg 600, never accent).
-    public static var callout: Font { .system(size: 15, weight: .semibold) }
-    public static var footnote: Font { .system(size: 13) }
-    public static var caption: Font { .system(size: 12) }
+    public static var callout: Font { scaled(15, weight: .semibold, style: .callout) }
+    public static var footnote: Font { scaled(13, style: .footnote) }
+    public static var caption: Font { scaled(12, style: .caption1) }
+
+    /// SF roles scaled against the current Dynamic Type size.
+    private static func scaled(_ size: CGFloat, weight: UIFont.Weight = .regular,
+                             style: UIFont.TextStyle) -> Font {
+        Font(UIFontMetrics(forTextStyle: style)
+            .scaledFont(for: .systemFont(ofSize: size, weight: weight)))
+    }
 }
 
 public extension View {

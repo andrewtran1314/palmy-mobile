@@ -22,8 +22,10 @@ struct ItemDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 titleBlock
-                card
-                palmyPeek
+                VStack(spacing: -14) {
+                    card
+                    palmyPeek
+                }
                 metaFooter
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -91,56 +93,43 @@ struct ItemDetailView: View {
         .onAppear { viewModel.start() }
     }
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(kindTitle)
-                .font(PalmyFont.caption)
-                .foregroundStyle(PalmyTheme.fgMuted)
-            Text(viewModel.item.title)
-                .font(PalmyFont.title)
-                .foregroundStyle(PalmyTheme.fg)
-            if let amount = viewModel.amount {
-                Text(amount)
-                    .font(PalmyFont.amountXL)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .tabular()
-            }
-        }
-        .padding(.top, 8)
-        .padding(.bottom, 14)
-    }
-
-    private var kindTitle: String {
-        switch viewModel.item.kind {
-        case .bill: return "Bill"
-        case .receipt: return "Receipt"
-        case .travel: return "Travel"
-        case .document: return "Document"
-        case .note: return "Note"
-        case .photo: return "Photo"
-        case .other: return "Item"
-        }
-    }
+    private var titleBlock: some View { EmptyView() }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if viewModel.firstImageData != nil {
-                Button { showViewer = true } label: {
-                    VStack(spacing: 6) {
-                        if let data = viewModel.firstImageData, let img = UIImage(data: data) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(viewModel.item.summary.isEmpty ? kindTitle : viewModel.item.summary)
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    Text(viewModel.item.title)
+                        .font(PalmyFont.headline)
+                        .foregroundStyle(PalmyTheme.fg)
+                    if let amount = viewModel.amount {
+                        Text(amount)
+                            .font(PalmyFont.amountXL)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .tabular()
+                    }
+                }
+                Spacer()
+                if let data = viewModel.firstImageData, let img = UIImage(data: data) {
+                    Button { showViewer = true } label: {
+                        VStack(spacing: 4) {
                             Image(uiImage: img).resizable().scaledToFill()
                                 .frame(width: 64, height: 84)
                                 .clipped()
                                 .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
                                 .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
                                     .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                            Text("Original").font(.system(size: 11)).foregroundStyle(PalmyTheme.fgMuted)
                         }
-                        Text("Original").font(.system(size: 11)).foregroundStyle(PalmyTheme.fgMuted)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            ForEach(viewModel.fieldRows, id: \.field.id) { row in
+            Perforation()
+                .padding(.vertical, 14)
+            ForEach(viewModel.displayRows, id: \.field.id) { row in
                 Button { editingField = row.field } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(FieldLabel.label(row.field.key))
@@ -152,7 +141,7 @@ struct ItemDetailView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .layoutPriority(-1)
-                        Text(row.field.value)
+                        Text(viewModel.displayValue(for: row.field))
                             .font(PalmyFont.body.weight(.semibold))
                             .foregroundStyle(PalmyTheme.fg)
                             .multilineTextAlignment(.trailing)
@@ -165,7 +154,7 @@ struct ItemDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("field-\(row.field.key)")
             }
-            if viewModel.fieldRows.isEmpty {
+            if viewModel.displayRows.isEmpty {
                 Text(viewModel.item.rawText.isEmpty ? "No fields yet." : viewModel.item.rawText)
                     .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fgMuted)
@@ -174,7 +163,19 @@ struct ItemDetailView: View {
         }
         .padding(16)
         .palmyCard()
-        .padding(.top, 4)
+        .padding(.top, 8)
+    }
+
+    private var kindTitle: String {
+        switch viewModel.item.kind {
+        case .bill: return "Bill"
+        case .receipt: return "Receipt"
+        case .travel: return "Travel"
+        case .document: return "Document"
+        case .note: return "Note"
+        case .photo: return "Photo"
+        case .other: return "Item"
+        }
     }
 
     private var dots: String { String(repeating: "·", count: 40) }
@@ -374,5 +375,41 @@ struct TimePickerSheet: View {
         }
         .padding(.vertical)
         .background(PalmyTheme.surface)
+    }
+}
+
+// MARK: - Perforation (receipt edge: dashed line + side notches)
+
+struct Perforation: View {
+    var body: some View {
+        ZStack {
+            Line()
+                .stroke(PalmyTheme.fgMuted.opacity(0.4),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .frame(height: 1)
+            HStack {
+                notch.offset(x: -22)
+                Spacer()
+                notch.offset(x: 22)
+            }
+        }
+        .frame(height: 12)
+        .padding(.horizontal, -22)
+    }
+
+    private var notch: some View {
+        Circle()
+            .fill(PalmyTheme.bg)
+            .frame(width: 12, height: 12)
+            .overlay(Circle().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            return p
+        }
     }
 }

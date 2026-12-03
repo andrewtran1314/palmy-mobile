@@ -1,6 +1,8 @@
 import Foundation
 import PalmyCore
 import GRDB
+import UIKit
+import CryptoKit
 
 #if DEBUG
 /// Seeds the v3 mockup content when `-PalmyDemoData` is passed.
@@ -22,6 +24,10 @@ enum DemoData {
             let start = cal.startOfDay(for: now)
             return cal.date(byAdding: .day, value: offset, to: start)!
                 .addingTimeInterval(TimeInterval(hour * 3600 + minute * 60))
+        }
+        func isoDT(_ d: Date) -> String {
+            let f = ISO8601DateFormatter()
+            return f.string(from: d)
         }
         func iso(_ d: Date) -> String {
             let f = DateFormatter()
@@ -65,7 +71,7 @@ enum DemoData {
         let flightFields = [
             field(flight.id, "from", "HAN"),
             field(flight.id, "to", "SGN"),
-            field(flight.id, "flightAt", iso(day(5)), type: .date),
+            field(flight.id, "flightAt", isoDT(day(5, hour: 7, minute: 30)), type: .dateTime),
             field(flight.id, "bookingCode", "ABC123"),
         ]
         // 4. Internet — due in 9 days
@@ -93,6 +99,10 @@ enum DemoData {
         do {
             try env.repo.insert(water, attachments: []); try env.repo.setFields(itemId: water.id, waterFields)
             try env.repo.insert(elec, attachments: []); try env.repo.setFields(itemId: elec.id, elecFields)
+            if let att = Self.makeBillAttachment(itemId: elec.id, deviceId: dev, now: now,
+                                                 filesDir: env.filesDir) {
+                try env.db.queue.write { d in try att.insert(d) }
+            }
             try env.repo.insert(flight, attachments: []); try env.repo.setFields(itemId: flight.id, flightFields)
             try env.repo.insert(net, attachments: []); try env.repo.setFields(itemId: net.id, netFields)
             try env.repo.insert(coffee, attachments: []); try env.repo.setFields(itemId: coffee.id, coffeeFields)
@@ -110,6 +120,31 @@ enum DemoData {
         } catch {
             NSLog("DemoData seed failed: \(error)")
         }
+    }
+
+    /// Renders a simple demo bill image (UIGraphicsImageRenderer) and registers
+    /// it as the item's first attachment so the "Original" thumbnail appears.
+    private static func makeBillAttachment(itemId: UUID, deviceId: String, now: Date,
+                                           filesDir: URL) -> Attachment? {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 320))
+        let data = renderer.pngData { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 240, height: 320))
+            UIColor(white: 0.75, alpha: 1).setFill()
+            for i in 0..<9 {
+                let y = 24 + i * 30
+                ctx.fill(CGRect(x: 20, y: y, width: i == 0 ? 120 : 200 - (i % 3) * 30, height: 6))
+            }
+            UIColor.black.setFill()
+            ctx.fill(CGRect(x: 20, y: 24, width: 90, height: 10))
+        }
+        let path = filesDir.appendingPathComponent("demo-elec.png")
+        do { try data.write(to: path) } catch { return nil }
+        return Attachment(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                          deviceId: deviceId, itemId: itemId, localPath: path.path,
+                          mime: "image/png", byteSize: data.count,
+                          sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                          pageIndex: 0, thumbnailPath: nil, remoteKey: nil)
     }
 }
 #endif

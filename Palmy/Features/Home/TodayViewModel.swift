@@ -109,7 +109,38 @@ final class TodayViewModel {
         return overdue.sorted { $0.date < $1.date } + upcoming.sorted { $0.date < $1.date }
     }
 
+    /// Just dropped in: last 48h by the injected clock, minus This-week items,
+    /// newest first, max 4. Processing items go to the full-width row instead.
+    var dropIns: [Item] {
+        let cutoff = now().addingTimeInterval(-48 * 3600)
+        let shelfIds = Set(thisWeek.map { $0.item.id })
+        return items.filter { $0.createdAt >= cutoff }
+            .filter { !shelfIds.contains($0.id) }
+            .filter { dropState($0) != .processing }
+            .prefix(4).map { $0 }
+    }
+
+    var processingItems: [Item] {
+        let cutoff = now().addingTimeInterval(-48 * 3600)
+        return items.filter { $0.createdAt >= cutoff && dropState($0) == .processing }
+    }
+
     var recent: [Item] { Array(items.prefix(6)) }
+
+    /// Mockup-style recency line: today → "Today, 08:12", yesterday → "Yesterday",
+    /// else "Tue, 1 Dec".
+    func recencyLine(_ item: Item) -> String {
+        let start = calendar.startOfDay(for: now())
+        let created = calendar.startOfDay(for: item.createdAt)
+        let days = calendar.dateComponents([.day], from: created, to: start).day ?? 0
+        if days == 0 {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            return "Today, " + f.string(from: item.createdAt)
+        }
+        if days == 1 { return "Yesterday" }
+        return item.createdAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
 
     var isEmpty: Bool { items.isEmpty }
 

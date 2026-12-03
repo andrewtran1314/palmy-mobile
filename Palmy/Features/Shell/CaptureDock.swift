@@ -26,7 +26,7 @@ struct CaptureDock: View {
         .background(PalmyTheme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .shadow(color: PalmyTheme.fg.opacity(0.06), radius: 1, x: 0, y: 1)
-        .overlay(alignment: .center) {
+        .overlay(alignment: .top) {
             Button(action: onMic) {
                 PalmyIcon(.mic, size: 28)
                     .foregroundStyle(PalmyTheme.onAccent)

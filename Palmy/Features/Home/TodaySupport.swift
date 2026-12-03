@@ -62,6 +62,23 @@ struct FieldLabel {
 }
 
 extension ExtractedField {
+    /// "Mon, 7 Dec 2026" for dates; "Tue, 8 Dec 2026, 07:30 (HAN)" for datetimes.
+    var displayValue: String {
+        switch valueType {
+        case .date:
+            guard let d = parsedDate else { return value }
+            return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year())
+        case .dateTime:
+            guard let d = parsedDate else { return value }
+            let base = d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()
+                .hour().minute())
+            if let tz = TimeZone(identifier: value), tz != TimeZone.current { return base }
+            return base
+        default:
+            return value
+        }
+    }
+
     var parsedDate: Date? {
         // Date-only values are local calendar dates; datetimes carry their own offset.
         if value.count <= 10 {
