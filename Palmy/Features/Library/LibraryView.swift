@@ -138,16 +138,14 @@ struct LibraryView: View {
                 ForEach(viewModel.topTags.filter { !viewModel.selectedTags.contains($0) },
                         id: \.self) { tag in
                     Button { viewModel.selectedTags.insert(tag) } label: {
-                        chipLabel(tag, filled: false)
-                            .filledChipBackground(false)
+                        chipBody(tag, filled: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Tag \(tag)")
                 }
                 if !viewModel.allTagCounts.isEmpty {
                     Button { showTagsSheet = true } label: {
-                        chipLabel(String(localized: "All tags"), filled: false, chevron: true)
-                            .filledChipBackground(false)
+                        chipBody(String(localized: "All tags"), filled: false, chevron: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("All tags")
@@ -161,81 +159,75 @@ struct LibraryView: View {
 
     private var dateChip: some View {
         let filled = viewModel.dateFilter != .any
-        return HStack(spacing: 0) {
-            Button {
-                dateDetent = viewModel.dateFilter == .custom ? .large : .medium
-                showDateSheet = true
-            } label: {
-                chipLabel(dateChipTitle, filled: filled, chevron: !filled)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Filter by date")
-            if filled {
-                chipClear { viewModel.dateFilter = .any }
-                    .accessibilityLabel("Clear date filter")
+        return Button {
+            dateDetent = viewModel.dateFilter == .custom ? .large : .medium
+            showDateSheet = true
+        } label: {
+            chipBody(dateChipTitle, filled: filled, chevron: !filled)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Filter by date")
+        .overlay(alignment: .trailing) {
+            clearOverlay(filled, label: "Clear date filter") {
+                viewModel.dateFilter = .any
             }
         }
-        .filledChipBackground(filled)
     }
 
     private var typeChip: some View {
         let filled = viewModel.typeFilter != .any
-        return HStack(spacing: 0) {
-            Menu {
-                // Picker-in-Menu renders the native checkmark on the selection.
-                Picker(selection: $viewModel.typeFilter) {
-                    ForEach(LibraryTypeFilter.allCases, id: \.self) { option in
-                        if option == .any || viewModel.count(for: option) > 0 {
-                            Label(option == .any ? String(localized: "All types")
-                                  : "\(option.title) · \(viewModel.count(for: option))",
-                                  image: option == .any ? "ic-library"
-                                        : "ic-\(option.icon.rawValue)")
-                                .tag(option)
+        return Menu {
+            ForEach(LibraryTypeFilter.allCases, id: \.self) { option in
+                if option == .any || viewModel.count(for: option) > 0 {
+                    Button { viewModel.typeFilter = option } label: {
+                        Label {
+                            Text("\(viewModel.typeFilter == option ? "✓ " : "")\(option.title)\(option == .any ? "" : "\u{200A}·\u{200A}\(viewModel.count(for: option))")")
+                        } icon: {
+                            Image(option == .any ? "ic-library"
+                                  : "ic-\(option.icon.rawValue)")
+                                .resizable().frame(width: 22, height: 22)
                         }
                     }
-                } label: {
-                    EmptyView()
+                    .accessibilityLabel(option.title)
                 }
-                .accessibilityLabel("Filter by type")
-            } label: {
-                chipLabel(viewModel.typeFilter == .any
-                          ? String(localized: "Type")
-                          : viewModel.typeFilter.title,
-                          filled: filled, chevron: !filled)
             }
-            .accessibilityLabel("Filter by type")
-            if filled {
-                chipClear { viewModel.typeFilter = .any }
-                    .accessibilityLabel("Clear type filter")
+        } label: {
+            chipBody(viewModel.typeFilter == .any
+                     ? String(localized: "Type")
+                     : viewModel.typeFilter.title,
+                     filled: filled, chevron: !filled)
+        }
+        .accessibilityLabel("Filter by type")
+        .overlay(alignment: .trailing) {
+            clearOverlay(filled, label: "Clear type filter") {
+                viewModel.typeFilter = .any
             }
         }
-        .filledChipBackground(filled)
     }
 
     /// A filled tag chip with its own inline clear button.
     private func filledChip(_ title: String, clear: @escaping () -> Void) -> some View {
-        HStack(spacing: 0) {
-            Button(action: clear) {
-                chipLabel(title, filled: true)
-            }
-            .buttonStyle(.plain)
-            chipClear(action: clear)
-                .accessibilityLabel("Clear tag filter")
-        }
-        .filledChipBackground(true)
-    }
-
-    /// 12pt Solar close inside the chip; its own ≥44pt hit area.
-    private func chipClear(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            PalmyIcon(.close, size: 12)
-                .foregroundStyle(PalmyTheme.onAccent)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+        Button(action: clear) {
+            chipBody(title, filled: true)
         }
         .buttonStyle(.plain)
-        .padding(.trailing, -16)
-        .padding(.vertical, -8)
+        .overlay(alignment: .trailing) {
+            clearOverlay(true, label: "Clear tag filter", action: clear)
+        }
+    }
+
+    /// Invisible ≥44pt hit area over the × without growing the capsule.
+    @ViewBuilder
+    private func clearOverlay(_ show: Bool, label: String,
+                              action: @escaping () -> Void) -> some View {
+        if show {
+            Color.clear
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: action)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(.isButton)
+        }
     }
 
     private var dateChipTitle: String {
@@ -250,22 +242,29 @@ struct LibraryView: View {
         }
     }
 
-    /// Chip text (+chevron) — the capsule background is applied by
-    /// `filledChipBackground` so a clear button can live inside the same pill.
-    private func chipLabel(_ title: String, filled: Bool, chevron: Bool = false) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 13, weight: filled ? .semibold : .medium))
-            if chevron {
-                Text("▾").font(.system(size: 10))
+    /// Chip capsule content: title (+chevron) and — when filled — the 14pt ×,
+    /// 6pt after the title, 10pt trailing. 32pt visual height; the clear hit
+    /// area is extended invisibly by `clearOverlay`, never by growing the pill.
+    private func chipBody(_ title: String, filled: Bool, chevron: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 13, weight: filled ? .semibold : .medium))
+                if chevron {
+                    Text("▾").font(.system(size: 10))
+                }
+            }
+            if filled {
+                PalmyIcon(.close, size: 14)
+                    .foregroundStyle(PalmyTheme.onAccent)
             }
         }
         .foregroundStyle(filled ? PalmyTheme.onAccent : PalmyTheme.fg)
         .padding(.leading, 12)
-        .padding(.trailing, filled ? 0 : 12)
+        .padding(.trailing, filled ? 10 : 12)
         .frame(height: 32)
-        .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .filledChipBackground(filled)
     }
 
     // MARK: - summary row
