@@ -44,9 +44,13 @@ final class LibraryUITests: XCTestCase {
         sleep(1)
         XCTAssertGreaterThanOrEqual(results.count, 5,
                                     "expected ≥5 coffee matches, got \(results.count)")
-        // The Ask row appears as the last row.
+        // The Ask row appears as the last row (scroll it into view first —
+        // the results list is lazy).
+        app.swipeUp()
+        app.swipeUp()
         XCTAssertTrue(app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'Ask Palmy'")).firstMatch.exists)
+            NSPredicate(format: "label CONTAINS 'Ask Palmy'")).firstMatch
+            .waitForExistence(timeout: 5))
     }
 
     /// The date chip's inline clear resets the filter without opening the sheet.
@@ -147,7 +151,7 @@ final class LibraryUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN"]
             + baseArgs + ["-PalmyOpenSection", "library", "-PalmyForceLight"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Thư viện"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 15))
         sleep(1)
         shoot("library-v2/library-vi-light.png")
         app.terminate()
@@ -156,7 +160,7 @@ final class LibraryUITests: XCTestCase {
     /// Screenshots: library, search-with-keyboard, date sheet, dark, drawer.
     func testLibraryScreenshots() throws {
         var app = launch(["-PalmyOpenSection", "library"])
-        XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textFields["Search"].waitForExistence(timeout: 15))
         sleep(1)
         shoot("app-library-light.png")
 
@@ -176,7 +180,7 @@ final class LibraryUITests: XCTestCase {
         app.terminate()
 
         app = launch(["-PalmyOpenSection", "library"], style: "Dark")
-        XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textFields["Search"].waitForExistence(timeout: 15))
         sleep(1)
         shoot("app-library-dark.png")
         app.terminate()

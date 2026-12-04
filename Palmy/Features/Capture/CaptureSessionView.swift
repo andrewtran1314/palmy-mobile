@@ -383,6 +383,7 @@ struct CaptureSessionView: View {
                     .lineLimit(1...4)
                     .onSubmit { vm?.appendTurn() }
                     .accessibilityLabel("Session composer")
+                    .accessibilityIdentifier("sessionComposer")
                 if !(vm?.composer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
                     Button { vm?.appendTurn() } label: {
                         PalmyIcon(.send, size: 20)
@@ -392,6 +393,7 @@ struct CaptureSessionView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Send")
+                    .accessibilityIdentifier("sessionSend")
                 }
             }
             Button { micTapped() } label: {

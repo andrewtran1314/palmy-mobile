@@ -13,7 +13,7 @@ Full direction notes: `docs/design/direction-v2-marigold-pocket.md` (the "Round 
 ## Direction
 - One line: **Marigold Pocket — calm, precise, premium paper, looked after by one small creature (Palmy).**
 - The mascot is the only cartoon element. Everything else is restrained.
-- Signature interactions: the "Palmy says" bubble on Today, the raised marigold mic in the bottom dock, the hidden drawer opened from the Palmy avatar.
+- Signature interactions: the "Palmy says" bubble on Today, the marigold mic in the bottom save bar, the account drawer opened from the Palmy avatar.
 - References: Things 3 (calm hierarchy, generous spacing), Apple Wallet (pass shapes for travel), Linear (hairlines, tight titles).
 
 ## Brand tokens (values in Theme.swift)
@@ -40,14 +40,15 @@ Full direction notes: `docs/design/direction-v2-marigold-pocket.md` (the "Round 
 Marigold mochi body (≈1.1× wide, flat bottom, two small feet), palm-leaf sprout (ink stem, accent leaf), ink oval eyes with surface highlight dots, mouth line, danger-25% blush, stubby arms attached to the body that hold the screen's object. States: idle, listening, reading, happy, sleepy. Drawn in SwiftUI shapes, port of the SVG in the v3 mockup. Sizes 28/36/40/44/120.
 
 ## Navigation
-- Hidden drawer (300 pt) opened by the Palmy avatar (top-left) or left-edge swipe on root screens. Rows: **Today, Library, Reminders, Meetings (Soon)**; footer Settings. Counts trailing. No per-type sections (no Bills/Travel/Docs/Notes): Palmy stores anything; AI tags organise it.
+- **Home header**: Palmy avatar 36 (opens the account drawer) · date (fgMuted 14) · search 44 · bell 44 → pushed Reminders, with an 8 pt danger dot while anything is overdue. Under it, underline tabs **Today | All** — swipeable, persisted; All is the embedded Library.
+- **Account drawer** (300 pt) from the avatar or a left-edge swipe: mascot + "You" + "Stored on this iPhone", "AI reads today" usage bar (N of 50), Refer a friend (share), Settings, Account. No per-type sections: Palmy stores anything; AI tags organise it.
 - **Library** = everything in one place: instant search field on top (local full-text, results as you type, no AI needed), filter chips row (Any time ▾ date-range picker, then the most-used tags, then kinds only as quiet chips when present), list of item cards (thumbnail, title, tag chips, date, amount). Last row of results: "Ask Palmy: “<query>”" to hand the question to chat.
 - Tags: 1–3 per item from AI (document language), editable by the user in Item detail (add/remove). Tags are searchable.
-- Bottom dock on root screens: a centered capsule [Camera] 16 pt [marigold Mic 56] 16 pt [+] — no labels. Camera = document scan; mic tap = dictate, hold ≥0.3 s = hold-to-talk; + opens a menu: Type a note / Choose photos / Import file / Paste. A contextual paste chip floats 8 pt above the dock when the clipboard has content. The dock hides while the keyboard is up or Library search is focused. Dock = save things.
+- Bottom **save bar** on Home: a full-width capsule [Camera 44] ["Save something for Palmy…" field] [marigold Mic 48] — no labels. Every tap point opens the **capture session sheet** (one item from mixed text/voice/photo/file input, one live Palmy bubble, Save → toast with Edit/Undo). Mic hold ≥0.3 s = hold-to-talk; release stops, the sheet stays open. A contextual paste chip floats 8 pt above the bar and opens a prefilled session. The bar hides while the keyboard is up or All-tab search is focused. Bar = save things.
 - Dates are always user-editable: every reminder shows its date/time as a tappable row (native DatePicker); every item can get or change a date (Add date / Due date) in Item detail.
 - Files: Item detail shows all pages/attachments; tapping opens a full-screen viewer (swipe between pages, pinch-zoom, PDFs via PDFKit, Share/Save to Files).
-- **Ask Palmy (chat)** = find and ask. Opens as a full-screen cover from the Ask bar on Today, a Palmy-says bubble, or the drawer. Conversation design from `docs/design/mockups/v4-home-chat.html` (frames 2, 3, 5), no "+" in its composer. Details: direction doc "Round 5 overrides".
-- Stack push for Item detail, sheets for Voice and Capture flows. Native back gesture.
+- **Ask Palmy (chat)** = find and ask. Opens as a full-screen cover from the Ask bar on Today, a Palmy-says bubble, or Library's last row. Conversation design from `docs/design/mockups/v4-home-chat.html` (frames 2, 3, 5), no "+" in its composer. Details: direction doc "Round 5 overrides".
+- Stack push for Item detail, Reminders (from the bell), Settings and Account (from the drawer); sheet for the capture session. Native back gesture.
 
 ## Facts vs. ideas
 - Real: everything shown comes from the user's own captured data. Demo data (DEBUG only) mirrors the mockup content.

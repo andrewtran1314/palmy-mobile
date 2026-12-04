@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import VisionKit
 import UserNotifications
 import GRDB
@@ -382,6 +383,16 @@ struct RootView: View {
         if args.contains("-PalmyOpenType") { sessionEntry = .type }
         if args.contains("-PalmyShareTest") { showShareSheet = true }
         if args.contains("-PalmyOpenVoice") { sessionEntry = .listen }
+        if args.contains("-PalmySessionPhoto") {
+            let img = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
+                .image { ctx in
+                    UIColor.systemOrange.setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+                }
+            if let data = img.jpegData(compressionQuality: 0.9) {
+                sessionEntry = .attached(images: [data], pdfs: [], source: .photo)
+            }
+        }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
             || args.contains("-PalmyAskListening") { showAsk = true }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1) {
