@@ -248,51 +248,59 @@ struct RootView: View {
         }
     }
 
-    /// Bottom chrome: the floating mic centered 12pt above the tab bar. The
-    /// mic hides on Notetaker and with the keyboard; the whole stack animates
-    /// out together (dockHidden).
+    /// Bottom chrome: one row 8pt above the safe area — the tab capsule on
+    /// the left, the round mic action button at its right end (visible on all
+    /// tabs). The whole row animates out with the keyboard (dockHidden).
     private var bottomChrome: some View {
-        VStack(spacing: 12) {
-            if tab != .notetaker {
-                FloatingMicButton(
-                    onMic: { sessionEntry = .listen },
-                    onVoiceHoldStart: {
-                        let t = SpeechTranscriber()
-                        if env.speechPermissionsGranted || t.isFake { t.start() }
-                        sessionTranscriber = t
-                        todayVM?.sessionListening = true
-                        sessionEntry = .hold
-                    },
-                    onVoiceHoldMove: { _ in },
-                    onVoiceHoldEnd: { cancelled in
-                        // Presenting the sheet cancels the touch, so this
-                        // fires on release *or* on the modal covering it —
-                        // either way the take ends and the sheet stays open.
-                        let t = sessionTranscriber
-                        sessionTranscriber = nil
-                        todayVM?.sessionListening = false
-                        t?.stop()
-                        if cancelled {
-                            // Slid left: discard the take and the session.
-                            sessionEntry = nil
-                        }
-                    }
-                )
-            }
+        HStack(alignment: .center, spacing: 10) {
             PalmyTabBar(tab: Binding(get: { tab }, set: { tab = $0 }))
-                .padding(.horizontal, PalmyTheme.Spacing.md)
+            FloatingMicButton(
+                listening: Self.micListeningArg,
+                onMic: { sessionEntry = .listen },
+                onVoiceHoldStart: {
+                    let t = SpeechTranscriber()
+                    if env.speechPermissionsGranted || t.isFake { t.start() }
+                    sessionTranscriber = t
+                    todayVM?.sessionListening = true
+                    sessionEntry = .hold
+                },
+                onVoiceHoldMove: { _ in },
+                onVoiceHoldEnd: { cancelled in
+                    // Presenting the sheet cancels the touch, so this
+                    // fires on release *or* on the modal covering it —
+                    // either way the take ends and the sheet stays open.
+                    let t = sessionTranscriber
+                    sessionTranscriber = nil
+                    todayVM?.sessionListening = false
+                    t?.stop()
+                    if cancelled {
+                        // Slid left: discard the take and the session.
+                        sessionEntry = nil
+                    }
+                }
+            )
         }
+        .padding(.horizontal, PalmyTheme.Spacing.md)
         .padding(.bottom, 8)
         .opacity(dockHidden ? 0 : 1)
         .offset(y: dockHidden ? 20 : 0)
         .allowsHitTesting(!dockHidden)
     }
 
-    /// Just above the floating mic: the paste chip and the save toast sit
-    /// centered over the bar + mic stack.
+    /// DEBUG: `-PalmyMicListening` forces the mic's pressed/listening state
+    /// so it can be screenshotted without opening a session.
+    private static var micListeningArg: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-PalmyMicListening")
+        #else
+        false
+        #endif
+    }
+
+    /// The paste chip and the save toast sit centered 8pt above the row.
     private var overlayBottomPad: CGFloat {
-        // 8 below the bar + ~62 bar + 12 gap + 60 mic + 12 gap
-        8 + 62 + 12 + 60 + 12
+        // 8 below the row + 60 row + 8 gap
+        8 + 60 + 8
     }
 
     @ViewBuilder private var tabContent: some View {

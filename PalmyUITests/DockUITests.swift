@@ -1,6 +1,6 @@
 import XCTest
 
-/// v7 bottom tab bar + floating mic + account drawer — screenshots.
+/// v8 bottom row: tab capsule + in-row mic action + account drawer — shots.
 final class DockUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -8,7 +8,7 @@ final class DockUITests: XCTestCase {
 
     private var shotDir: URL {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]
-            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots/v7-tabbar")
+            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots/v8-tabbar")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -29,8 +29,8 @@ final class DockUITests: XCTestCase {
         return app
     }
 
-    /// Tab bar: Home · Library · Notetaker; floating mic over the bar; home
-    /// header: avatar, date, bell.
+    /// Tab capsule: Home · Library · Notetaker; mic action at the row's right
+    /// end; home header: avatar, date, bell.
     func testBarLightAndDark() throws {
         var app = launch(style: "Light")
         for tab in ["Home", "Library", "Notetaker"] {
@@ -51,8 +51,8 @@ final class DockUITests: XCTestCase {
     }
 
     /// Tabs switch; the bell pushes Reminders from both Home and Library with
-    /// the overdue count; the mic is hidden on Notetaker; Library keeps its
-    /// own header.
+    /// the overdue count; the mic stays visible on every tab; Library keeps
+    /// its own header.
     func testTabsAndBell() throws {
         let app = launch(style: "Light")
         XCTAssertTrue(app.buttons["homeBell"].firstMatch.waitForExistence(timeout: 15))
@@ -78,11 +78,11 @@ final class DockUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.staticTexts["Library"].firstMatch.waitForExistence(timeout: 5))
 
-        // Notetaker: placeholder copy, mic hidden.
+        // Notetaker: placeholder copy, mic still present (opens a capture).
         app.buttons["Notetaker"].tap()
         XCTAssertTrue(app.staticTexts["Meeting notes are coming"]
             .waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Talk to Palmy"].exists)
+        XCTAssertTrue(app.buttons["Talk to Palmy"].exists)
         sleep(1)
         shoot("notetaker-light.png")
 
@@ -211,6 +211,16 @@ final class DockUITests: XCTestCase {
         app.buttons["sessionSend"].tap()
         sleep(1)
         shoot("session-vi-light.png")
+        app.terminate()
+    }
+
+    /// Forced listening state (-PalmyMicListening): accentFoot fill + pressed
+    /// scale, no session opens.
+    func testMicPressedShot() throws {
+        let app = launch(style: "Light", extra: ["-PalmyMicListening"])
+        XCTAssertTrue(app.buttons["Talk to Palmy"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("mic-pressed-light.png")
         app.terminate()
     }
 

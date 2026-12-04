@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// v7 navigation: bottom tab bar (custom, not TabView chrome) + a floating
-/// mic above it. Tabs: Home, Library, Notetaker (placeholder).
+/// v8 navigation: bottom row = tab capsule (Home, Library, Notetaker) + a
+/// round mic action button at its right end, iOS 26 style.
 enum PalmyTab: String, CaseIterable {
     case home, library, notetaker
 
@@ -55,11 +55,12 @@ struct PalmyTabBar: View {
     }
 }
 
-/// 60pt accent circle over the tab bar: tap → listening session, hold →
-/// hold-to-talk (same DragGesture as the old dock mic — a Button can't carry
-/// the hold). The Palmy leaf sprout sways gently while held.
+/// Round accent action button at the right end of the bottom row, matching
+/// the capsule's height: tap → listening session, hold → hold-to-talk (same
+/// DragGesture as the old dock mic — a Button can't carry the hold). While
+/// listening or held the fill shifts to accentFoot and it scales down a touch.
 struct FloatingMicButton: View {
-    /// Driven by the caller while a hold is in progress (sprout sway).
+    /// Driven by the caller while a hold is in progress.
     var listening = false
     var onMic: () -> Void = {}
     var onVoiceHoldStart: () -> Void = {}
@@ -70,24 +71,20 @@ struct FloatingMicButton: View {
     @State private var pressStart: Date?
     @State private var holding = false
     @State private var holdTask: Task<Void, Never>?
-    @State private var sway = false
+
+    private var pressed: Bool { holding || listening }
 
     var body: some View {
-        PalmyIcon(.mic, size: 28)
+        PalmyIcon(.mic, size: 26)
             .foregroundStyle(PalmyTheme.onAccent)
             .frame(width: 60, height: 60)
-            .background(holding ? PalmyTheme.accentFoot : PalmyTheme.accent,
+            .background(pressed ? PalmyTheme.accentFoot : PalmyTheme.accent,
                         in: Circle())
-            .background(Circle().fill(PalmyTheme.bg).padding(-4))
-            .overlay(alignment: .topLeading) {
-                LeafSprout(size: 30)
-                    .rotationEffect(.degrees(swaying ? 6 : 0),
-                                    anchor: UnitPoint(x: 1, y: 1))
-                    .offset(x: 7, y: -13)
-            }
-            .shadow(color: PalmyTheme.fg.opacity(0.12), radius: 8, x: 0, y: 3)
+            .overlay(Circle().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            .shadow(color: PalmyTheme.fg.opacity(0.06), radius: 1, x: 0, y: 1)
+            .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.15), value: pressed)
             .contentShape(Circle())
-            .onChange(of: holding) { _, h in sway = h }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Talk to Palmy")
             .accessibilityHint("Opens a capture. Add photos or files inside.")
@@ -123,43 +120,6 @@ struct FloatingMicButton: View {
             )
     }
 
-    private var swaying: Bool {
-        (holding || listening) && !reduceMotion
-    }
-}
-
-/// The mascot's palm sprout on its own — same stem + leaf paths as PalmyMascot
-/// (120-unit space, leaf bbox x24–60 · y7–26), accent leaf, ink stroke.
-struct LeafSprout: View {
-    var size: CGFloat = 18
-
-    var body: some View {
-        Canvas { ctx, s in
-            let k = s.width / 36
-            ctx.scaleBy(x: k, y: k)
-            ctx.translateBy(x: -24, y: -7)
-            var stem = Path()
-            stem.move(to: CGPoint(x: 60, y: 26))
-            stem.addCurve(to: CGPoint(x: 54, y: 13),
-                          control1: CGPoint(x: 59, y: 21),
-                          control2: CGPoint(x: 57, y: 17))
-            ctx.stroke(stem, with: .color(PalmyTheme.fg),
-                       style: StrokeStyle(lineWidth: 3, lineCap: .round))
-            var leaf = Path()
-            leaf.move(to: CGPoint(x: 54, y: 14))
-            leaf.addCurve(to: CGPoint(x: 24, y: 20),
-                          control1: CGPoint(x: 45, y: 7),
-                          control2: CGPoint(x: 32, y: 9))
-            leaf.addCurve(to: CGPoint(x: 54, y: 14),
-                          control1: CGPoint(x: 35, y: 24),
-                          control2: CGPoint(x: 50, y: 21))
-            leaf.closeSubpath()
-            ctx.fill(leaf, with: .color(PalmyTheme.accent))
-            ctx.stroke(leaf, with: .color(PalmyTheme.fg), lineWidth: 1.5)
-        }
-        .frame(width: size, height: size * 19 / 36)
-        .accessibilityHidden(true)
-    }
 }
 
 /// Shared top header for the three tabs: Palmy avatar → drawer, a center
