@@ -354,10 +354,11 @@ struct RootView: View {
             }
     }
 
-    /// Dock gets out of the way while the keyboard is up or the All tab's
-    /// search field is focused.
+    /// Dock gets out of the way only while the keyboard is up — a search field
+    /// that stays focused after the keyboard is dismissed must not strand the
+    /// user without the tab bar.
     private var dockHidden: Bool {
-        keyboardVisible || (tab == .library && libraryVM?.searchFocused == true)
+        keyboardVisible
     }
 
     /// Clipboard sniffing (has* flags only) — the chip reappears whenever the

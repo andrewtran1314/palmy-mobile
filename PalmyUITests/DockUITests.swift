@@ -259,3 +259,25 @@ final class DockUITests: XCTestCase {
         app.terminate()
     }
 }
+
+extension DockUITests {
+    /// Library search that stays focused after an interactive keyboard
+    /// dismiss must not strand the user without the tab bar.
+    func testLibrarySearchFocusKeepsTabBar() throws {
+        let app = launch(style: "Light", extra: ["-PalmyOpenSection", "library"])
+        let field = app.textFields["Search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // Interactive keyboard dismissal: pull down on the results list.
+        let list = app.scrollViews.element(boundBy: 1)
+        list.swipeDown(velocity: .slow)
+        list.swipeDown(velocity: .slow)
+        let home = app.buttons["Home"]
+        XCTAssertTrue(home.waitForExistence(timeout: 5), "tab bar must stay visible")
+        XCTAssertTrue(home.isHittable)
+        home.tap()
+        XCTAssertTrue(app.staticTexts["This week"].waitForExistence(timeout: 5))
+        app.terminate()
+    }
+}
