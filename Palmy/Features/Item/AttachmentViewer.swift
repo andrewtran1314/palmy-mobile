@@ -39,14 +39,8 @@ struct AttachmentViewer: View {
     }
 
     private func resolve(_ a: Attachment) -> URL? {
-        let stored = URL(fileURLWithPath: a.localPath)
-        if FileManager.default.fileExists(atPath: stored.path) { return stored }
         guard let filesDir else { return nil }
-        let nested = filesDir.appendingPathComponent(a.itemId.uuidString)
-            .appendingPathComponent(stored.lastPathComponent)
-        if FileManager.default.fileExists(atPath: nested.path) { return nested }
-        let flat = filesDir.appendingPathComponent(stored.lastPathComponent)
-        return FileManager.default.fileExists(atPath: flat.path) ? flat : nil
+        return a.fileURL(filesDir: filesDir)
     }
 
     private var currentContentType: UTType {

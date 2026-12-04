@@ -142,23 +142,18 @@ final class ItemDetailViewModel {
         attachments.first { $0.mime == "application/pdf" }
     }
 
-    /// Absolute file URL for an attachment, with filesDir fallback for stale
-    /// absolute paths (containers move on reinstall/restore).
+    /// File URL for an attachment — stored paths are relative to filesDir;
+    /// legacy absolute rows re-anchor under it.
     func resolvedURL(_ a: Attachment) -> URL? {
-        let stored = URL(fileURLWithPath: a.localPath)
-        if FileManager.default.fileExists(atPath: stored.path) { return stored }
         guard let filesDir else { return nil }
-        let nested = filesDir.appendingPathComponent(a.itemId.uuidString)
-            .appendingPathComponent(stored.lastPathComponent)
-        if FileManager.default.fileExists(atPath: nested.path) { return nested }
-        let flat = filesDir.appendingPathComponent(stored.lastPathComponent)
-        return FileManager.default.fileExists(atPath: flat.path) ? flat : nil
+        return a.fileURL(filesDir: filesDir)
     }
 
     /// Downscaled preview, generated once and cached on disk; the path is
-    /// persisted on the attachment row (`thumbnailPath`).
+    /// persisted on the attachment row (`thumbnailPath`), relative to filesDir.
     func thumbnail(for a: Attachment) -> UIImage? {
-        if let p = a.thumbnailPath, let img = UIImage(contentsOfFile: p) { return img }
+        if let filesDir, let thumbURL = a.thumbURL(filesDir: filesDir),
+           let img = UIImage(contentsOfFile: thumbURL.path) { return img }
         guard let url = resolvedURL(a) else { return nil }
         let thumbURL = url.deletingLastPathComponent()
             .appendingPathComponent("\(a.id.uuidString)-thumb.jpg")
@@ -174,9 +169,10 @@ final class ItemDetailViewModel {
     }
 
     private func persistThumbnailPath(_ a: Attachment, _ url: URL) {
-        guard a.thumbnailPath != url.path else { return }
+        let rel = filesDir.map { Attachment.relativize(url, filesDir: $0) } ?? url.path
+        guard a.thumbnailPath != rel else { return }
         var copy = a
-        copy.thumbnailPath = url.path
+        copy.thumbnailPath = rel
         copy.updatedAt = now()
         try? db.queue.write { d in try copy.update(d) }
     }
@@ -192,13 +188,8 @@ final class ItemDetailViewModel {
     }
 
     var firstImageData: Data? {
-        guard let path = self.attachments.first?.localPath else { return nil }
-        let stored = URL(fileURLWithPath: path)
-        if let data = try? Data(contentsOf: stored) { return data }
-        // Paths are absolute; containers move on reinstall/restore — retry by
-        // file name under the current filesDir.
-        guard let filesDir else { return nil }
-        return try? Data(contentsOf: filesDir.appendingPathComponent(stored.lastPathComponent))
+        guard let a = attachments.first, let filesDir else { return nil }
+        return try? Data(contentsOf: a.fileURL(filesDir: filesDir))
     }
 
     func saveField(_ field: ExtractedField, newValue: String) async throws {

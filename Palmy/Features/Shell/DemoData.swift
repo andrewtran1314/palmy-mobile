@@ -250,7 +250,7 @@ enum DemoData {
         let path = filesDir.appendingPathComponent(name)
         do { try data.write(to: path) } catch { return nil }
         return Attachment(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                          deviceId: deviceId, itemId: itemId, localPath: path.path,
+                          deviceId: deviceId, itemId: itemId, localPath: name,
                           mime: "image/png", byteSize: data.count,
                           sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
                           pageIndex: pageIndex, thumbnailPath: nil, remoteKey: nil)
@@ -285,7 +285,7 @@ enum DemoData {
         let path = filesDir.appendingPathComponent(name)
         do { try data.write(to: path) } catch { return nil }
         return Attachment(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                          deviceId: deviceId, itemId: itemId, localPath: path.path,
+                          deviceId: deviceId, itemId: itemId, localPath: name,
                           mime: "application/pdf", byteSize: data.count,
                           sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
                           pageIndex: -1, thumbnailPath: nil, remoteKey: nil)

@@ -41,8 +41,10 @@ final class CaptureTests: XCTestCase {
         let item = try await capture.capture(images: [Data([1]), Data([2]), Data([3])], source: .camera)
         let attachments = try await repo.attachments(itemId: item.id)
         XCTAssertEqual(attachments.map(\.pageIndex), [0, 1, 2])
+        let filesDir = await capture.filesDir
         for a in attachments {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: a.localPath))
+            XCTAssertTrue(FileManager.default.fileExists(
+                atPath: a.fileURL(filesDir: filesDir).path))
             XCTAssertEqual(a.sha256.count, 64)
         }
     }

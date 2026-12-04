@@ -102,6 +102,7 @@ final class LibraryViewModel {
     var searchFocused = false
 
     let db: PalmyDatabase
+    private let filesDir: URL?
     private let now: () -> Date
     private let calendar: Calendar
     let debounceInterval: TimeInterval
@@ -109,8 +110,10 @@ final class LibraryViewModel {
     private var cancellable: DatabaseCancellable?
 
     init(db: PalmyDatabase, now: @escaping () -> Date = Date.init,
-         calendar: Calendar = .current, debounceInterval: TimeInterval = 0.15) {
+         calendar: Calendar = .current, debounceInterval: TimeInterval = 0.15,
+         filesDir: URL? = nil) {
         self.db = db
+        self.filesDir = filesDir
         self.now = now
         self.calendar = calendar
         self.debounceInterval = debounceInterval
@@ -164,14 +167,14 @@ final class LibraryViewModel {
                 var pdfs = Set<UUID>()
                 for a in attachments {
                     if a.mime == "application/pdf" { pdfs.insert(a.itemId); continue }
-                    if a.pageIndex == 0, thumbs[a.itemId] == nil {
+                    if a.pageIndex == 0, thumbs[a.itemId] == nil, let filesDir {
                         // Prefer the stored thumbnail; downsample the original
                         // via ImageIO so rows never hold full-res images.
-                        if let thumbPath = a.thumbnailPath,
-                           let data = try? Data(contentsOf: URL(fileURLWithPath: thumbPath)) {
+                        if let thumbURL = a.thumbURL(filesDir: filesDir),
+                           let data = try? Data(contentsOf: thumbURL) {
                             thumbs[a.itemId] = data
                         } else if let data = ImageCompressor.thumbnailData(
-                            at: URL(fileURLWithPath: a.localPath), maxPixel: 192) {
+                            at: a.fileURL(filesDir: filesDir), maxPixel: 192) {
                             thumbs[a.itemId] = data
                         }
                     }

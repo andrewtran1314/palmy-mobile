@@ -190,7 +190,8 @@ struct RootView: View {
                 rvm.start()
             }
             if libraryVM == nil {
-                let lvm = LibraryViewModel(db: env.db, now: env.now)
+                let lvm = LibraryViewModel(db: env.db, now: env.now,
+                                           filesDir: env.filesDir)
                 libraryVM = lvm
                 lvm.start()
             }

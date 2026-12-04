@@ -37,9 +37,10 @@ final class FileViewerTests: XCTestCase {
         }
         let pdf = try XCTUnwrap(attachments.first { $0.mime == "application/pdf" })
         XCTAssertEqual(pdf.byteSize, pdfData.count)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: pdf.localPath))
+        let pdfURL = pdf.fileURL(filesDir: env.filesDir)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pdfURL.path))
         XCTAssertEqual(try XCTUnwrap(
-            try? Data(contentsOf: URL(fileURLWithPath: pdf.localPath))).count,
+            try? Data(contentsOf: pdfURL)).count,
             pdfData.count)
     }
 
@@ -73,7 +74,8 @@ final class FileViewerTests: XCTestCase {
             try Attachment.fetchOne(d, key: attachment.id)
         }
         let thumbPath = try XCTUnwrap(stored?.thumbnailPath)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: thumbPath))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: env.filesDir.appendingPathComponent(thumbPath).path))
 
         // Cache survives the original file being deleted.
         try FileManager.default.removeItem(at: file)

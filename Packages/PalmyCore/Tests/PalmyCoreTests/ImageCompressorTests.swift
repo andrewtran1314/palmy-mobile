@@ -148,11 +148,13 @@ final class ImageCompressorTests: XCTestCase {
                        "OCR must see the incoming full-resolution data")
         XCTAssertEqual(a.mime, "image/jpeg")
         XCTAssertLessThan(a.byteSize, original.count)
+        XCTAssertEqual(a.localPath, "\(item.id.uuidString)/0.jpg",
+                       "stored paths are relative to filesDir")
         XCTAssertEqual(a.sha256, CaptureService.sha256Hex(
-            try Data(contentsOf: URL(fileURLWithPath: a.localPath))))
-        let thumbPath = try XCTUnwrap(a.thumbnailPath as String?)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: thumbPath))
-        let thumbData = try Data(contentsOf: URL(fileURLWithPath: thumbPath))
+            try Data(contentsOf: a.fileURL(filesDir: filesDir))))
+        let thumbURL = try XCTUnwrap(a.thumbURL(filesDir: filesDir))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: thumbURL.path))
+        let thumbData = try Data(contentsOf: thumbURL)
         XCTAssertLessThan(thumbData.count, a.byteSize)
     }
 
@@ -163,16 +165,17 @@ final class ImageCompressorTests: XCTestCase {
                                validator: ExtractionValidator(), now: { Date() },
                                dailyCap: 50)
         let ocr = RecordingOCR()
+        let filesDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
         let svc = CaptureService(repo: repo, ocr: ocr, queue: queue, deviceId: "dev",
-                                 filesDir: FileManager.default.temporaryDirectory
-                                    .appendingPathComponent(UUID().uuidString))
+                                 filesDir: filesDir)
         let raw = Data([0x01, 0x02, 0x03])
         let item = try await svc.capture(images: [raw], source: .camera)
         let list = try await repo.attachments(itemId: item.id)
         let a = try XCTUnwrap(list.first as Attachment?)
         XCTAssertEqual(a.mime, "application/octet-stream")
         XCTAssertNil(a.thumbnailPath)
-        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: a.localPath)), raw)
+        XCTAssertEqual(try Data(contentsOf: a.fileURL(filesDir: filesDir)), raw)
     }
 
     // MARK: - migration
@@ -201,17 +204,21 @@ final class ImageCompressorTests: XCTestCase {
         let aId = a.id
         try await db.queue.write { d in try a.insert(d) }
 
-        let migrated = await AttachmentImageMigration.run(db: db, defaults: nil)
+        let migrated = await AttachmentImageMigration.run(db: db, filesDir: dir,
+                                                          defaults: nil)
         XCTAssertEqual(migrated, 1)
         let fetched = try await db.queue.read { d in
             try Attachment.fetchOne(d, key: aId) }
         let after = try XCTUnwrap(fetched)
         XCTAssertLessThan(after.byteSize, original.count)
+        XCTAssertEqual(after.localPath, "0.jpg",
+                       "absolute path rewritten relative to filesDir")
         let thumb = try XCTUnwrap(after.thumbnailPath)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: thumb))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(thumb).path))
 
-        // Second run: thumbnailPath set + size under the cap → nothing to do.
-        let again = await AttachmentImageMigration.run(db: db, defaults: nil)
+        // Second run: relative path + thumbnail + size under the cap → no-op.
+        let again = await AttachmentImageMigration.run(db: db, filesDir: dir,
+                                                       defaults: nil)
         XCTAssertEqual(again, 0)
     }
 
@@ -248,9 +255,10 @@ final class ImageCompressorTests: XCTestCase {
         let healed = try await db.queue.read { d in
             try Attachment.fetchOne(d, key: aId) }
         let after = try XCTUnwrap(healed)
-        XCTAssertEqual(after.localPath, file.path)
+        XCTAssertEqual(after.localPath, "\(item.id.uuidString)/0.jpg")
         XCTAssertLessThan(after.byteSize, original.count)
         XCTAssertNotNil(after.thumbnailPath)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: after.thumbnailPath!))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: after.fileURL(filesDir: filesDir).path))
     }
 }

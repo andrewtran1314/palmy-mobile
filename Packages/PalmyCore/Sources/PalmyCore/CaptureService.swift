@@ -281,13 +281,15 @@ public struct CaptureService: Sendable {
         }
     }
 
+    /// Writes under `<filesDir>/<itemId>/<name>` and returns the path RELATIVE
+    /// to filesDir — absolute paths die when the container UUID changes.
     private func saveFile(_ data: Data, itemId: UUID, pageIndex: Int,
                           ext: String = "jpg", name: String? = nil) throws -> String {
         let dir = filesDir.appendingPathComponent(itemId.uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let path = dir.appendingPathComponent("\(name ?? String(pageIndex)).\(ext)")
-        try data.write(to: path)
-        return path.path
+        let filename = "\(name ?? String(pageIndex)).\(ext)"
+        try data.write(to: dir.appendingPathComponent(filename))
+        return Attachment.relativePath(itemId: itemId, name: filename)
     }
 
     static func normalizedText(_ s: String) -> String {
