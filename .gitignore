@@ -7,3 +7,6 @@ node_modules/
 .remember/
 DerivedData/
 .DS_Store
+
+build/
+.swiftpm/
