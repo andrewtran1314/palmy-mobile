@@ -50,7 +50,7 @@ Marigold mochi body (≈1.1× wide, flat bottom, two small feet), palm-leaf spro
 - Dates are always user-editable: every reminder shows its date/time as a tappable row (native DatePicker); every item can get or change a date (Add date / Due date) in Item detail.
 - Files: Item detail shows all pages/attachments; tapping opens a full-screen viewer (swipe between pages, pinch-zoom, PDFs via PDFKit, Share/Save to Files).
 - **Ask Palmy (chat)** = find and ask. Opens as a full-screen cover from the Ask bar on Today, a Palmy-says bubble, or Library's last row. Conversation design from `docs/design/mockups/v4-home-chat.html` (frames 2, 3, 5), no "+" in its composer. Details: direction doc "Round 5 overrides".
-- **Notetaker tab** (placeholder): header "Notetaker", centered listening mascot 120, "Meeting notes are coming", body copy, accentSoft "Coming soon" pill. The mic is hidden here — it gets its own record button later.
+- **Notetaker tab** (placeholder): header "Notetaker", centered listening mascot 120, "Meeting notes are coming", body copy, accentSoft "Coming soon" pill. The mic is hidden here — it gets its own record button later. Planned next phase: recording with a Live Activity on the Dynamic Island and Lock Screen (pause/stop, latest line, "notes ready") — see `docs/design/notetaker-live-activity.md`.
 - Stack push for Item detail, Reminders (from the bell), Settings and Account (from the drawer); sheet for the capture session. Native back gesture.
 
 ## Facts vs. ideas
