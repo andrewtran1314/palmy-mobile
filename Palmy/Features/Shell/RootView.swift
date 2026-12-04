@@ -36,11 +36,6 @@ struct RootView: View {
     @State private var libraryVM: LibraryViewModel?
     @State private var showShareSheet = false
     @State private var keyboardVisible = false
-    /// Contextual paste chip.
-    @State private var clipboardKind: PasteChipKind?
-    @State private var clipboardChangeCount = 0
-    @State private var dismissedClipboardCount = 0
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
@@ -72,18 +67,6 @@ struct RootView: View {
                                         : .opacity.combined(with: .move(edge: .bottom)))
                     }
 
-                    if let kind = clipboardKind, !dockHidden, sessionEntry == nil {
-                        PasteChip(kind: kind,
-                                  onSave: { payload in
-                                      sessionEntry = .pasted(payload)
-                                      dismissPasteChip()
-                                  },
-                                  onClose: dismissPasteChip)
-                            .padding(.bottom, overlayBottomPad)
-                            .transition(reduceMotion
-                                        ? .opacity
-                                        : .opacity.combined(with: .move(edge: .bottom)))
-                    }
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $detailItemId) { id in
@@ -146,14 +129,6 @@ struct RootView: View {
             for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
-        .onReceive(NotificationCenter.default.publisher(
-            for: UIPasteboard.changedNotification)) { _ in
-            refreshClipboard()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refreshClipboard() }
-        }
-        .animation(.easeOut(duration: 0.2), value: clipboardKind != nil)
         .animation(.easeOut(duration: 0.2), value: savedToast != nil)
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
@@ -224,7 +199,6 @@ struct RootView: View {
             #endif
         }
         .onAppear {
-            refreshClipboard()
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
@@ -366,32 +340,6 @@ struct RootView: View {
     /// user without the tab bar.
     private var dockHidden: Bool {
         keyboardVisible
-    }
-
-    /// Clipboard sniffing (has* flags only) — the chip reappears whenever the
-    /// changeCount moves past the one the user dismissed.
-    private func refreshClipboard() {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-PalmyNoPasteChip") {
-            clipboardKind = nil
-            return
-        }
-        #endif
-        let pb = UIPasteboard.general
-        let kind: PasteChipKind? = pb.hasURLs ? .link
-            : pb.hasStrings ? .text
-            : pb.hasImages ? .image : nil
-        if let kind, pb.changeCount != dismissedClipboardCount {
-            clipboardKind = kind
-            clipboardChangeCount = pb.changeCount
-        } else {
-            clipboardKind = nil
-        }
-    }
-
-    private func dismissPasteChip() {
-        dismissedClipboardCount = clipboardChangeCount
-        clipboardKind = nil
     }
 
     private func openDrawer() {
