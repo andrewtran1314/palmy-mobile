@@ -24,7 +24,6 @@ struct ItemDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                titleBlock
                 VStack(spacing: -14) {
                     card
                     palmyPeek
@@ -136,8 +135,8 @@ struct ItemDetailView: View {
     @State private var showOriginal = false
 
     /// "✨ Palmy tidied this · Show original" — expands the raw text when the
-    /// item carries an `originalText` field.
-    @ViewBuilder private var titleBlock: some View {
+    /// item carries an `originalText` field. Sits in the card under the body.
+    @ViewBuilder private var tidiedBlock: some View {
         if let original = viewModel.fields.value("originalText")?.value {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
@@ -205,6 +204,15 @@ struct ItemDetailView: View {
             }
             Perforation()
                 .padding(.vertical, 14)
+            if let body = viewModel.bodyText {
+                Text(body)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 10)
+            }
+            tidiedBlock
             ForEach(viewModel.displayRows, id: \.field.id) { row in
                 Button { editingField = row.field } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -247,7 +255,7 @@ struct ItemDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add due date")
             }
-            if viewModel.displayRows.isEmpty {
+            if viewModel.bodyText == nil && viewModel.displayRows.isEmpty {
                 Text(viewModel.item.rawText.isEmpty ? String(localized: "No fields yet.") : viewModel.item.rawText)
                     .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fgMuted)
@@ -351,11 +359,14 @@ struct ItemDetailView: View {
 
     private var dots: String { String(repeating: "·", count: 40) }
 
-    /// "Fri, 4 Dec · 23:20" — locale-aware absolute stamp under the title.
+    /// "Fri, 4 Dec · 23:20" — locale-aware absolute stamp under the title,
+    /// plus the take length for voice notes ("… · 0:18").
     private var addedLine: String {
         let d = viewModel.item.createdAt
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        var line = d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
             + " · " + d.formatted(.dateTime.hour().minute())
+        if let dur = viewModel.voiceDuration { line += " · \(dur)" }
+        return line
     }
 
     private var sourceIcon: PalmyIconName {

@@ -76,6 +76,40 @@ final class EditableDatesTests: XCTestCase {
         XCTAssertEqual(suggested.anchorFieldKey, "dueDate")
     }
 
+    /// Bookkeeping fields (durationSeconds, originalText) never render as
+    /// card rows; a voice note surfaces its body text instead.
+    func testDisplayRowsHidesInternalKeys() async throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let item = Item(id: UUID(), createdAt: fixedNow, updatedAt: fixedNow,
+                        deletedAt: nil, deviceId: "dev", source: .voice, kind: .note,
+                        title: "Voice note", summary: "",
+                        rawText: "Ideas for the weekend market list",
+                        language: nil, status: .ready, contentHash: nil, duplicateOf: nil)
+        try repo.insert(item, attachments: [])
+        func mkField(_ key: String, _ value: String) -> ExtractedField {
+            ExtractedField(id: UUID(), createdAt: fixedNow, updatedAt: fixedNow,
+                           deletedAt: nil, deviceId: "dev", itemId: item.id,
+                           key: key, value: value, valueType: .text,
+                           confidence: 1, origin: .user)
+        }
+        try repo.setFields(itemId: item.id, [
+            mkField("durationSeconds", "18"),
+            mkField("originalText", "raw transcript"),
+            mkField("city", "Dalat"),
+        ])
+        let vm = ItemDetailViewModel(item: item, db: db, repo: repo,
+                                   now: { [fixedNow] in fixedNow })
+        vm.start()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.fieldRows.isEmpty && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertEqual(vm.displayRows.map(\.field.key), ["city"])
+        XCTAssertEqual(vm.bodyText, "Ideas for the weekend market list")
+        XCTAssertEqual(vm.voiceDuration, "0:18")
+    }
+
     /// Editing a reminder's date writes the new fireAt and keeps it scheduled,
     /// so the next reschedule picks it up.
     @MainActor

@@ -55,9 +55,38 @@ final class ItemDetailViewModel {
         fields.map { ($0, $0.confidence < Self.reviewThreshold) }
     }
 
+    /// Keys the app writes for its own bookkeeping — never rendered as rows.
+    static let internalKeys: Set<String> = ["durationSeconds", "originalText"]
+
     /// Rows shown in the card — the amount and vendor already appear in the header.
     var displayRows: [(field: ExtractedField, needsCheck: Bool)] {
-        fieldRows.filter { $0.field.key != "amount" && $0.field.key != "vendor" }
+        fieldRows.filter {
+            $0.field.key != "amount" && $0.field.key != "vendor"
+                && !Self.internalKeys.contains($0.field.key)
+        }
+    }
+
+    /// Body text inside the card for notes, and for typed/dictated items that
+    /// produced no extracted money or date fields. The AI-tidied summary wins
+    /// over the raw transcript.
+    var bodyText: String? {
+        let isNote = item.kind == .note ||
+            ((item.source == .voice || item.source == .text) && !hasMoneyOrDateFields)
+        guard isNote else { return nil }
+        let text = item.summary.isEmpty ? item.rawText : item.summary
+        return text.isEmpty ? nil : text
+    }
+
+    private var hasMoneyOrDateFields: Bool {
+        fields.contains { $0.key == "amount" || Self.dateKeys.contains($0.key) }
+    }
+
+    /// Voice takes store their length as a `durationSeconds` field — "0:18".
+    var voiceDuration: String? {
+        guard item.source == .voice,
+              let raw = fields.value("durationSeconds")?.value,
+              let seconds = Int(raw) else { return nil }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     func displayValue(for f: ExtractedField) -> String {

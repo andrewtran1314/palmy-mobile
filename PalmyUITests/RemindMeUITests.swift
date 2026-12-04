@@ -64,6 +64,19 @@ final class RemindMeUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Voice note detail: the transcript renders as body text, the take
+    /// length appears in the meta line, and no durationSeconds row leaks.
+    func testVoiceNoteBodyAndDuration() throws {
+        let app = launch(extra: ["-PalmyOpenItem", "Voice note"])
+        XCTAssertTrue(app.staticTexts["Ideas for the weekend market list"]
+            .waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS '0:18'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["durationSeconds"].exists)
+        XCTAssertFalse(app.buttons["field-durationSeconds"].exists)
+        app.terminate()
+    }
+
     /// A receipt without a due date shows "Add due date", opening the
     /// simplified sheet (no Type picker).
     func testBillAddDueDate() throws {
