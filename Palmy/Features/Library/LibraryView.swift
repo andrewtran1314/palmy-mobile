@@ -13,12 +13,16 @@ struct LibraryView: View {
 
     @FocusState private var searchFocused: Bool
     @State private var showDateSheet = false
+    @State private var showTagsSheet = false
+    @State private var tagQuery = ""
+    @State private var dateDetent: PresentationDetent = .medium
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             searchField
             if viewModel.allItemsCount > 0 { chipsRow }
+            if viewModel.isFiltering { summaryRow }
             content
         }
         .background(PalmyTheme.bg)
@@ -30,7 +34,16 @@ struct LibraryView: View {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyOpenDateFilter") {
                 viewModel.dateFilter = .custom
+                dateDetent = .large
                 showDateSheet = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-PalmyOpenTagsFilter") {
+                showTagsSheet = true
+            }
+            if ProcessInfo.processInfo.arguments.contains("-PalmyFilteredLibrary") {
+                viewModel.dateFilter = .thisMonth
+                viewModel.typeFilter = .bills
+                viewModel.selectedTags = ["coffee"]
             }
             #endif
         }
@@ -39,6 +52,10 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $showDateSheet) {
             dateFilterSheet
+                .presentationDetents([.medium, .large], selection: $dateDetent)
+        }
+        .sheet(isPresented: $showTagsSheet) {
+            allTagsSheet
                 .presentationDetents([.medium, .large])
         }
     }
@@ -105,35 +122,120 @@ struct LibraryView: View {
 
     // MARK: - filter chips
 
+    /// Order: date, type, selected tags, unselected top tags, "All tags" —
+    /// active filters are always first so they never scroll out of reach.
     private var chipsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button {
-                    showDateSheet = true
-                } label: {
-                    chipLabel(dateChipTitle, filled: viewModel.dateFilter != .any,
-                              chevron: true)
+                dateChip
+                typeChip
+                ForEach(viewModel.selectedTags.sorted(), id: \.self) { tag in
+                    filledChip(tag) {
+                        viewModel.selectedTags.remove(tag)
+                    }
+                    .accessibilityLabel("Tag \(tag)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Filter by date")
-                ForEach(viewModel.topTags, id: \.self) { tag in
-                    Button {
-                        if viewModel.selectedTags.contains(tag) {
-                            viewModel.selectedTags.remove(tag)
-                        } else {
-                            viewModel.selectedTags.insert(tag)
-                        }
-                    } label: {
-                        chipLabel(tag, filled: viewModel.selectedTags.contains(tag))
+                ForEach(viewModel.topTags.filter { !viewModel.selectedTags.contains($0) },
+                        id: \.self) { tag in
+                    Button { viewModel.selectedTags.insert(tag) } label: {
+                        chipLabel(tag, filled: false)
+                            .filledChipBackground(false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Tag \(tag)")
+                }
+                if !viewModel.allTagCounts.isEmpty {
+                    Button { showTagsSheet = true } label: {
+                        chipLabel(String(localized: "All tags"), filled: false, chevron: true)
+                            .filledChipBackground(false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("All tags")
                 }
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.vertical, 4)
         }
         .padding(.top, PalmyTheme.Spacing.sm)
+    }
+
+    private var dateChip: some View {
+        let filled = viewModel.dateFilter != .any
+        return HStack(spacing: 0) {
+            Button {
+                dateDetent = viewModel.dateFilter == .custom ? .large : .medium
+                showDateSheet = true
+            } label: {
+                chipLabel(dateChipTitle, filled: filled, chevron: !filled)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Filter by date")
+            if filled {
+                chipClear { viewModel.dateFilter = .any }
+                    .accessibilityLabel("Clear date filter")
+            }
+        }
+        .filledChipBackground(filled)
+    }
+
+    private var typeChip: some View {
+        let filled = viewModel.typeFilter != .any
+        return HStack(spacing: 0) {
+            Menu {
+                // Picker-in-Menu renders the native checkmark on the selection.
+                Picker(selection: $viewModel.typeFilter) {
+                    ForEach(LibraryTypeFilter.allCases, id: \.self) { option in
+                        if option == .any || viewModel.count(for: option) > 0 {
+                            Label(option == .any ? String(localized: "All types")
+                                  : "\(option.title) · \(viewModel.count(for: option))",
+                                  image: option == .any ? "ic-library"
+                                        : "ic-\(option.icon.rawValue)")
+                                .tag(option)
+                        }
+                    }
+                } label: {
+                    EmptyView()
+                }
+                .accessibilityLabel("Filter by type")
+            } label: {
+                chipLabel(viewModel.typeFilter == .any
+                          ? String(localized: "Type")
+                          : viewModel.typeFilter.title,
+                          filled: filled, chevron: !filled)
+            }
+            .accessibilityLabel("Filter by type")
+            if filled {
+                chipClear { viewModel.typeFilter = .any }
+                    .accessibilityLabel("Clear type filter")
+            }
+        }
+        .filledChipBackground(filled)
+    }
+
+    /// A filled tag chip with its own inline clear button.
+    private func filledChip(_ title: String, clear: @escaping () -> Void) -> some View {
+        HStack(spacing: 0) {
+            Button(action: clear) {
+                chipLabel(title, filled: true)
+            }
+            .buttonStyle(.plain)
+            chipClear(action: clear)
+                .accessibilityLabel("Clear tag filter")
+        }
+        .filledChipBackground(true)
+    }
+
+    /// 12pt Solar close inside the chip; its own ≥44pt hit area.
+    private func chipClear(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            PalmyIcon(.close, size: 12)
+                .foregroundStyle(PalmyTheme.onAccent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, -16)
+        .padding(.vertical, -8)
     }
 
     private var dateChipTitle: String {
@@ -148,6 +250,8 @@ struct LibraryView: View {
         }
     }
 
+    /// Chip text (+chevron) — the capsule background is applied by
+    /// `filledChipBackground` so a clear button can live inside the same pill.
     private func chipLabel(_ title: String, filled: Bool, chevron: Bool = false) -> some View {
         HStack(spacing: 4) {
             Text(title)
@@ -157,11 +261,37 @@ struct LibraryView: View {
             }
         }
         .foregroundStyle(filled ? PalmyTheme.onAccent : PalmyTheme.fg)
-        .padding(.horizontal, 12).frame(height: 32)
-        .background(filled ? PalmyTheme.accent : PalmyTheme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(filled ? .clear : PalmyTheme.border, lineWidth: 0.5))
+        .padding(.leading, 12)
+        .padding(.trailing, filled ? 0 : 12)
+        .frame(height: 32)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+
+    // MARK: - summary row
+
+    /// Result count + one-tap reset, under the chips whenever something is
+    /// filtered or searched.
+    private var summaryRow: some View {
+        HStack {
+            Text(viewModel.items.count == 1
+                 ? String(localized: "1 result")
+                 : String(localized: "\(viewModel.items.count) results"))
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .tabular()
+            Spacer()
+            Button { viewModel.clearFilters() } label: {
+                Text("Clear filters")
+                    .font(PalmyFont.caption.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.accent)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear filters")
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.top, 2)
     }
 
     // MARK: - date sheet
@@ -190,6 +320,7 @@ struct LibraryView: View {
                 Section {
                     Button {
                         viewModel.dateFilter = .custom
+                        dateDetent = .large
                     } label: {
                         HStack {
                             Text("Custom range…")
@@ -206,6 +337,7 @@ struct LibraryView: View {
                         DatePicker("From", selection: $viewModel.customFrom,
                                    displayedComponents: .date)
                         DatePicker("To", selection: $viewModel.customTo,
+                                   in: viewModel.customFrom...,
                                    displayedComponents: .date)
                     }
                 }
@@ -213,11 +345,80 @@ struct LibraryView: View {
             .navigationTitle("When")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Clear") {
+                        viewModel.dateFilter = .any
+                        showDateSheet = false
+                    }
+                    .accessibilityLabel("Clear date filter")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { showDateSheet = false }
                 }
             }
         }
+        .presentationBackground(PalmyTheme.bg)
+    }
+
+    // MARK: - all tags sheet
+
+    /// Every tag with its use count — searchable, multi-select, AND semantics.
+    private var allTagsSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(filteredTags, id: \.name) { tag in
+                        Button {
+                            if viewModel.selectedTags.contains(tag.name) {
+                                viewModel.selectedTags.remove(tag.name)
+                            } else {
+                                viewModel.selectedTags.insert(tag.name)
+                            }
+                        } label: {
+                            HStack {
+                                Text(tag.name)
+                                    .foregroundStyle(PalmyTheme.fg)
+                                Text("· \(tag.count)")
+                                    .foregroundStyle(PalmyTheme.fgMuted)
+                                    .tabular()
+                                Spacer()
+                                if viewModel.selectedTags.contains(tag.name) {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(PalmyTheme.accent)
+                                }
+                            }
+                        }
+                        .accessibilityLabel("Tag \(tag.name)")
+                    }
+                } footer: {
+                    Text("Showing items with all selected tags")
+                }
+            }
+            .searchable(text: $tagQuery, placement: .navigationBarDrawer,
+                        prompt: Text("Search tags"))
+            .navigationTitle("All tags")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Clear") {
+                        viewModel.selectedTags = []
+                        showTagsSheet = false
+                    }
+                    .accessibilityLabel("Clear tag filters")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { showTagsSheet = false }
+                }
+            }
+        }
+        .presentationBackground(PalmyTheme.bg)
+    }
+
+    private var filteredTags: [(name: String, count: Int)] {
+        let q = tagQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return viewModel.allTagCounts }
+        return viewModel.allTagCounts.filter { $0.name.lowercased().contains(q) }
     }
 
     private func presetTitle(_ p: LibraryDateFilter) -> LocalizedStringKey {
@@ -277,6 +478,17 @@ struct LibraryView: View {
             Text("Nothing matches.")
                 .font(PalmyFont.body)
                 .foregroundStyle(PalmyTheme.fg)
+            if viewModel.hasFilters {
+                Button { viewModel.clearFilters() } label: {
+                    Text("Clear filters")
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(height: 44).padding(.horizontal, 20)
+                        .background(PalmyTheme.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear filters")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 40)
@@ -441,5 +653,14 @@ struct LibraryView: View {
             }
         }
         .frame(height: 16)
+    }
+}
+
+private extension View {
+    /// Chip capsule: accent when the filter is active, surface + hairline else.
+    func filledChipBackground(_ filled: Bool) -> some View {
+        background(filled ? PalmyTheme.accent : PalmyTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(filled ? .clear : PalmyTheme.border,
+                                            lineWidth: 0.5))
     }
 }

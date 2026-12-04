@@ -190,7 +190,7 @@ struct TypeSheet: View {
             }
             .padding(PalmyTheme.Spacing.xl)
             .background(PalmyTheme.surface)
-            .navigationTitle("Type")
+            .navigationTitle("Type a note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

@@ -16,9 +16,10 @@ final class LibraryTests: XCTestCase {
         return (db, repo, vm)
     }
 
-    private func mkItem(title: String, rawText: String = "", createdAt: Date) -> Item {
+    private func mkItem(title: String, rawText: String = "", createdAt: Date,
+                        kind: ItemKind = .bill) -> Item {
         Item(id: UUID(), createdAt: createdAt, updatedAt: createdAt, deletedAt: nil,
-             deviceId: "dev", source: .text, kind: .bill, title: title,
+             deviceId: "dev", source: .text, kind: kind, title: title,
              summary: "", rawText: rawText, language: nil, status: .ready,
              contentHash: nil, duplicateOf: nil)
     }
@@ -75,6 +76,79 @@ final class LibraryTests: XCTestCase {
         try repo.insert(newer, attachments: [])
         vm.applySearch()
         XCTAssertEqual(vm.items.map(\.id), [newer.id, older.id])
+    }
+
+    /// This week/month/year must end at the interval end — a bill due later
+    /// this week is not filtered out just because its due date is in the future.
+    @MainActor
+    func testThisWeekIncludesBillDueLaterThisWeek() async throws {
+        let (_, repo, vm) = try makeVM()
+        let dueLater = mkItem(title: "Due Friday", createdAt: day(-1))
+        try repo.insert(dueLater, attachments: [])
+        // fixedNow is Thu 3 Dec; due Fri 4 Dec — inside this week.
+        try repo.setFields(itemId: dueLater.id, [
+            ExtractedField(id: UUID(), createdAt: fixedNow, updatedAt: fixedNow,
+                           deletedAt: nil, deviceId: "dev", itemId: dueLater.id,
+                           key: "dueDate", value: "2026-12-04",
+                           valueType: .date, confidence: 1, origin: .ai),
+        ])
+        let old = mkItem(title: "Old", createdAt: day(-40))
+        try repo.insert(old, attachments: [])
+
+        vm.dateFilter = .thisWeek
+        vm.applySearch()
+        XCTAssertEqual(vm.items.map(\.id), [dueLater.id],
+                       "week interval must include due dates later this week")
+
+        vm.dateFilter = .thisMonth
+        vm.applySearch()
+        XCTAssertTrue(vm.items.map(\.id).contains(dueLater.id))
+    }
+
+    /// A custom From == To range must include that day's items.
+    @MainActor
+    func testCustomSameDayRangeIncludesThatDay() async throws {
+        let (_, repo, vm) = try makeVM()
+        let item = mkItem(title: "Today", createdAt: day(-2))
+        try repo.insert(item, attachments: [])
+        vm.dateFilter = .custom
+        vm.customFrom = day(-2)
+        vm.customTo = day(-2)
+        vm.applySearch()
+        XCTAssertEqual(vm.items.map(\.id), [item.id])
+    }
+
+    /// The "Bills & receipts" type option matches bill + receipt kinds.
+    @MainActor
+    func testTypeFilterBillsReturnsBillAndReceipt() async throws {
+        let (_, repo, vm) = try makeVM()
+        let bill = mkItem(title: "bill", createdAt: day(-1), kind: .bill)
+        let receipt = mkItem(title: "rcpt", createdAt: day(-1), kind: .receipt)
+        let note = mkItem(title: "note", createdAt: day(-1), kind: .note)
+        try repo.insert(bill, attachments: [])
+        try repo.insert(receipt, attachments: [])
+        try repo.insert(note, attachments: [])
+
+        vm.typeFilter = .bills
+        vm.applySearch()
+        XCTAssertEqual(Set(vm.items.map(\.id)), [bill.id, receipt.id])
+    }
+
+    /// Clear filters resets date, type and tags — the query survives.
+    @MainActor
+    func testClearFiltersResetsFiltersKeepsQuery() async throws {
+        let (_, _, vm) = try makeVM()
+        vm.query = "coffee"
+        vm.dateFilter = .thisMonth
+        vm.typeFilter = .bills
+        vm.selectedTags = ["home", "work"]
+        vm.clearFilters()
+        XCTAssertEqual(vm.dateFilter, .any)
+        XCTAssertEqual(vm.typeFilter, .any)
+        XCTAssertTrue(vm.selectedTags.isEmpty)
+        XCTAssertEqual(vm.query, "coffee")
+        XCTAssertFalse(vm.hasFilters)
+        XCTAssertTrue(vm.isFiltering, "query still counts as filtering")
     }
 
     @MainActor

@@ -61,6 +61,26 @@
         }
       }
     },
+    "%lld results": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld kết quả"
+          }
+        }
+      }
+    },
+    "1 result": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 kết quả"
+          }
+        }
+      }
+    },
     "About": {
       "localizations": {
         "vi": {
@@ -97,6 +117,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã thêm %@ · %@"
+          }
+        }
+      }
+    },
+    "All tags": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả thẻ"
+          }
+        }
+      }
+    },
+    "All types": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả"
           }
         }
       }
@@ -231,6 +271,16 @@
         }
       }
     },
+    "Bills & receipts": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoá đơn & biên lai"
+          }
+        }
+      }
+    },
     "Booking code": {
       "localizations": {
         "vi": {
@@ -311,12 +361,72 @@
         }
       }
     },
+    "Clear": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá"
+          }
+        }
+      }
+    },
+    "Clear date filter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá lọc ngày"
+          }
+        }
+      }
+    },
+    "Clear filters": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá bộ lọc"
+          }
+        }
+      }
+    },
     "Clear search": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Xoá tìm kiếm"
+          }
+        }
+      }
+    },
+    "Clear tag filter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá lọc thẻ"
+          }
+        }
+      }
+    },
+    "Clear tag filters": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá lọc thẻ"
+          }
+        }
+      }
+    },
+    "Clear type filter": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá lọc loại"
           }
         }
       }
@@ -531,6 +641,16 @@
         }
       }
     },
+    "Documents": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài liệu"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "vi": {
@@ -627,6 +747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lọc theo ngày"
+          }
+        }
+      }
+    },
+    "Filter by type": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lọc theo loại"
           }
         }
       }
@@ -1571,6 +1701,16 @@
         }
       }
     },
+    "Search tags": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm thẻ"
+          }
+        }
+      }
+    },
     "Search your things…": {
       "localizations": {
         "vi": {
@@ -1627,6 +1767,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chia sẻ"
+          }
+        }
+      }
+    },
+    "Showing items with all selected tags": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ hiện mục có đủ các thẻ đã chọn"
           }
         }
       }
@@ -1831,12 +1981,22 @@
         }
       }
     },
+    "Trips": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyến đi"
+          }
+        }
+      }
+    },
     "Type": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhập"
+            "value": "Loại"
           }
         }
       }

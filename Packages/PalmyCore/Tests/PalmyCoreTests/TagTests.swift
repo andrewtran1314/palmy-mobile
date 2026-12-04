@@ -22,9 +22,9 @@ final class TagTests: XCTestCase {
         return (capture, repo, db, queue)
     }
 
-    private func mkItem(title: String, createdAt: Date) -> Item {
+    private func mkItem(title: String, createdAt: Date, kind: ItemKind = .other) -> Item {
         Item(id: UUID(), createdAt: createdAt, updatedAt: createdAt, deletedAt: nil,
-             deviceId: "dev", source: .text, kind: .other, title: title,
+             deviceId: "dev", source: .text, kind: kind, title: title,
              summary: "", rawText: "", language: nil, status: .ready,
              contentHash: nil, duplicateOf: nil)
     }
@@ -128,5 +128,82 @@ final class TagTests: XCTestCase {
         q.dateRange = range(1, 3)
         XCTAssertEqual(try index.search(q).map(\.id), [plain.id],
                        "item without a date field falls back to createdAt")
+    }
+
+    /// createdAt is GRDB UTC text — the range must match the *local* day,
+    /// not the UTC day (date() without 'localtime' gave UTC).
+    func testDateRangeUsesLocalCreatedAt() throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let index = SearchIndex(db: db)
+        let cal = Calendar.current
+        // 01:00 local on 3 Dec — UTC is still 2 Dec (or late 2 Dec) in +07.
+        let created = cal.date(from: DateComponents(
+            year: 2026, month: 12, day: 3, hour: 1))!
+        let item = mkItem(title: "early", createdAt: created)
+        try repo.insert(item, attachments: [])
+
+        let dayStart = cal.startOfDay(for: created)
+        var q = SearchQuery()
+        q.dateRange = dayStart...dayStart.addingTimeInterval(86400 - 1)
+        XCTAssertEqual(try index.search(q).map(\.id), [item.id],
+                       "item created 01:00 local matches its local day")
+
+        if TimeZone.current.secondsFromGMT(for: created) != 0 {
+            let prevStart = dayStart.addingTimeInterval(-86400)
+            q.dateRange = prevStart...prevStart.addingTimeInterval(86400 - 1)
+            XCTAssertTrue(try index.search(q).isEmpty,
+                          "must not fall back to the UTC day")
+        }
+    }
+
+    /// flightAt is ISO8601 with an offset — 'localtime' must land it on the
+    /// right local day.
+    func testDateRangeConvertsFlightAtToLocal() throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let index = SearchIndex(db: db)
+        let cal = Calendar.current
+        let created = cal.date(from: DateComponents(year: 2026, month: 12, day: 3))!
+        let item = mkItem(title: "flight", createdAt: created)
+        try repo.insert(item, attachments: [])
+        try repo.setFields(itemId: item.id, [mkField(
+            itemId: item.id, key: "flightAt",
+            value: "2026-12-08T07:30:00+07:00", type: .dateTime)])
+
+        var q = SearchQuery()
+        let dec8 = cal.date(from: DateComponents(year: 2026, month: 12, day: 8))!
+        q.dateRange = dec8...dec8.addingTimeInterval(86400 - 1)
+        // Only meaningful where 07:30+07:00 stays on the 8th locally.
+        if TimeZone.current.secondsFromGMT(for: dec8) >= -3600 {
+            XCTAssertEqual(try index.search(q).map(\.id), [item.id],
+                           "flight 07:30+07:00 matches 8 Dec local")
+        }
+        // A day that can't contain the instant in any timezone.
+        let dec5 = cal.date(from: DateComponents(year: 2026, month: 12, day: 5))!
+        q.dateRange = dec5...dec5.addingTimeInterval(86400 - 1)
+        XCTAssertTrue(try index.search(q).isEmpty)
+    }
+
+    /// `kinds` applies `item.kind IN (…)` while `kind` still works alone.
+    func testKindsFilterMatchesAnyListedKind() throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let index = SearchIndex(db: db)
+        let created = Date()
+        let bill = mkItem(title: "b", createdAt: created, kind: .bill)
+        let receipt = mkItem(title: "r", createdAt: created, kind: .receipt)
+        let note = mkItem(title: "n", createdAt: created, kind: .note)
+        try repo.insert(bill, attachments: [])
+        try repo.insert(receipt, attachments: [])
+        try repo.insert(note, attachments: [])
+
+        var q = SearchQuery()
+        q.kinds = [.bill, .receipt]
+        XCTAssertEqual(Set(try index.search(q).map(\.id)),
+                       [bill.id, receipt.id])
+
+        q = SearchQuery(kind: .note)
+        XCTAssertEqual(try index.search(q).map(\.id), [note.id])
     }
 }

@@ -49,6 +49,110 @@ final class LibraryUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS 'Ask Palmy'")).firstMatch.exists)
     }
 
+    /// The date chip's inline clear resets the filter without opening the sheet.
+    func testDateChipClearResetsFilter() throws {
+        let app = launch(["-PalmyOpenSection", "library"])
+        app.buttons["Filter by date"].tap()
+        XCTAssertTrue(app.buttons["This month"].waitForExistence(timeout: 5))
+        app.buttons["This month"].tap()
+        XCTAssertTrue(app.buttons["Clear date filter"].waitForExistence(timeout: 5),
+                      "active chip gains its clear button")
+        XCTAssertTrue(app.buttons["Clear filters"].waitForExistence(timeout: 5),
+                      "summary row appears while filtered")
+        app.buttons["Clear date filter"].tap()
+        XCTAssertFalse(app.buttons["Clear date filter"].waitForExistence(timeout: 3),
+                       "chip reset to Any time drops the clear button")
+        XCTAssertFalse(app.buttons["Clear filters"].exists,
+                       "summary row hides once no filter is active")
+        app.terminate()
+    }
+
+    /// "Clear filters" resets date + type + tags in one tap.
+    func testClearFiltersResetsEverything() throws {
+        let app = launch(["-PalmyOpenSection", "library", "-PalmyFilteredLibrary"])
+        XCTAssertTrue(app.buttons["Clear date filter"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Clear type filter"].exists)
+        XCTAssertTrue(app.buttons["Clear filters"].exists)
+        app.buttons["Clear filters"].tap()
+        XCTAssertTrue(app.staticTexts["Any time"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Type"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Clear date filter"].exists)
+        XCTAssertFalse(app.buttons["Clear type filter"].exists)
+        app.terminate()
+    }
+
+    /// The Type menu lists All types + only kinds that exist in the library.
+    func testTypeMenuShowsOnlyExistingTypes() throws {
+        let app = launch(["-PalmyOpenSection", "library"])
+        app.buttons["Filter by type"].tap()
+        // Demo data covers every option — each row carries a count.
+        for option in ["All types", "Bills & receipts", "Trips",
+                       "Documents", "Notes", "Photos"] {
+            XCTAssertTrue(app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH '\(option)'")).firstMatch
+                .waitForExistence(timeout: 5), "missing option \(option)")
+        }
+        XCTAssertFalse(app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH 'Meetings'")).firstMatch.exists)
+        app.terminate()
+    }
+
+    /// v2 screenshots: active chips light/dark, Type menu, Custom sheet,
+    /// All tags sheet, no-results + Clear filters, vi localized dates.
+    func testLibraryV2Screenshots() throws {
+        var app = launch(["-PalmyOpenSection", "library", "-PalmyFilteredLibrary"])
+        XCTAssertTrue(app.buttons["Clear filters"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("library-v2/chips-active-light.png")
+
+        app.buttons["Filter by type"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH 'Bills & receipts'")).firstMatch
+            .waitForExistence(timeout: 5))
+        sleep(1)
+        shoot("library-v2/type-menu-light.png")
+        app.terminate()
+
+        app = launch(["-PalmyOpenSection", "library", "-PalmyFilteredLibrary"],
+                     style: "Dark")
+        XCTAssertTrue(app.buttons["Clear filters"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("library-v2/chips-active-dark.png")
+        app.terminate()
+
+        app = launch(["-PalmyOpenSection", "library", "-PalmyOpenDateFilter"])
+        XCTAssertTrue(app.staticTexts["From"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("library-v2/date-custom-light.png")
+        app.terminate()
+
+        app = launch(["-PalmyOpenSection", "library", "-PalmyOpenTagsFilter"])
+        XCTAssertTrue(app.staticTexts["All tags"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("library-v2/all-tags-light.png")
+        app.terminate()
+
+        app = launch(["-PalmyOpenSection", "library", "-PalmyFilteredLibrary"])
+        let field = app.textFields["Search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("zzzznope")
+        XCTAssertTrue(app.staticTexts["Nothing matches."]
+            .waitForExistence(timeout: 8))
+        sleep(1)
+        shoot("library-v2/no-results-light.png")
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN"]
+            + baseArgs + ["-PalmyOpenSection", "library", "-PalmyForceLight"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Thư viện"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("library-v2/library-vi-light.png")
+        app.terminate()
+    }
+
     /// Screenshots: library, search-with-keyboard, date sheet, dark, drawer.
     func testLibraryScreenshots() throws {
         var app = launch(["-PalmyOpenSection", "library"])

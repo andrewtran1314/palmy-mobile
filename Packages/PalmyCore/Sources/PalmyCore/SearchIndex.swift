@@ -4,6 +4,8 @@ import GRDB
 public struct SearchQuery: Sendable {
     public var keywords: String
     public var kind: ItemKind?
+    /// Multi-kind filter (`item.kind IN …`) — applied in addition to `kind`.
+    public var kinds: [ItemKind]
     /// Filters on the item's effective date: first present of dueDate,
     /// issuedAt, flightAt (local date part), else createdAt.
     public var dateRange: ClosedRange<Date>?
@@ -12,10 +14,12 @@ public struct SearchQuery: Sendable {
     public var fieldEquals: [String: String]
 
     public init(keywords: String = "", kind: ItemKind? = nil,
+                kinds: [ItemKind] = [],
                 dateRange: ClosedRange<Date>? = nil, tags: [String] = [],
                 fieldEquals: [String: String] = [:]) {
         self.keywords = keywords
         self.kind = kind
+        self.kinds = kinds
         self.dateRange = dateRange
         self.tags = tags
         self.fieldEquals = fieldEquals
@@ -45,21 +49,29 @@ public struct SearchIndex: Sendable {
                 conditions.append("item.kind = ?")
                 arguments += [kind.rawValue]
             }
+            if !q.kinds.isEmpty {
+                conditions.append(
+                    "item.kind IN (\(q.kinds.map { _ in "?" }.joined(separator: ",")))")
+                for k in q.kinds { arguments += [k.rawValue] }
+            }
             if let range = q.dateRange {
                 // Effective date = first present of dueDate/issuedAt/flightAt
-                // (local date part), else createdAt.
+                // (local date part), else createdAt. dueDate/issuedAt are
+                // date-only "yyyy-MM-dd" values (compare as-is); flightAt is
+                // ISO8601 with an offset and item.createdAt is GRDB UTC text —
+                // both need 'localtime' to land on the device-local day.
                 conditions.append("""
-                    date(COALESCE(
-                        (SELECT ef.value FROM extractedField ef
+                    COALESCE(
+                        (SELECT substr(ef.value, 1, 10) FROM extractedField ef
                           WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
                             AND ef.key = 'dueDate' LIMIT 1),
-                        (SELECT ef.value FROM extractedField ef
+                        (SELECT substr(ef.value, 1, 10) FROM extractedField ef
                           WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
                             AND ef.key = 'issuedAt' LIMIT 1),
-                        (SELECT ef.value FROM extractedField ef
+                        (SELECT date(ef.value, 'localtime') FROM extractedField ef
                           WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
                             AND ef.key = 'flightAt' LIMIT 1),
-                        item.createdAt)) BETWEEN date(?) AND date(?)
+                        date(item.createdAt, 'localtime')) BETWEEN date(?) AND date(?)
                     """)
                 let f = DateFormatter()
                 f.locale = Locale(identifier: "en_US_POSIX")

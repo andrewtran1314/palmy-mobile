@@ -13,21 +13,63 @@ enum LibraryDateFilter: Equatable {
         switch self {
         case .any: return nil
         case .thisWeek:
-            let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? startOfToday
-            return start...now
+            guard let i = calendar.dateInterval(of: .weekOfYear, for: now)
+            else { return startOfToday...now }
+            return i.start...i.end.addingTimeInterval(-1)
         case .thisMonth:
-            let start = calendar.dateInterval(of: .month, for: now)?.start ?? startOfToday
-            return start...now
+            guard let i = calendar.dateInterval(of: .month, for: now)
+            else { return startOfToday...now }
+            return i.start...i.end.addingTimeInterval(-1)
         case .lastMonth:
             guard let thisMonth = calendar.dateInterval(of: .month, for: now)?.start,
                   let last = calendar.dateInterval(of: .month, for: thisMonth.addingTimeInterval(-1))
             else { return nil }
             return last.start...last.end.addingTimeInterval(-1)
         case .thisYear:
-            let start = calendar.dateInterval(of: .year, for: now)?.start ?? startOfToday
-            return start...now
+            guard let i = calendar.dateInterval(of: .year, for: now)
+            else { return startOfToday...now }
+            return i.start...i.end.addingTimeInterval(-1)
         case .custom:
             return min(customFrom, customTo)...max(customFrom, customTo)
+        }
+    }
+}
+
+/// Type chip filter — grouped kinds, not navigation back to per-type sections.
+enum LibraryTypeFilter: Equatable, CaseIterable {
+    case any, bills, trips, documents, notes, photos
+
+    var kinds: [ItemKind] {
+        switch self {
+        case .any: []
+        case .bills: [.bill, .receipt]
+        case .trips: [.travel]
+        case .documents: [.document]
+        case .notes: [.note]
+        case .photos: [.photo, .other]
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .any: String(localized: "All types")
+        case .bills: String(localized: "Bills & receipts")
+        case .trips: String(localized: "Trips")
+        case .documents: String(localized: "Documents")
+        case .notes: String(localized: "Notes")
+        case .photos: String(localized: "Photos")
+        }
+    }
+
+    /// Solar icon for the menu row (LibraryView.kindIcon family).
+    var icon: PalmyIconName {
+        switch self {
+        case .any: .library
+        case .bills: .bills
+        case .trips: .travel
+        case .documents: .docs
+        case .notes: .notes
+        case .photos: .photos
         }
     }
 }
@@ -41,11 +83,16 @@ final class LibraryViewModel {
     private(set) var thumbnails: [UUID: Data] = [:]
     private(set) var pdfItemIds: Set<UUID> = []
     private(set) var topTags: [String] = []
+    /// Every tag with its use count, for the "All tags" sheet.
+    private(set) var allTagCounts: [(name: String, count: Int)] = []
+    /// Items per ItemKind (live), for the Type menu's "only existing types".
+    private(set) var kindCounts: [ItemKind: Int] = [:]
     private(set) var allItemsCount = 0
 
     var query = "" { didSet { scheduleSearch() } }
     var selectedTags: Set<String> = [] { didSet { scheduleSearch() } }
     var dateFilter: LibraryDateFilter = .any { didSet { scheduleSearch() } }
+    var typeFilter: LibraryTypeFilter = .any { didSet { scheduleSearch() } }
     var customFrom: Date { didSet { scheduleSearch() } }
     var customTo: Date { didSet { scheduleSearch() } }
     /// Set by Today when its Ask bar opens the Library — focus the field.
@@ -67,9 +114,10 @@ final class LibraryViewModel {
         self.now = now
         self.calendar = calendar
         self.debounceInterval = debounceInterval
-        let today = calendar.startOfDay(for: now())
-        self.customFrom = today
-        self.customTo = today
+        // Custom range defaults to the current month up to today.
+        self.customFrom = calendar.dateInterval(of: .month, for: now())?.start
+            ?? calendar.startOfDay(for: now())
+        self.customTo = calendar.startOfDay(for: now())
     }
 
     func start() {
@@ -106,8 +154,12 @@ final class LibraryViewModel {
                 for it in itemTags {
                     if let t = tagById[it.tagId] { counts[t.name, default: 0] += 1 }
                 }
-                self.topTags = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-                    .prefix(8).map(\.key)
+                let sorted = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                self.allTagCounts = sorted.map { ($0.key, $0.value) }
+                self.topTags = sorted.prefix(8).map(\.key)
+                var kc: [ItemKind: Int] = [:]
+                for item in items { kc[item.kind, default: 0] += 1 }
+                self.kindCounts = kc
                 var thumbs: [UUID: Data] = [:]
                 var pdfs = Set<UUID>()
                 for a in attachments {
@@ -139,14 +191,32 @@ final class LibraryViewModel {
     func applySearch() {
         let range = dateFilter.range(now: now(), calendar: calendar,
                                    customFrom: customFrom, customTo: customTo)
-        let q = SearchQuery(keywords: query, dateRange: range,
-                            tags: selectedTags.sorted())
+        let q = SearchQuery(keywords: query, kinds: typeFilter.kinds,
+                            dateRange: range, tags: selectedTags.sorted())
         items = (try? SearchIndex(db: db).search(q)) ?? []
     }
 
+    /// Any filter or query active → summary row + "Nothing matches" state.
     var isFiltering: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !selectedTags.isEmpty || dateFilter != .any
+            || hasFilters
+    }
+
+    /// Date, type or tag filter active (regardless of the search text).
+    var hasFilters: Bool {
+        dateFilter != .any || typeFilter != .any || !selectedTags.isEmpty
+    }
+
+    /// Reset date, type and tag filters; the search text is kept.
+    func clearFilters() {
+        dateFilter = .any
+        typeFilter = .any
+        selectedTags = []
+    }
+
+    /// Items per Type-menu option — only options with ≥1 item are shown.
+    func count(for filter: LibraryTypeFilter) -> Int {
+        filter.kinds.reduce(0) { $0 + (kindCounts[$1] ?? 0) }
     }
 
     // MARK: - display helpers
@@ -242,11 +312,8 @@ final class LibraryViewModel {
         return item.title
     }
 
-    /// App date style "2 Dec".
+    /// App date style "2 Dec" — localized (vi: "2 thg 12").
     static func shortDate(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "d MMM"
-        return f.string(from: d)
+        d.formatted(.dateTime.day().month(.abbreviated))
     }
 }

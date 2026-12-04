@@ -10,9 +10,13 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | ` — %@ in total` |  — tổng %@ |
 | `%@ is due %@. I'll remind you %@ at 9.` | %@ đến hạn %@. Mình sẽ nhắc bạn %@ lúc 9 giờ. |
 | `%lld items waiting for a connection` | %lld mục đang chờ kết nối |
+| `%lld results` | %lld kết quả |
+| `1 result` | 1 kết quả |
 | `About` | Giới thiệu |
 | `Add date` | Thêm ngày |
 | `Added %@ · %@` | Đã thêm %@ · %@ |
+| `All tags` | Tất cả thẻ |
+| `All types` | Tất cả |
 | `Allow mic & speech` | Cho phép mic & giọng nói |
 | `Allow notifications` | Cho phép thông báo |
 | `Amount` | Số tiền |
@@ -26,6 +30,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Bill` | Hoá đơn |
 | `Billing period` | Kỳ hoá đơn |
 | `Bills` | Hoá đơn |
+| `Bills & receipts` | Hoá đơn & biên lai |
 | `Booking code` | Mã đặt chỗ |
 | `Cancel` | Huỷ |
 | `Change` | Đổi |
@@ -33,7 +38,13 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Check the amount` | Kiểm tra số tiền |
 | `Check this` | Kiểm tra mục này |
 | `Choose photos` | Chọn ảnh |
+| `Clear` | Xoá |
+| `Clear date filter` | Xoá lọc ngày |
+| `Clear filters` | Xoá bộ lọc |
 | `Clear search` | Xoá tìm kiếm |
+| `Clear tag filter` | Xoá lọc thẻ |
+| `Clear tag filters` | Xoá các lọc thẻ |
+| `Clear type filter` | Xoá lọc loại |
 | `Close` | Đóng |
 | `Coffee spending in November` | Chi tiêu cà phê tháng 11 |
 | `Continue` | Tiếp tục |
@@ -43,6 +54,10 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Couldn't read · Retry` | Không đọc được · Thử lại |
 | `Custom range…` | Khoảng tuỳ chọn… |
 | `Date` | Ngày |
+| `Documents` | Tài liệu |
+| `Filter by type` | Lọc theo loại |
+| `Search tags` | Tìm thẻ |
+| `Showing items with all selected tags` | Chỉ hiện mục có đủ các thẻ đã chọn |
 | `Time` | Giờ |
 | `Delete` | Xoá |
 | `Delete all data` | Xoá toàn bộ dữ liệu |
@@ -175,7 +190,8 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Tomorrow` | Ngày mai |
 | `Travel` | Du lịch |
 | `Trip` | Chuyến đi |
-| `Type` | Nhập |
+| `Trips` | Chuyến đi |
+| `Type` | Loại |
 | `Untitled` | Chưa đặt tên |
 | `Vendor` | Nhà cung cấp |
 | `Version` | Phiên bản |
