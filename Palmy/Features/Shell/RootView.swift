@@ -292,6 +292,12 @@ struct RootView: View {
         )
         .padding(.horizontal, PalmyTheme.Spacing.md)
         .padding(.bottom, 12)
+        // Solid band: stops list content peeking under/behind the bar.
+        .background(alignment: .top) {
+            PalmyTheme.bg
+                .padding(.top, -8)
+                .ignoresSafeArea(edges: .bottom)
+        }
         .opacity(dockHidden ? 0 : 1)
         .offset(y: dockHidden ? 20 : 0)
         .allowsHitTesting(!dockHidden)

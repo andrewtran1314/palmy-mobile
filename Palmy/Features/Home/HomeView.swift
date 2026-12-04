@@ -53,11 +53,6 @@ struct HomeView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(PalmyTheme.fgMuted)
             Spacer()
-            Button(action: onSearch) {
-                PalmyIcon(.search, size: 22)
-            }
-            .frame(width: 44, height: 44)
-            .accessibilityLabel("Search")
             Button(action: onBell) {
                 PalmyIcon(.bell, size: 24)
                     .overlay(alignment: .topTrailing) {

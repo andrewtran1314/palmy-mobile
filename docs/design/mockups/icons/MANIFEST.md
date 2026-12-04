@@ -77,3 +77,4 @@ Dock v5: camera → `camera-linear` (`camera-linear.svg`), selected `camera-bold
 Session composer: stop → `stop-bold` (`stop-bold.svg`).
 Account drawer: user → `user-circle-linear` (`user-circle-linear.svg`).
 Pushed screens: back → `alt-arrow-left-linear` (`back.svg`).
+Session attach row: file import → `document-add-linear` (`document-add.svg`).

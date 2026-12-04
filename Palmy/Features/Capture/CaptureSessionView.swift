@@ -318,7 +318,7 @@ struct CaptureSessionView: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Choose photos")
-            attachButton(icon: .import, label: "Import file") {
+            attachButton(icon: .documentAdd, label: "Import file") {
                 showFileImporter = true
             }
             PasteButton(supportedContentTypes: [.url, .plainText, .image]) { _ in
@@ -332,8 +332,9 @@ struct CaptureSessionView: View {
                 }
             }
             .labelStyle(.iconOnly)
-            .buttonBorderShape(.capsule)
-            .tint(PalmyTheme.accent)
+            .buttonStyle(.borderless)
+            .buttonBorderShape(.circle)
+            .tint(PalmyTheme.bg)
             .frame(width: 44, height: 44)
             .accessibilityLabel("Paste")
             Spacer()
