@@ -78,11 +78,14 @@ struct FloatingMicButton: View {
             .frame(width: 60, height: 60)
             .background(holding ? PalmyTheme.accentFoot : PalmyTheme.accent,
                         in: Circle())
-            .overlay(alignment: .top) {
-                LeafSprout()
-                    .rotationEffect(.degrees(swaying ? 6 : 0), anchor: .bottom)
-                    .offset(x: 13, y: -9)
+            .background(Circle().fill(PalmyTheme.bg).padding(-4))
+            .overlay(alignment: .topLeading) {
+                LeafSprout(size: 30)
+                    .rotationEffect(.degrees(swaying ? 6 : 0),
+                                    anchor: UnitPoint(x: 1, y: 1))
+                    .offset(x: 7, y: -13)
             }
+            .shadow(color: PalmyTheme.fg.opacity(0.12), radius: 8, x: 0, y: 3)
             .contentShape(Circle())
             .onChange(of: holding) { _, h in sway = h }
             .accessibilityElement(children: .ignore)
