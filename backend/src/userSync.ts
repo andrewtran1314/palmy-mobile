@@ -1,0 +1,292 @@
+/// Account, session, sync and file endpoints. Data lives in D1; files in R2.
+/// No E2E encryption for now — only Cloudflare's at-rest encryption.
+
+import { jsonError } from "./auth";
+import { AuthError, verifyGoogleIdToken } from "./googleAuth";
+import { retryAfterSeconds, utcDay } from "./rateLimit";
+import type { UsageCounter } from "./rateLimit";
+import type { SyncStore, PushRecord } from "./syncStore";
+
+export const SESSION_TTL_MS = 90 * 24 * 3600 * 1000;
+export const MAX_PUSH_RECORDS = 500;
+export const MAX_PUSH_BODY = 1024 * 1024; // 1 MB
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const USER_LIMITS: Record<string, number> = { sync: 2000, files: 1000 };
+
+export interface UserDeps {
+  env: Env;
+  syncStore?: SyncStore;
+  counter: UsageCounter;
+  now: () => Date;
+  fetchFn: typeof fetch;
+}
+
+// ---------- helpers ----------
+
+export function newSessionToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export async function sha256Hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/// R2 object key — the user prefix is what isolates tenants.
+export function fileObjectKey(userId: string, attachmentId: string, thumb: boolean): string {
+  return `u/${userId}/${attachmentId}${thumb ? "/thumb" : ""}`;
+}
+
+export function parseFilePath(pathname: string): { attachmentId: string; thumb: boolean } | null {
+  const m = /^\/v1\/files\/([A-Za-z0-9_-]+)(\/thumb)?$/.exec(pathname);
+  if (!m) return null;
+  return { attachmentId: m[1], thumb: m[2] === "/thumb" };
+}
+
+interface Session {
+  userId: string;
+  tokenHash: string;
+}
+
+/// expires_at is stored in ms; a session is valid strictly before it.
+export function isSessionLive(expiresAt: number, nowMs: number): boolean {
+  return expiresAt > nowMs;
+}
+
+async function requireSession(request: Request, env: Env): Promise<Session | Response> {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  if (!token) return jsonError(401, "session_invalid");
+  const hash = await sha256Hex(token);
+  const row = await env.DB
+    .prepare("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?")
+    .bind(hash)
+    .first<{ user_id: string; expires_at: number }>();
+  if (!row || !isSessionLive(row.expires_at, Date.now())) {
+    return jsonError(401, "session_invalid");
+  }
+  return { userId: row.user_id, tokenHash: hash };
+}
+
+async function userCap(
+  userId: string, bucket: string, deps: UserDeps
+): Promise<Response | null> {
+  const used = await deps.counter.increment(`u:${userId}`, bucket, utcDay(deps.now()));
+  if (used > USER_LIMITS[bucket]) {
+    return Response.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(retryAfterSeconds(deps.now())) } }
+    );
+  }
+  return null;
+}
+
+// ---------- auth ----------
+
+export async function authGoogle(request: Request, deps: UserDeps): Promise<Response> {
+  let body: { idToken?: unknown; deviceId?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  if (typeof body.idToken !== "string" || !body.idToken) return jsonError(400, "missing_id_token");
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId : null;
+
+  const auds = (deps.env.GOOGLE_CLIENT_IDS ?? "")
+    .split(",").map((s) => s.trim()).filter(Boolean);
+  if (!auds.length) return jsonError(503, "auth_not_configured");
+
+  let claims;
+  try {
+    claims = await verifyGoogleIdToken(body.idToken, auds, { fetch: deps.fetchFn });
+  } catch (e) {
+    if (e instanceof AuthError) return jsonError(401, e.code);
+    throw e;
+  }
+
+  const now = Date.now();
+  // Identity → user (upsert on provider+subject).
+  const identity = await deps.env.DB
+    .prepare("SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?")
+    .bind(claims.sub)
+    .first<{ user_id: string }>();
+  let userId = identity?.user_id;
+  if (!userId) {
+    userId = crypto.randomUUID();
+    await deps.env.DB.batch([
+      deps.env.DB.prepare(
+        "INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)"
+      ).bind(userId, claims.email ?? null, claims.name ?? null, now),
+      deps.env.DB.prepare(
+        "INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES ('google', ?, ?, ?, ?)"
+      ).bind(claims.sub, userId, claims.email ?? null, now),
+    ]);
+  }
+
+  const token = newSessionToken();
+  const hash = await sha256Hex(token);
+  await deps.env.DB
+    .prepare(
+      "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
+    )
+    .bind(hash, userId, deviceId, now, now + SESSION_TTL_MS)
+    .run();
+  const user = await deps.env.DB
+    .prepare("SELECT id, email, name FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ id: string; email: string | null; name: string | null }>();
+  return Response.json({ sessionToken: token, user });
+}
+
+export async function authLogout(request: Request, deps: UserDeps): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  await deps.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?")
+    .bind(session.tokenHash).run();
+  return Response.json({ ok: true });
+}
+
+export async function me(request: Request, deps: UserDeps): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  const user = await deps.env.DB
+    .prepare("SELECT id, email, name FROM users WHERE id = ?")
+    .bind(session.userId)
+    .first();
+  if (!user) return jsonError(401, "session_invalid");
+  return Response.json({ user });
+}
+
+export async function deleteAccount(request: Request, deps: UserDeps): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  const uid = session.userId;
+
+  // R2 objects under the user prefix.
+  if (deps.env.FILES) {
+    let cursor: string | undefined;
+    do {
+      const page = await deps.env.FILES.list({ prefix: `u/${uid}/`, cursor });
+      if (page.objects.length) {
+        await deps.env.FILES.delete(page.objects.map((o) => o.key));
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
+  await deps.env.DB.batch([
+    deps.env.DB.prepare("DELETE FROM records WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM files WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(uid),
+  ]);
+  return Response.json({ ok: true });
+}
+
+// ---------- sync ----------
+
+export async function syncPush(request: Request, deps: UserDeps): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  if (!deps.syncStore) return jsonError(503, "sync_not_configured");
+  const capped = await userCap(session.userId, "sync", deps);
+  if (capped) return capped;
+
+  const len = Number(request.headers.get("content-length") ?? 0);
+  if (len > MAX_PUSH_BODY) return jsonError(413, "body_too_large");
+  let body: { records?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  if (!Array.isArray(body.records) || body.records.length > MAX_PUSH_RECORDS) {
+    return jsonError(400, "invalid_records");
+  }
+  const records: PushRecord[] = [];
+  for (const r of body.records as Record<string, unknown>[]) {
+    if (typeof r?.tbl !== "string" || typeof r?.id !== "string"
+        || typeof r?.updatedAt !== "number") {
+      return jsonError(400, "invalid_records");
+    }
+    records.push({
+      tbl: r.tbl,
+      id: r.id,
+      updatedAt: r.updatedAt,
+      deletedAt: typeof r.deletedAt === "number" ? r.deletedAt : null,
+      deviceId: typeof r.deviceId === "string" ? r.deviceId : undefined,
+      data: r.data ?? {},
+    });
+  }
+  const result = await deps.syncStore.push(session.userId, records);
+  return Response.json(result);
+}
+
+export async function syncPull(request: Request, deps: UserDeps): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  if (!deps.syncStore) return jsonError(503, "sync_not_configured");
+  const capped = await userCap(session.userId, "sync", deps);
+  if (capped) return capped;
+
+  const url = new URL(request.url);
+  const cursor = Math.max(0, Number(url.searchParams.get("cursor") ?? "0") || 0);
+  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? "500") || 500));
+  const result = await deps.syncStore.pull(session.userId, cursor, limit);
+  return Response.json(result);
+}
+
+// ---------- files ----------
+
+export async function filePut(request: Request, deps: UserDeps,
+                              attachmentId: string, thumb: boolean): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  if (!deps.env.FILES) return jsonError(503, "files_not_configured");
+  const capped = await userCap(session.userId, "files", deps);
+  if (capped) return capped;
+
+  const len = Number(request.headers.get("content-length") ?? 0);
+  if (len > MAX_FILE_BYTES) return jsonError(413, "file_too_large");
+  const mime = request.headers.get("x-file-mime") ?? "application/octet-stream";
+  const sha256 = request.headers.get("x-file-sha256") ?? null;
+  if (!request.body) return jsonError(400, "missing_body");
+
+  const key = fileObjectKey(session.userId, attachmentId, thumb);
+  await deps.env.FILES.put(key, request.body, {
+    httpMetadata: { contentType: mime },
+    customMetadata: sha256 ? { sha256 } : undefined,
+  });
+  const size = len > 0 ? len : 0;
+  await deps.env.DB
+    .prepare(
+      "INSERT INTO files (user_id, key, size, mime, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (user_id, key) DO UPDATE SET size = excluded.size, mime = excluded.mime, " +
+        "sha256 = excluded.sha256"
+    )
+    .bind(session.userId, `${attachmentId}${thumb ? "/thumb" : ""}`, size, mime, sha256, Date.now())
+    .run();
+  return Response.json({ ok: true, key });
+}
+
+export async function fileGet(request: Request, deps: UserDeps,
+                              attachmentId: string, thumb: boolean): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  if (!deps.env.FILES) return jsonError(503, "files_not_configured");
+  const capped = await userCap(session.userId, "files", deps);
+  if (capped) return capped;
+
+  const key = fileObjectKey(session.userId, attachmentId, thumb);
+  const obj = await deps.env.FILES.get(key);
+  if (!obj) return jsonError(404, "file_not_found");
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType ?? "application/octet-stream",
+      "Content-Length": String(obj.size),
+    },
+  });
+}

@@ -9,6 +9,18 @@ bindings = [{ name = "USAGE_COUNTER", class_name = "UsageCounterDO" }]
 tag = "v1"
 new_sqlite_classes = ["UsageCounterDO"]
 
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "palmy-files"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "palmy-db"
+database_id = "f55c9e62-6e33-439e-a084-112c48d278d6"
+migrations_dir = "migrations"
+
+
 [vars]
 LLM_PROVIDER = "deepseek"
 APP_ATTEST_MODE = "off"
+GOOGLE_CLIENT_IDS = "199447497137-0i4to12fb0rldm7mp7siladr6g3pn917.apps.googleusercontent.com"

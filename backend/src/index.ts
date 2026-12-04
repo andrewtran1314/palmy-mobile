@@ -12,6 +12,13 @@ import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
 import { isExtractionResult, isQueryFilter, isReminder, sanitizeCleanedText, sanitizeTags } from "./schema";
 import { EXTRACT_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
+import { D1SyncStore } from "./syncStore";
+import type { SyncStore } from "./syncStore";
+import {
+  authGoogle, authLogout, deleteAccount, fileGet, filePut, me,
+  parseFilePath, syncPull, syncPush,
+} from "./userSync";
+import type { UserDeps } from "./userSync";
 
 export { UsageCounterDO };
 
@@ -20,24 +27,61 @@ export interface HandlerDeps {
   counter: UsageCounter;
   now: () => Date;
   env: Env;
+  syncStore?: SyncStore;
 }
 
 export function createHandler(deps: HandlerDeps) {
+  const userDeps: UserDeps = {
+    env: deps.env,
+    syncStore: deps.syncStore ?? (deps.env.DB ? new D1SyncStore(deps.env.DB) : undefined),
+    counter: deps.counter,
+    now: deps.now,
+    fetchFn: deps.fetch,
+  };
   return {
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url);
-      if (request.method !== "POST") {
-        return jsonError(404, "not_found");
-      }
 
       const keyCheck = await checkClientKey(request, deps.env);
       if (keyCheck) return keyCheck;
 
+      // ---- account + sync + files (session auth) ----
+      const path = url.pathname;
+      if (path === "/v1/auth/google" && request.method === "POST") {
+        return authGoogle(request, userDeps);
+      }
+      if (path === "/v1/auth/logout" && request.method === "POST") {
+        return authLogout(request, userDeps);
+      }
+      if (path === "/v1/me" && request.method === "GET") {
+        return me(request, userDeps);
+      }
+      if (path === "/v1/account" && request.method === "DELETE") {
+        return deleteAccount(request, userDeps);
+      }
+      if (path === "/v1/sync/push" && request.method === "POST") {
+        return syncPush(request, userDeps);
+      }
+      if (path === "/v1/sync/pull" && request.method === "GET") {
+        return syncPull(request, userDeps);
+      }
+      const filePath = parseFilePath(path);
+      if (filePath && request.method === "PUT") {
+        return filePut(request, userDeps, filePath.attachmentId, filePath.thumb);
+      }
+      if (filePath && request.method === "GET") {
+        return fileGet(request, userDeps, filePath.attachmentId, filePath.thumb);
+      }
+
+      // ---- AI endpoints (device token + buckets) ----
+      if (request.method !== "POST") {
+        return jsonError(404, "not_found");
+      }
       const auth = authenticate(request, deps.env);
       if (auth instanceof Response) return auth;
 
       const bucket =
-        url.pathname === "/v1/extract"
+        path === "/v1/extract"
           ? "extract"
           : url.pathname === "/v1/ocr"
             ? "ocr"
