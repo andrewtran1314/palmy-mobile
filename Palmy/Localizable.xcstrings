@@ -71,6 +71,16 @@
         }
       }
     },
+    "Add": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm"
+          }
+        }
+      }
+    },
     "Add date": {
       "localizations": {
         "vi": {
@@ -227,6 +237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mã đặt chỗ"
+          }
+        }
+      }
+    },
+    "Camera": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy ảnh"
           }
         }
       }
@@ -467,6 +487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ngôn ngữ đọc"
+          }
+        }
+      }
+    },
+    "Dismiss": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ qua"
           }
         }
       }
@@ -741,6 +771,26 @@
         }
       }
     },
+    "Image on your clipboard": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có ảnh trong bộ nhớ tạm"
+          }
+        }
+      }
+    },
+    "Import file": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập tệp"
+          }
+        }
+      }
+    },
     "Issued": {
       "localizations": {
         "vi": {
@@ -797,6 +847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thư viện"
+          }
+        }
+      }
+    },
+    "Link on your clipboard": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có liên kết trong bộ nhớ tạm"
           }
         }
       }
@@ -1601,12 +1661,32 @@
         }
       }
     },
+    "Tap to dictate, hold to talk": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để đọc, giữ để nói"
+          }
+        }
+      }
+    },
     "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Nothing is kept on our servers. Your originals stay on this iPhone.": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Không có gì được giữ lại trên máy chủ của chúng tôi. Bản gốc luôn nằm trên iPhone này."
+          }
+        }
+      }
+    },
+    "Text on your clipboard": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có văn bản trong bộ nhớ tạm"
           }
         }
       }
@@ -1737,6 +1817,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nhập"
+          }
+        }
+      }
+    },
+    "Type a note": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú mới"
+          }
+        }
+      }
+    },
+    "Type, photos, file or paste": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú, ảnh, tệp hoặc dán"
           }
         }
       }

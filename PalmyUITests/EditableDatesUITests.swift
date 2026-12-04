@@ -20,7 +20,7 @@ final class EditableDatesUITests: XCTestCase {
 
     private let baseArgs = [
         "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-        "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyForceLight",
+        "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip", "-PalmyForceLight",
     ]
 
     /// Edit sheet opens when tapping a reminder row.

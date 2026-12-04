@@ -24,7 +24,7 @@ final class LocalizationUITests: XCTestCase {
         app.launchArguments = [
             "-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN",
             "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-            "-PalmyNoOnboarding", "-PalmyTempStore",
+            "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
         ]
         app.launch()
         XCTAssertTrue(app.staticTexts["Hỏi Palmy hoặc tìm kiếm…"]
@@ -38,7 +38,7 @@ final class LocalizationUITests: XCTestCase {
         app.launchArguments = [
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
             "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-            "-PalmyNoOnboarding", "-PalmyTempStore",
+            "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
         ]
         app.launch()
         XCTAssertTrue(app.staticTexts["Ask Palmy or search…"]

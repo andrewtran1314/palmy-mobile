@@ -8,7 +8,7 @@ One line: **your things are physical objects in a warm pocket, looked after by a
 
 Owner: keep the v3 Home with the bottom dock; do not replace Home with chat. Chat entry = the Ask bar.
 
-- **Home = v3** (`v3-pocket.html` Today frame): header with Palmy avatar + date, Ask bar, Palmy-says bubble, This week shelf, Just dropped in, bottom dock (Scan · Photos | Mic | Paste · Type).
+- **Home = v3** (`v3-pocket.html` Today frame): header with Palmy avatar + date, Ask bar, Palmy-says bubble, This week shelf, Just dropped in, bottom dock (centered capsule: Camera · marigold Mic · + menu).
 - **Chat ("Ask Palmy")** opens from: the Ask bar on Today, tapping a Palmy-says bubble (continues that topic), and the drawer's Search row (renamed **Ask Palmy**). Presented as a full-screen cover sliding up, with a close button top-left (Solar close/arrow-down) and "Ask Palmy" title. Inside, use the v4 conversation design: messages (R4.3), source cards, suggestion chips on an empty conversation (R4.2 item 3 without the This-week strip), composer at the bottom with a mic (voice-in-composer R4.5) and send arrow — **no "+" in the chat composer**.
 - **Separation of jobs:** dock = save things (Scan, Photos, Paste, Type, Mic = voice note/reminder, v3 Voice capture sheet). Ask = find and ask. No intent guessing between the two.
 - MVP behaviour of Ask: the question goes to `parseQuery` → `SearchIndex`; Palmy answers with a locally computed summary ("I found 5 receipts from November matching "coffee" · 412,000 ₫ in total.") + up to 3 source cards + "See all 5". Offline → keyword search with the line "Offline — searched by keyword." Generative answers over document content come in v1.
@@ -66,7 +66,7 @@ Owner: mascot is good; components feel too cartoonish; sidebar should normally b
 - This week shelf: cards 168×140, upright, 12 pt gap, third card peeks. Card: kind label 12 fgMuted with icon 16, title 15/600, amount 22/600 BVP tabular, bottom row "Mon 7" left + countdown "in 4 days" right (accent-ink: fg 600 on accentSoft pill for ≤ 7 days).
 - Just dropped in: one consistent 2-column grid, equal card heights per row (no masonry), processing card full width with the reading mascot 40.
 - Item detail: the receipt becomes a clean card (radius 18) with the perforation line under the amount; dotted leaders stay (they read well); original photo is a thumbnail (64×84, radius 8) top-right of the card, tap to open.
-- Dock: stays (surface pill, raised marigold mic) — it's the signature interaction.
+- Dock: stays (centered surface capsule, marigold mic inside the pill) — it's the signature interaction.
 
 **R3.3 Icons: pick from proven, beautiful libraries.** Drop the hand-drawn set. Build a comparison sheet of 3 candidate libraries rendered with the same 16 glyphs (Today, Bills, Travel, Docs, Notes, Meetings, Search, Settings, Scan, Photos, Paste, Type, Mic, Bell, Calendar, Receipt), each in normal and selected state, at 24 and 32 pt, light + dark, plus one Today frame using that set:
 - **Solar** (480 Design, CC BY 4.0) — "Bold Duotone" for selected, "Linear" for normal. Duotone layer in accent.
@@ -150,7 +150,7 @@ Main column (390 − 64 = 326 pt wide, 16 pt side padding):
    - Highlands Coffee: small receipt, "89,000 ₫", "08:12".
    - VAT invoice (Điện Máy Xanh): page with folded corner, a pencil-squiggle underline under "Check the amount" (fgMuted).
    - Passport: document page with a clip, "Yesterday".
-5. **Bottom dock** (thumb zone, floats 12 pt above the home indicator, spans the main column): a `surface` pill with Scan · Photos on the left, a large 64 pt marigold **Mic** in the middle that rises 12 pt above the pill, Paste · Type on the right. Tap mic = start listening; press-and-hold = talk while held. Light haptic on start/stop.
+5. **Bottom dock** (thumb zone, floats 12 pt above the home indicator, centered and hugging its content): a `surface` capsule with three touch points — Camera (52) · 56 pt marigold **Mic** · + menu (52). No visible labels. Mic: tap = dictate; press-and-hold ≥0.3 s = hold-to-talk (release finishes the take in the voice sheet). Light haptic on hold start. + opens Type a note / Choose photos / Import file / Paste. A contextual paste chip appears 8 pt above the dock when the clipboard has content.
 
 ## 6. Voice capture
 

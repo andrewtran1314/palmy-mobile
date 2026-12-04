@@ -6,7 +6,7 @@ final class ShareUITests: XCTestCase {
     func testShareTextShowsSavedToast() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-PalmyNoOnboarding", "-PalmyShareTest", "-PalmyTempStore"]
+                               "-PalmyNoOnboarding", "-PalmyShareTest", "-PalmyTempStore", "-PalmyNoPasteChip"]
         app.launch()
 
         // The app extension only exists inside the share sheet's app row,

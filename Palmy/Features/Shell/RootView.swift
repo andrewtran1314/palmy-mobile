@@ -26,6 +26,15 @@ struct RootView: View {
     @State private var showShareSheet = false
     @State private var showFileImporter = false
     @State private var keyboardVisible = false
+    /// Hold-to-talk: press-and-hold on the mic, release inside the sheet.
+    @State private var voiceHold = false
+    @State private var voiceHoldReleased = false
+    /// Contextual paste chip.
+    @State private var clipboardKind: PasteChipKind?
+    @State private var clipboardChangeCount = 0
+    @State private var dismissedClipboardCount = 0
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
@@ -42,17 +51,43 @@ struct RootView: View {
                             if VNDocumentCameraViewController.isSupported { showScanner = true }
                             else { scanUnsupported = true }
                         },
+                        onMic: { voiceHoldReleased = false; sheet = .voice },
+                        onVoiceHoldStart: {
+                            voiceHoldReleased = false
+                            voiceHold = true
+                            sheet = .voice
+                        },
+                        onVoiceHoldEnd: {
+                            if voiceHold { voiceHold = false; voiceHoldReleased = true }
+                        },
+                        onType: { typePrefill = ""; sheet = .type },
                         onPhotos: { sheet = .photos },
                         onFiles: { showFileImporter = true },
-                        onMic: { sheet = .voice },
-                        onPaste: { sheet = .paste },
-                        onType: { typePrefill = ""; sheet = .type }
+                        onPaste: { sheet = .paste }
                     )
                     .padding(.horizontal, PalmyTheme.Spacing.md)
                     .padding(.bottom, 12)
                     .opacity(dockHidden ? 0 : 1)
                     .offset(y: dockHidden ? 20 : 0)
                     .allowsHitTesting(!dockHidden)
+
+                    if let kind = clipboardKind, !dockHidden {
+                        PasteChip(kind: kind,
+                                  onSave: { payload in
+                                      switch payload {
+                                      case .text(let t):
+                                          coordinator?.saveText(t, source: .paste)
+                                      case .images(let data):
+                                          coordinator?.saveImages(data, source: .paste)
+                                      }
+                                      dismissPasteChip()
+                                  },
+                                  onClose: dismissPasteChip)
+                            .padding(.bottom, 88)
+                            .transition(reduceMotion
+                                        ? .opacity
+                                        : .opacity.combined(with: .move(edge: .bottom)))
+                    }
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(item: $detailItemId) { id in
@@ -97,6 +132,14 @@ struct RootView: View {
             for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIPasteboard.changedNotification)) { _ in
+            refreshClipboard()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshClipboard() }
+        }
+        .animation(.easeOut(duration: 0.2), value: clipboardKind != nil)
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
                 onboarded = true
@@ -165,6 +208,7 @@ struct RootView: View {
             #endif
         }
         .onAppear {
+            refreshClipboard()
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
@@ -260,6 +304,7 @@ struct RootView: View {
                       onCancel: { sheet = nil })
         case .voice:
             VoiceCaptureView(
+                holdReleased: voiceHoldReleased,
                 onSave: { draft, transcript, seconds in
                     sheet = nil
                     coordinator?.saveVoice(draft: draft, transcript: transcript,
@@ -290,6 +335,32 @@ struct RootView: View {
     /// field is focused.
     private var dockHidden: Bool {
         keyboardVisible || (section == .library && libraryVM?.searchFocused == true)
+    }
+
+    /// Clipboard sniffing (has* flags only) — the chip reappears whenever the
+    /// changeCount moves past the one the user dismissed.
+    private func refreshClipboard() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyNoPasteChip") {
+            clipboardKind = nil
+            return
+        }
+        #endif
+        let pb = UIPasteboard.general
+        let kind: PasteChipKind? = pb.hasURLs ? .link
+            : pb.hasStrings ? .text
+            : pb.hasImages ? .image : nil
+        if let kind, pb.changeCount != dismissedClipboardCount {
+            clipboardKind = kind
+            clipboardChangeCount = pb.changeCount
+        } else {
+            clipboardKind = nil
+        }
+    }
+
+    private func dismissPasteChip() {
+        dismissedClipboardCount = clipboardChangeCount
+        clipboardKind = nil
     }
 
     private func openDrawer() {

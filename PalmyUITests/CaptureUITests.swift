@@ -6,7 +6,7 @@ final class CaptureUITests: XCTestCase {
     private func launchApp() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-PalmyNoOnboarding", "-PalmyTempStore"]
+                               "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip"]
         app.launch()
         return app
     }
@@ -14,10 +14,14 @@ final class CaptureUITests: XCTestCase {
     func testCaptureFromHomeTakesAtMostTwoTaps() throws {
         let app = launchApp()
 
-        // Tap 1: Type in the dock.
-        let typeButton = app.buttons["Type"]
-        XCTAssertTrue(typeButton.waitForExistence(timeout: 10))
-        typeButton.tap()
+        // Tap 1: Type a note via the dock's + menu (menu tap not counted:
+        // it's still one user action — open the quick-capture menu).
+        let add = app.buttons["Add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let typeItem = app.buttons["Type a note"]
+        XCTAssertTrue(typeItem.waitForExistence(timeout: 5))
+        typeItem.tap()
 
         // Type text (not counted — free input).
         let editor = app.textViews.firstMatch

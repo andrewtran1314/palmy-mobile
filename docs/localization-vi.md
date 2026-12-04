@@ -207,4 +207,15 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Share` | Chia sẻ |
 | `%lld of %lld` | %lld trên %lld |
 
+| `Camera` | Máy ảnh |
+| `Add` | Thêm |
+| `Type a note` | Ghi chú mới |
+| `Import file` | Nhập tệp |
+| `Dismiss` | Bỏ qua |
+| `Tap to dictate, hold to talk` | Chạm để đọc, giữ để nói |
+| `Type, photos, file or paste` | Ghi chú, ảnh, tệp hoặc dán |
+| `Link on your clipboard` | Có liên kết trong bộ nhớ tạm |
+| `Text on your clipboard` | Có văn bản trong bộ nhớ tạm |
+| `Image on your clipboard` | Có ảnh trong bộ nhớ tạm |
+
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

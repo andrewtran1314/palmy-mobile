@@ -4,6 +4,8 @@ import PalmyCore
 /// v3 Voice capture sheet: listening mascot + live transcript + preview slip.
 struct VoiceCaptureView: View {
     @Environment(AppEnvironment.self) private var env
+    /// Hold-to-talk: flips true when the mic's finger lifts — finish the take.
+    var holdReleased = false
     let onSave: (ReminderDraft, String, Double) -> Void   // draft + transcript + seconds
     let onEdit: (String) -> Void
     let onCancel: () -> Void
@@ -51,6 +53,11 @@ struct VoiceCaptureView: View {
         .onChange(of: transcriber.isRunning) { _, running in
             // Fake stream finished → auto-finish for screenshots.
             if transcriber.isFake && !running && !stopped && !askPermissions {
+                finishListening()
+            }
+        }
+        .onChange(of: holdReleased) { _, released in
+            if released && !stopped && !askPermissions {
                 finishListening()
             }
         }

@@ -22,7 +22,7 @@ final class AuditUITests: XCTestCase {
 
     private let baseArgs = [
         "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-        "-PalmyNoOnboarding", "-PalmyTempStore",
+        "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
     ]
 
     private func launch(_ extra: [String], style: String) -> XCUIApplication {
