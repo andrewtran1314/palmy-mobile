@@ -236,4 +236,34 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Text on your clipboard` | Có văn bản trong bộ nhớ tạm |
 | `Image on your clipboard` | Có ảnh trong bộ nhớ tạm |
 
+### Capture session (v6)
+
+| English key | Tiếng Việt |
+|---|---|
+| `Save something for Palmy…` | Lưu gì đó cho Palmy… |
+| `Say or type more…` | Nói hoặc gõ thêm… |
+| `Session composer` | Ô nhập |
+| `Dictate` | Đọc cho Palmy |
+| `Stop listening` | Dừng nghe |
+| `Send` | Gửi |
+| `Scan a document` | Quét tài liệu |
+| `Close` | Đóng |
+| `Remove` | Gỡ |
+| `Discard this?` | Bỏ cái này đi? |
+| `Discard` | Bỏ đi |
+| `Keep editing` | Tiếp tục chỉnh |
+| `I'll remind you %@` | Mình sẽ nhắc bạn %@ |
+| `Change reminder time` | Đổi giờ nhắc |
+| `When is it due?` | Khi nào đến hạn? |
+| `Pick a date` | Chọn ngày |
+| `Got %lld photos — I'll read them after you save.` | Có %lld ảnh — mình sẽ đọc sau khi bạn lưu. |
+| `I'll keep this as a note.` | Mình sẽ giữ đây làm ghi chú. |
+| `Saved` | Đã lưu |
+| `Saved · 🔔 %@` | Đã lưu · 🔔 %@ |
+| `Undo` | Hoàn tác |
+| `New note · Listening…` | Ghi chú mới · Đang nghe… |
+| `Palmy tidied this · Show original` | Palmy đã chỉnh lại · Xem bản gốc |
+| `Palmy tidied this · Hide original` | Palmy đã chỉnh lại · Ẩn bản gốc |
+| `Show original text` | Xem văn bản gốc |
+
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

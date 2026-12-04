@@ -1,5 +1,6 @@
 import SwiftUI
 import VisionKit
+import PhotosUI
 import UserNotifications
 import GRDB
 import PalmyCore
@@ -13,7 +14,12 @@ struct RootView: View {
     @State private var todayVM: TodayViewModel?
     @State private var coordinator: CaptureCoordinator?
     @State private var detailItemId: UUID?
-    @State private var sheet: CaptureSheet?
+    /// The open capture session (nil = sheet closed).
+    @State private var sessionEntry: CaptureSessionView.Entry?
+    /// Hold-to-talk: the live take owned here so the sheet can never kill it.
+    @State private var sessionTranscriber: SpeechTranscriber?
+    /// Post-save toast state.
+    @State private var savedToast: CaptureCoordinator.SavedResult?
     @State private var showAsk = false
     @State private var askContext: String?
     /// A question sent automatically once Ask opens (Library's last row).
@@ -22,15 +28,11 @@ struct RootView: View {
     @State private var libraryVM: LibraryViewModel?
     @State private var showScanner = false
     @State private var scanUnsupported = false
-    @State private var typePrefill = ""
+    @State private var showPhotoPicker = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showShareSheet = false
     @State private var showFileImporter = false
     @State private var keyboardVisible = false
-    /// Hold-to-talk: the live take while the mic is held (inline panel, no sheet),
-    /// the slide-left cancel zone, and the finished take handed to the sheet.
-    @State private var holdTranscriber: SpeechTranscriber?
-    @State private var holdCancel = false
-    @State private var voiceTake: (transcript: String, seconds: Double)?
     /// Contextual paste chip.
     @State private var clipboardKind: PasteChipKind?
     @State private var clipboardChangeCount = 0
@@ -53,35 +55,44 @@ struct RootView: View {
                             if VNDocumentCameraViewController.isSupported { showScanner = true }
                             else { scanUnsupported = true }
                         },
-                        onMic: { sheet = .voice },
+                        onMic: { sessionEntry = .listen },
                         onVoiceHoldStart: {
-                            holdCancel = false
                             let t = SpeechTranscriber()
-                            if env.speechPermissionsGranted || t.isFake {
-                                t.start()
-                                holdTranscriber = t
-                            }
+                            let granted = env.speechPermissionsGranted || t.isFake
+                            if granted { t.start() }
+                            sessionTranscriber = t
+                            todayVM?.sessionListening = true
+                            sessionEntry = .hold
                         },
-                        onVoiceHoldMove: { x in holdCancel = x < -80 },
+                        onVoiceHoldMove: { _ in },
                         onVoiceHoldEnd: { cancelled in
-                            defer { holdTranscriber = nil }
-                            guard !cancelled else { voiceTake = nil; return }
-                            if let t = holdTranscriber {
-                                t.stop()
-                                if t.transcript.isEmpty { voiceTake = nil; return }
-                                voiceTake = (t.transcript, t.recordedSeconds)
-                                sheet = .voice
-                            } else {
-                                // Held without mic permission — the sheet's
-                                // "Allow mic & speech" prompt handles it.
-                                voiceTake = nil
-                                sheet = .voice
+                            // Presenting the sheet cancels the touch, so this
+                            // fires on release *or* on the modal covering it —
+                            // either way the take ends and the sheet stays open.
+                            let t = sessionTranscriber
+                            sessionTranscriber = nil
+                            todayVM?.sessionListening = false
+                            t?.stop()
+                            if cancelled {
+                                // Slid left: discard the take and the session.
+                                sessionEntry = nil
                             }
                         },
-                        onType: { typePrefill = ""; sheet = .type },
-                        onPhotos: { sheet = .photos },
+                        onType: { sessionEntry = .type },
+                        onPhotos: { showPhotoPicker = true },
                         onFiles: { showFileImporter = true },
-                        onPaste: { sheet = .paste }
+                        onPaste: {
+                            let pb = UIPasteboard.general
+                            if let url = pb.url {
+                                sessionEntry = .pasted(.text(url.absoluteString))
+                            } else if let string = pb.string {
+                                sessionEntry = .pasted(.text(string))
+                            } else if let images = pb.images {
+                                sessionEntry = .pasted(.images(images.compactMap {
+                                    $0.jpegData(compressionQuality: 0.9)
+                                }))
+                            }
+                        }
                     )
                     .padding(.horizontal, PalmyTheme.Spacing.md)
                     .padding(.bottom, 12)
@@ -89,23 +100,27 @@ struct RootView: View {
                     .offset(y: dockHidden ? 20 : 0)
                     .allowsHitTesting(!dockHidden)
 
-                    if let t = holdTranscriber, !dockHidden {
-                        HoldToTalkPanel(transcriber: t, cancelling: holdCancel)
+                    if let toast = savedToast, !dockHidden {
+                        SaveToast(result: toast,
+                                  onEdit: {
+                                      savedToast = nil
+                                      detailItemId = toast.itemId
+                                  },
+                                  onUndo: {
+                                      savedToast = nil
+                                      Task { await coordinator?.undo(toast) }
+                                  },
+                                  onHide: { savedToast = nil })
                             .padding(.bottom, 88)
                             .transition(reduceMotion
                                         ? .opacity
                                         : .opacity.combined(with: .move(edge: .bottom)))
                     }
 
-                    if let kind = clipboardKind, !dockHidden, holdTranscriber == nil {
+                    if let kind = clipboardKind, !dockHidden, sessionEntry == nil {
                         PasteChip(kind: kind,
                                   onSave: { payload in
-                                      switch payload {
-                                      case .text(let t):
-                                          coordinator?.saveText(t, source: .paste)
-                                      case .images(let data):
-                                          coordinator?.saveImages(data, source: .paste)
-                                      }
+                                      sessionEntry = .pasted(payload)
                                       dismissPasteChip()
                                   },
                                   onClose: dismissPasteChip)
@@ -166,7 +181,7 @@ struct RootView: View {
             if phase == .active { refreshClipboard() }
         }
         .animation(.easeOut(duration: 0.2), value: clipboardKind != nil)
-        .animation(.easeOut(duration: 0.2), value: holdTranscriber != nil)
+        .animation(.easeOut(duration: 0.2), value: savedToast != nil)
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
                 onboarded = true
@@ -180,17 +195,74 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScanner(
-                onSave: { images in showScanner = false; coordinator?.saveImages(images, source: .camera) },
+                onSave: { images in
+                    showScanner = false
+                    sessionEntry = .scanned(images)
+                },
                 onCancel: { showScanner = false })
             .ignoresSafeArea()
         }
-        .sheet(item: $sheet, onDismiss: { voiceTake = nil }) { s in
-            captureSheet(s)
+        .sheet(isPresented: Binding(
+            get: { sessionEntry != nil },
+            set: { if !$0 { sessionEntry = nil; sessionTranscriber = nil } })) {
+            if let entry = sessionEntry {
+                CaptureSessionView(
+                    entry: entry,
+                    coordinator: coordinator,
+                    sharedTranscriber: sessionTranscriber,
+                    onSaved: { result in
+                        savedToast = result
+                        sessionEntry = nil
+                    },
+                    onDismiss: { sessionTranscriber = nil })
+                .presentationDetents([.medium, .large])
+                .presentationBackground(PalmyTheme.bg)
+                .presentationDragIndicator(.visible)
+            }
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
+                      maxSelectionCount: 5, matching: .images,
+                      photoLibrary: .shared())
+        .onChange(of: pickedPhotos) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                var data: [Data] = []
+                for item in items {
+                    if let d = try? await item.loadTransferable(type: Data.self) {
+                        data.append(d)
+                    }
+                }
+                pickedPhotos = []
+                if !data.isEmpty {
+                    sessionEntry = .attached(images: data, pdfs: [], source: .photo)
+                }
+            }
         }
         .fileImporter(isPresented: $showFileImporter,
                       allowedContentTypes: [.pdf, .image],
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { coordinator?.saveFiles(urls: urls) }
+            if case .success(let urls) = result {
+                Task {
+                    var images: [Data] = []
+                    var pdfs: [URL] = []
+                    for url in urls {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        if url.pathExtension.lowercased() == "pdf" {
+                            let dst = FileManager.default.temporaryDirectory
+                                .appendingPathComponent("\(UUID().uuidString).pdf")
+                            try? FileManager.default.copyItem(at: url, to: dst)
+                            pdfs.append(dst)
+                        } else if let data = try? Data(contentsOf: url) {
+                            images.append(data)
+                        }
+                        if scoped { url.stopAccessingSecurityScopedResource() }
+                    }
+                    if !images.isEmpty || !pdfs.isEmpty {
+                        sessionEntry = .attached(images: images, pdfs: pdfs,
+                                                 source: .share)
+                    }
+                }
+            }
         }
         #if DEBUG
         .onChange(of: showShareSheet) { _, on in
@@ -313,42 +385,6 @@ struct RootView: View {
         return args[i + 1]
     }
 
-    @ViewBuilder private func captureSheet(_ s: CaptureSheet) -> some View {
-        switch s {
-        case .photos:
-            PhotosSheet { data in
-                sheet = nil
-                coordinator?.saveImages(data, source: .photo)
-            } onCancel: { sheet = nil }
-        case .paste:
-            PasteSheet(
-                onSaveText: { t in sheet = nil; coordinator?.saveText(t, source: .paste) },
-                onSaveImage: { d in sheet = nil; coordinator?.saveImages([d], source: .paste) },
-                onCancel: { sheet = nil })
-        case .type:
-            TypeSheet(initialText: typePrefill,
-                      onSave: { t in sheet = nil; coordinator?.saveText(t) },
-                      onCancel: { sheet = nil })
-        case .voice:
-            VoiceCaptureView(
-                take: voiceTake,
-                onSave: { draft, transcript, seconds in
-                    sheet = nil
-                    coordinator?.saveVoice(draft: draft, transcript: transcript,
-                                           durationSeconds: seconds)
-                },
-                onEdit: { transcript in
-                    typePrefill = transcript
-                    sheet = .type
-                },
-                onCancel: { sheet = nil })
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
-        case .scan:
-            EmptyView()
-        }
-    }
-
     private var edgeDrag: some Gesture {
         DragGesture(minimumDistance: 16)
             .onEnded { v in
@@ -401,15 +437,9 @@ struct RootView: View {
     /// Screenshot/debug launch args: -PalmyOpenItem <title>, -PalmyOpenType, -PalmyOpenVoice.
     private func applyDebugArgs() {
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("-PalmyOpenType") { sheet = .type }
+        if args.contains("-PalmyOpenType") { sessionEntry = .type }
         if args.contains("-PalmyShareTest") { showShareSheet = true }
-        if args.contains("-PalmyOpenVoice") { sheet = .voice }
-        if args.contains("-PalmyHoldPreview") {
-            // DEBUG: force the hold-to-talk panel for screenshots.
-            let t = SpeechTranscriber()
-            t.start()
-            holdTranscriber = t
-        }
+        if args.contains("-PalmyOpenVoice") { sessionEntry = .listen }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
             || args.contains("-PalmyAskListening") { showAsk = true }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1),

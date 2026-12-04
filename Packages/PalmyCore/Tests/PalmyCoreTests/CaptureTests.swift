@@ -160,6 +160,22 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(jobs, 1, "the extract job is queued, not run")
     }
 
+    // MARK: - TranscriptCleaner
+
+    func testTranscriptCleanerStripsFillersAndCapitalizes() {
+        XCTAssertEqual(TranscriptCleaner.clean("ừm ờ nhắc tôi trả tiền điện"),
+                       "Nhắc tôi trả tiền điện.")
+        XCTAssertEqual(TranscriptCleaner.clean("um uh pay the bill tomorrow"),
+                       "Pay the bill tomorrow.")
+        XCTAssertEqual(TranscriptCleaner.clean("kiểu như mai bay hà nội"),
+                       "Mai bay hà nội.")
+        // Terminal punctuation is kept; no double period.
+        XCTAssertEqual(TranscriptCleaner.clean("done!"), "Done!")
+        // Codes/numbers survive untouched.
+        XCTAssertEqual(TranscriptCleaner.clean("ừ wifi là A1b2C3 đó"),
+                       "Wifi là A1b2C3 đó.")
+    }
+
     final class CountingOCR: OCRProvider, @unchecked Sendable {
         let result: OCRResult
         var calls = 0

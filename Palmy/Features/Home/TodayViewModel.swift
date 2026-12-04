@@ -14,6 +14,9 @@ final class TodayViewModel {
     private(set) var jobsByItem: [UUID: AIJob] = [:]
     /// Item that should animate the orchestrated drop-in (set right after a save).
     var droppedInItemId: UUID?
+    /// A capture session is listening right now — shows the optimistic
+    /// "New note · Listening…" placeholder row (UI only, never in the DB).
+    var sessionListening = false
 
     private let db: PalmyDatabase
     private let repo: ItemRepository

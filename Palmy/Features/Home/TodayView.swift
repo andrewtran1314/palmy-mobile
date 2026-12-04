@@ -266,10 +266,16 @@ struct TodayView: View {
     @ViewBuilder private var justDroppedIn: some View {
         let recents = viewModel.dropIns
         let processing = viewModel.processingItems
-        if !recents.isEmpty || !processing.isEmpty {
+        if viewModel.sessionListening || !recents.isEmpty || !processing.isEmpty {
             Text("Just dropped in")
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+            if viewModel.sessionListening {
+                // Optimistic "session listening" row — UI only, never in the DB.
+                pendingRowContent(mascot: .listening,
+                                  title: String(localized: "New note · Listening…"),
+                                  showProgress: false)
+            }
             if processing.count > 1 && !pendingExpanded {
                 Button { withAnimation(PalmyTheme.spring) { pendingExpanded = true } } label: {
                     pendingRowContent(

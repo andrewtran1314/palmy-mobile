@@ -1,0 +1,775 @@
+import SwiftUI
+import PhotosUI
+import PalmyCore
+
+/// Capture session = exactly ONE item. A scrolling thread of the user's turns
+/// (text bubbles, attachment thumbnails) plus one live "Palmy" bubble that
+/// updates in place — confirming what it understood or asking one clarifying
+/// question. No chat, no type picking; Save is instant.
+struct CaptureSessionView: View {
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How the session was opened — decides the item's source and the initial UI.
+    enum Entry {
+        /// Field tapped: keyboard up, empty session.
+        case type
+        /// Mic tapped: start listening now.
+        case listen
+        /// Mic held: the shared transcriber is already running; the sheet
+        /// opens while held and release stops listening (handled by RootView).
+        case hold
+        /// Scan finished: pages already attached.
+        case scanned([Data])
+        /// Paste chip: payload attached or prefilled.
+        case pasted(ClipboardPayload)
+        /// Photos/files attached at open.
+        case attached(images: [Data], pdfs: [URL], source: ItemSource)
+    }
+
+    let entry: Entry
+    /// RootView's coordinator — carries reschedule/celebrate/dropped-in wiring.
+    var coordinator: CaptureCoordinator?
+    /// Hold entry shares RootView's transcriber so presenting the sheet can't
+    /// kill the take.
+    var sharedTranscriber: SpeechTranscriber?
+    var onSaved: (CaptureCoordinator.SavedResult) -> Void = { _ in }
+    var onDismiss: () -> Void = {}
+
+    @State private var vm: SessionVM?
+    @State private var transcriber = SpeechTranscriber()
+    @State private var confirmDiscard = false
+    @State private var showScanner = false
+    @State private var showFileImporter = false
+    @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var changeDate = false
+    @State private var pickClarifyDate = false
+    @State private var composerFocused = false
+    @FocusState private var fieldFocused: Bool
+    @State private var cleanedSwap = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            thread
+            palmyBubble
+            attachRow
+            composer
+            saveButton
+        }
+        .background(PalmyTheme.bg)
+        .fullScreenCover(isPresented: $showScanner) {
+            DocumentScanner(
+                onSave: { data in
+                    showScanner = false
+                    vm?.addImages(data)
+                },
+                onCancel: { showScanner = false })
+            .ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showFileImporter,
+                      allowedContentTypes: [.pdf, .image],
+                      allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                Task {
+                    var images: [Data] = []
+                    var pdfs: [URL] = []
+                    for url in urls {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        if url.pathExtension.lowercased() == "pdf" {
+                            // copy into our sandbox so the session owns it
+                            let dst = FileManager.default.temporaryDirectory
+                                .appendingPathComponent("\(UUID().uuidString).pdf")
+                            try? FileManager.default.copyItem(at: url, to: dst)
+                            pdfs.append(dst)
+                        } else if let data = try? Data(contentsOf: url) {
+                            images.append(data)
+                        }
+                        if scoped { url.stopAccessingSecurityScopedResource() }
+                    }
+                    vm?.addImages(images)
+                    vm?.addPDFs(pdfs)
+                }
+            }
+        }
+        .sheet(isPresented: $changeDate) {
+            DateTimeSheet(date: Binding(
+                get: { vm?.editedFire ?? env.now() },
+                set: { vm?.editedFire = $0 }))
+                .presentationDetents([.medium])
+                .presentationBackground(PalmyTheme.bg)
+        }
+        .sheet(isPresented: $pickClarifyDate) {
+            DateTimeSheet(date: Binding(
+                get: { vm?.editedFire ?? env.now() },
+                set: { vm?.setFireDate($0) }))
+                .presentationDetents([.medium])
+                .presentationBackground(PalmyTheme.bg)
+        }
+        .confirmationDialog("Discard this?", isPresented: $confirmDiscard,
+                            titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { close() }
+            Button("Keep editing", role: .cancel) {}
+        }
+        .onChange(of: photoSelection) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                var data: [Data] = []
+                for item in items {
+                    if let d = try? await item.loadTransferable(type: Data.self) {
+                        data.append(d)
+                    }
+                }
+                photoSelection = []
+                vm?.addImages(data)
+            }
+        }
+        .onChange(of: liveTranscriber.isRunning) { _, running in
+            // Stream finished (fake) or a hold released → tidy the take.
+            if !running, vm?.listening == true {
+                finishListening()
+            }
+        }
+        .onAppear { start() }
+        .onDisappear { liveTranscriber.stop() }
+    }
+
+    private var liveTranscriber: SpeechTranscriber {
+        sharedTranscriber ?? transcriber
+    }
+
+    // MARK: header
+
+    private var header: some View {
+        HStack {
+            Button { requestClose() } label: {
+                PalmyIcon(.close, size: 18)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            Spacer()
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.md)
+        .padding(.top, 4)
+    }
+
+    // MARK: thread
+
+    private var thread: some View {
+        ScrollView {
+            VStack(alignment: .trailing, spacing: 8) {
+                ForEach(Array((vm?.turns ?? []).enumerated()), id: \.offset) { _, turn in
+                    Text(turn)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(PalmyTheme.surfaceRaised,
+                                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet,
+                                                         style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet,
+                                                  style: .continuous)
+                            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                        .frame(maxWidth: 300, alignment: .trailing)
+                }
+                attachmentStrip
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.vertical, 8)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var attachmentStrip: some View {
+        let images = vm?.images ?? []
+        let pdfs = vm?.pdfs ?? []
+        if !images.isEmpty || !pdfs.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(images.enumerated()), id: \.offset) { i, data in
+                        sessionTile(image: UIImage(data: data), name: nil) {
+                            vm?.removeImage(at: i)
+                        }
+                    }
+                    ForEach(pdfs) { pdf in
+                        sessionTile(image: nil, name: pdf.name) {
+                            vm?.removePDF(pdf)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private func sessionTile(image: UIImage?, name: String?,
+                             onRemove: @escaping () -> Void) -> some View {
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 4) {
+                Group {
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        PalmyTheme.surfaceRaised
+                            .overlay(PalmyIcon(.docs, size: 22)
+                                .foregroundStyle(PalmyTheme.accent))
+                    }
+                }
+                .frame(width: 64, height: 84)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                if let name {
+                    Text(name)
+                        .font(.system(size: 10))
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .lineLimit(1)
+                        .frame(width: 64)
+                }
+            }
+            Button(action: onRemove) {
+                PalmyIcon(.close, size: 10)
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .frame(width: 22, height: 22)
+                    .background(PalmyTheme.fg.opacity(0.75), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .offset(x: 6, y: -6)
+            .accessibilityLabel("Remove")
+        }
+    }
+
+    // MARK: Palmy bubble
+
+    @ViewBuilder private var palmyBubble: some View {
+        if let vm {
+            HStack(alignment: .top, spacing: 8) {
+                PalmyMascot(state: vm.listening ? .listening : .idle, size: 24)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(vm.bubbleText)
+                        .font(PalmyFont.speech)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2),
+                                   value: vm.bubbleText)
+                    if case .reminder = vm.bubble {
+                        Button { changeDate = true } label: {
+                            Text("Change")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                        }
+                        .frame(minHeight: 32)
+                        .accessibilityLabel("Change reminder time")
+                    } else if case .clarify = vm.bubble {
+                        HStack(spacing: 8) {
+                            clarifyChip("Today") {
+                                vm.setFireDate(SessionVM.atNine(daysFromNow: 0,
+                                                                now: env.now()))
+                            }
+                            clarifyChip("Tomorrow") {
+                                vm.setFireDate(SessionVM.atNine(daysFromNow: 1,
+                                                                now: env.now()))
+                            }
+                            clarifyChip("Pick a date") { pickClarifyDate = true }
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func clarifyChip(_ title: LocalizedStringKey,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fg)
+                .padding(.horizontal, 14).frame(height: 36)
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: bottom
+
+    /// attach row: scan / photos / file / paste — four 44pt Solar buttons.
+    private var attachRow: some View {
+        HStack(spacing: PalmyTheme.Spacing.md) {
+            attachButton(icon: .camera, label: "Scan a document") {
+                showScanner = true
+            }
+            PhotosPicker(selection: $photoSelection, maxSelectionCount: 5,
+                         matching: .images, photoLibrary: .shared()) {
+                PalmyIcon(.photos, size: 22)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Choose photos")
+            attachButton(icon: .import, label: "Import file") {
+                showFileImporter = true
+            }
+            PasteButton(supportedContentTypes: [.url, .plainText, .image]) { _ in
+                let pb = UIPasteboard.general
+                if let url = pb.url {
+                    vm?.appendText(url.absoluteString)
+                } else if let string = pb.string {
+                    vm?.appendText(string)
+                } else if let images = pb.images {
+                    vm?.addImages(images.compactMap { $0.jpegData(compressionQuality: 0.9) })
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.capsule)
+            .tint(PalmyTheme.accent)
+            .frame(width: 44, height: 44)
+            .accessibilityLabel("Paste")
+            Spacer()
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.bottom, 8)
+    }
+
+    private func attachButton(icon: PalmyIconName, label: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            PalmyIcon(icon, size: 22)
+                .foregroundStyle(PalmyTheme.fg)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var composer: some View {
+        HStack(spacing: 10) {
+            if vm?.listening == true {
+                waveform
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(timerText)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(liveTranscriber.transcript.isEmpty
+                         ? String(localized: "Listening…")
+                         : liveTranscriber.transcript)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .lineLimit(1)
+                }
+            } else {
+                TextField("Say or type more…", text: Binding(
+                            get: { vm?.composer ?? "" },
+                            set: { vm?.composer = $0 }),
+                          axis: .vertical)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .focused($fieldFocused)
+                    .lineLimit(1...4)
+                    .onSubmit { vm?.appendTurn() }
+                    .accessibilityLabel("Session composer")
+                if !(vm?.composer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+                    Button { vm?.appendTurn() } label: {
+                        PalmyIcon(.send, size: 20)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Send")
+                }
+            }
+            Button { micTapped() } label: {
+                PalmyIcon(vm?.listening == true ? .stop : .mic,
+                          size: vm?.listening == true ? 20 : 22)
+                    .foregroundStyle(vm?.listening == true
+                                     ? PalmyTheme.onAccent : PalmyTheme.fg)
+                    .frame(width: 40, height: 40)
+                    .background(vm?.listening == true ? PalmyTheme.accent : .clear,
+                                in: Circle())
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(vm?.listening == true
+                                ? "Stop listening" : "Dictate")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .frame(minHeight: 48)
+        .background(PalmyTheme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.bottom, 8)
+    }
+
+    private var waveform: some View {
+        HStack(spacing: 2.5) {
+            ForEach(0..<3, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(PalmyTheme.accent)
+                    .frame(width: 3,
+                           height: 6 + CGFloat(liveTranscriber.level) * 14
+                                    + CGFloat(i == 1 ? 4 : 0))
+            }
+        }
+        .frame(height: 18)
+        .animation(.easeOut(duration: 0.15), value: liveTranscriber.level)
+        .accessibilityHidden(true)
+    }
+
+    @State private var listenStart: Date?
+
+    private var timerText: String {
+        let s = listenStart.map { Date().timeIntervalSince($0) }
+            ?? liveTranscriber.recordedSeconds
+        return String(format: "%d:%02d", Int(s) / 60, Int(s) % 60)
+    }
+
+    private var saveButton: some View {
+        Button {
+            Task {
+                guard let vm else { return }
+                liveTranscriber.stop()
+                if let result = await vm.save(using: coordinator
+                                              ?? CaptureCoordinator(env: env)) {
+                    dismiss()
+                    onSaved(result)
+                }
+            }
+        } label: {
+            Text("Save")
+                .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
+                .foregroundStyle(PalmyTheme.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(PalmyTheme.accent,
+                            in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+        }
+        .disabled(!(vm?.hasContent ?? false))
+        .opacity((vm?.hasContent ?? false) ? 1 : 0.45)
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.bottom, 12)
+        .accessibilityIdentifier("sessionSave")
+    }
+
+    // MARK: lifecycle
+
+    private func start() {
+        if vm == nil {
+            let v = SessionVM(env: env, entrySource: entrySource())
+            switch entry {
+            case .type:
+                fieldFocused = true
+            case .listen:
+                break // micTapped() below flips listening on
+            case .hold:
+                v.listening = liveTranscriber.isRunning || liveTranscriber.isFake
+                    || env.speechPermissionsGranted
+            case .scanned(let data):
+                v.images = data
+            case .pasted(let payload):
+                switch payload {
+                case .text(let t):
+                    v.turns = [t]
+                case .images(let data):
+                    v.images = data
+                }
+            case .attached(let images, let pdfs, _):
+                v.images = images
+                v.addPDFs(pdfs)
+            }
+            vm = v
+            v.reparse()
+        }
+        switch entry {
+        case .listen:
+            micTapped()
+        case .hold:
+            // The shared transcriber is already running (RootView started it).
+            // Without mic permission nothing started — ask inside the sheet.
+            if !liveTranscriber.isRunning, !liveTranscriber.isFake {
+                Task {
+                    let ok = await SpeechTranscriber.requestPermissions()
+                    env.speechPermissionsGranted = ok
+                    if ok {
+                        await MainActor.run { startListening() }
+                    }
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    private func entrySource() -> ItemSource {
+        switch entry {
+        case .type: return .text
+        case .listen, .hold: return .voice
+        case .scanned: return .camera
+        case .pasted: return .paste
+        case .attached(_, _, let source): return source
+        }
+    }
+
+    private func micTapped() {
+        guard let vm else { return }
+        if vm.listening {
+            liveTranscriber.stop()
+            return
+        }
+        if env.speechPermissionsGranted || liveTranscriber.isFake {
+            startListening()
+        } else {
+            Task {
+                let ok = await SpeechTranscriber.requestPermissions()
+                env.speechPermissionsGranted = ok
+                if ok { startListening() }
+            }
+        }
+    }
+
+    private func startListening() {
+        vm?.listening = true
+        listenStart = Date()
+        let t = liveTranscriber
+        let vi = Locale.current.identifier.hasPrefix("vi")
+        t.locale = Locale(identifier: vi ? "vi-VN" : "en-US")
+        if !t.isRunning { t.start() }
+    }
+
+    /// Finger lifted or stream finished: swap the raw take for the cleaned
+    /// text into the composer (200ms crossfade; plain swap under Reduce
+    /// Motion). The sheet stays open — nothing is saved automatically.
+    private func finishListening() {
+        guard let vm else { return }
+        vm.listening = false
+        listenStart = nil
+        let raw = liveTranscriber.transcript
+        guard !raw.isEmpty else { return }
+        vm.voiceSeconds += liveTranscriber.recordedSeconds
+        let cleaned = TranscriptCleaner.clean(raw)
+        if cleaned != raw { vm.rawVoiceText = raw }
+        if reduceMotion {
+            vm.composer = cleaned
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) { cleanedSwap = true }
+            vm.composer = cleaned
+        }
+        vm.reparse()
+    }
+
+    private func requestClose() {
+        if vm?.hasContent == true { confirmDiscard = true } else { close() }
+    }
+
+    private func close() {
+        liveTranscriber.stop()
+        dismiss()
+        onDismiss()
+    }
+}
+
+// MARK: - View model
+
+/// Turns + attachments + the single live Palmy bubble. Recomputes the
+/// reminder parse on the combined text after each turn or attachment.
+@Observable
+final class SessionVM {
+    struct SessionPDF: Identifiable {
+        let id = UUID()
+        let url: URL
+        let name: String
+    }
+
+    enum BubbleKind {
+        case note, photos(Int), reminder, clarify
+    }
+
+    private let env: AppEnvironment
+    let entrySource: ItemSource
+
+    var turns: [String] = []
+    var images: [Data] = []
+    var pdfs: [SessionPDF] = []
+    var composer = ""
+    var listening = false
+    var voiceSeconds: Double = 0
+    /// The uncleaned take when it differed from the cleaned composer text.
+    var rawVoiceText: String?
+    var draft: ReminderDraft?
+    var editedFire: Date?
+
+    private var parseTask: Task<Void, Never>?
+
+    init(env: AppEnvironment, entrySource: ItemSource) {
+        self.env = env
+        self.entrySource = entrySource
+    }
+
+    var hasContent: Bool {
+        !composer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !turns.isEmpty || !images.isEmpty || !pdfs.isEmpty
+    }
+
+    var bubble: BubbleKind {
+        if let draft, draft.fireAt != nil || editedFire != nil { return .reminder }
+        if let draft, draft.anchorFieldKey != nil { return .clarify }
+        if turns.isEmpty && composer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           images.count + pdfs.count > 0 {
+            return .photos(images.count + pdfs.count)
+        }
+        return .note
+    }
+
+    var bubbleText: String {
+        switch bubble {
+        case .reminder:
+            let date = (editedFire ?? draft?.fireAt ?? Date())
+                .formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+                    .hour().minute())
+            return String(localized: "I'll remind you \(date)")
+        case .clarify:
+            return String(localized: "When is it due?")
+        case .photos(let n):
+            return String(localized: "Got \(n) photos — I'll read them after you save.")
+        case .note:
+            return String(localized: "I'll keep this as a note.")
+        }
+    }
+
+    func appendText(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        turns.append(t)
+        reparse()
+    }
+
+    /// Return/send: the composer becomes a turn.
+    func appendTurn() {
+        appendText(composer)
+        composer = ""
+    }
+
+    func addImages(_ data: [Data]) {
+        images.append(contentsOf: data)
+        reparse()
+    }
+
+    func addPDFs(_ urls: [URL]) {
+        pdfs.append(contentsOf: urls.map {
+            SessionPDF(url: $0, name: $0.deletingPathExtension().lastPathComponent)
+        })
+        reparse()
+    }
+
+    func removeImage(at index: Int) {
+        guard images.indices.contains(index) else { return }
+        images.remove(at: index)
+        reparse()
+    }
+
+    func removePDF(_ pdf: SessionPDF) {
+        pdfs.removeAll { $0.id == pdf.id }
+        reparse()
+    }
+
+    /// A clarifying chip or the date sheet resolved a fire time.
+    func setFireDate(_ date: Date) {
+        editedFire = date
+        if draft == nil {
+            draft = ReminderDraft(title: "", anchorFieldKey: nil,
+                                  offsetSeconds: nil, fireAt: date)
+        } else {
+            draft?.fireAt = date
+        }
+    }
+
+    static func atNine(daysFromNow days: Int, now: Date) -> Date {
+        let cal = Calendar.current
+        let day = cal.date(byAdding: .day, value: days,
+                           to: cal.startOfDay(for: now)) ?? now
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+    }
+
+    /// Debounced re-parse of the combined session text.
+    func reparse() {
+        parseTask?.cancel()
+        parseTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let text = self.combinedText()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-PalmyFakeTranscript"),
+               !text.isEmpty {
+                let day = Calendar.current.startOfDay(for: self.env.now())
+                    .addingTimeInterval(8 * 86400)
+                self.draft = ReminderDraft(title: "Pay internet", anchorFieldKey: nil,
+                                           offsetSeconds: nil,
+                                           fireAt: day.addingTimeInterval(9 * 3600))
+                self.editedFire = self.draft?.fireAt
+                return
+            }
+            if ProcessInfo.processInfo.arguments.contains("-PalmySessionClarify"),
+               !text.isEmpty {
+                self.draft = ReminderDraft(title: "Pay the bill",
+                                           anchorFieldKey: "dueDate",
+                                           offsetSeconds: nil, fireAt: nil)
+                return
+            }
+            #endif
+            guard !text.isEmpty else {
+                self.draft = nil
+                self.editedFire = nil
+                return
+            }
+            if let d = try? await self.env.extraction.parseReminder(
+                text, now: self.env.now(), timeZone: .current) {
+                self.draft = d
+                if d.fireAt != nil { self.editedFire = d.fireAt }
+            }
+        }
+    }
+
+    func combinedText() -> String {
+        (turns + [composer.trimmingCharacters(in: .whitespacesAndNewlines)])
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    func reminderDraft() -> ReminderDraft? {
+        var d = draft
+        if let editedFire {
+            if d == nil {
+                d = ReminderDraft(title: "", anchorFieldKey: nil,
+                                  offsetSeconds: nil, fireAt: editedFire)
+            } else {
+                d?.fireAt = editedFire
+            }
+        }
+        return d
+    }
+
+    @MainActor
+    func save(using coord: CaptureCoordinator) async -> CaptureCoordinator.SavedResult? {
+        return await coord.saveSession(
+            CaptureBundle(text: combinedText(), images: images,
+                          pdfURLs: pdfs.map(\.url), source: entrySource,
+                          voiceSeconds: voiceSeconds > 0 ? voiceSeconds : nil,
+                          originalText: rawVoiceText),
+            reminder: reminderDraft())
+    }
+}

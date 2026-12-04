@@ -119,7 +119,44 @@ struct ItemDetailView: View {
         }
     }
 
-    private var titleBlock: some View { EmptyView() }
+    @State private var showOriginal = false
+
+    /// "✨ Palmy tidied this · Show original" — expands the raw text when the
+    /// item carries an `originalText` field.
+    @ViewBuilder private var titleBlock: some View {
+        if let original = viewModel.fields.value("originalText")?.value {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    withAnimation(PalmyTheme.spring) { showOriginal.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("✨")
+                        Text(showOriginal
+                             ? String(localized: "Palmy tidied this · Hide original")
+                             : String(localized: "Palmy tidied this · Show original"))
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show original text")
+                if showOriginal {
+                    Text(original)
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PalmyTheme.surfaceRaised,
+                                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
