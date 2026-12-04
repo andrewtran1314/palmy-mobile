@@ -105,6 +105,61 @@ final class CaptureTests: XCTestCase {
         #endif
     }
 
+    /// One session = one item: text + 2 images + 1 scanned PDF produce a
+    /// single item with 4 attachments and combined rawText.
+    func testCaptureBundleCreatesOneItemFromMixedInputs() async throws {
+        #if canImport(PDFKit)
+        let pdf = Self.minimalScannedPDF()
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".pdf")
+        try pdf.write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let ocr = CountingOCR(result: OCRResult(text: "SCANNED PAGE", confidence: 0.9))
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let clock = self.clock
+        let queue = AIJobQueue(repo: repo, provider: StubExtractionProvider(),
+                               validator: ExtractionValidator(),
+                               now: { clock.now }, dailyCap: 50)
+        let svc = CaptureService(repo: repo, ocr: ocr, queue: queue, deviceId: "dev",
+                                 filesDir: FileManager.default.temporaryDirectory
+                                    .appendingPathComponent(UUID().uuidString),
+                                 now: { clock.now })
+        let bundle = CaptureBundle(text: "my voice note",
+                                   images: [Data([1]), Data([2])],
+                                   pdfURLs: [tmp], source: .voice,
+                                   voiceSeconds: 12, originalText: "uh my voice note uh")
+        let item = try await svc.capture(bundle: bundle)
+
+        XCTAssertEqual(item.source, .voice)
+        let attachments = try await repo.attachments(itemId: item.id)
+        XCTAssertEqual(attachments.count, 4)
+        XCTAssertEqual(attachments.filter { $0.mime == "image/jpeg" }.count, 3)
+        XCTAssertEqual(attachments.filter { $0.mime == "application/pdf" }.count, 1)
+        let saved = try await repo.item(id: item.id)
+        XCTAssertTrue(saved?.rawText.contains("my voice note") ?? false)
+        XCTAssertTrue(saved?.rawText.contains("SCANNED PAGE") ?? false)
+        let fields = try await repo.fields(itemId: item.id)
+        XCTAssertEqual(fields.first { $0.key == "durationSeconds" }?.value, "12")
+        XCTAssertEqual(fields.first { $0.key == "originalText" }?.value, "uh my voice note uh")
+        #endif
+    }
+
+    /// Text-only bundle works fully offline: item + queued job, no network.
+    func testCaptureBundleTextOnlyWorksOffline() async throws {
+        let (capture, repo, db, _) = try makeStack(ocr: OCRResult(text: "", confidence: 0))
+        let item = try await capture.capture(bundle: CaptureBundle(
+            text: "buy milk tomorrow", source: .text))
+        XCTAssertEqual(item.source, .text)
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.rawText, "buy milk tomorrow")
+        let jobs = try await db.queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM aiJob")!
+        }
+        XCTAssertEqual(jobs, 1, "the extract job is queued, not run")
+    }
+
     final class CountingOCR: OCRProvider, @unchecked Sendable {
         let result: OCRResult
         var calls = 0
@@ -137,6 +192,32 @@ final class CaptureTests: XCTestCase {
             pdf += String(format: "%010d 00000 n \n", off)
         }
         pdf += "trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n\(xref)\n%%EOF\n"
+        return Data(pdf.utf8)
+    }
+
+    /// A one-page PDF that draws a filled rect — no embedded text, so the
+    /// ingest path falls back to render + OCR like a real scan.
+    static func minimalScannedPDF() -> Data {
+        var pdf = "%PDF-1.4\n"
+        let objects = [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<<>>/Contents 4 0 R>>",
+        ]
+        var offsets: [Int] = []
+        for (i, body) in objects.enumerated() {
+            offsets.append(pdf.utf8.count)
+            pdf += "\(i + 1) 0 obj\n\(body)\nendobj\n"
+        }
+        let stream = "0.5 0.5 0.5 rg 100 100 200 200 re f"
+        offsets.append(pdf.utf8.count)
+        pdf += "4 0 obj\n<</Length \(stream.utf8.count)>>\nstream\n\(stream)\nendstream\nendobj\n"
+        let xref = pdf.utf8.count
+        pdf += "xref\n0 5\n0000000000 65535 f \n"
+        for off in offsets {
+            pdf += String(format: "%010d 00000 n \n", off)
+        }
+        pdf += "trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n\(xref)\n%%EOF\n"
         return Data(pdf.utf8)
     }
 }

@@ -12,6 +12,32 @@ import UIKit
 import AppKit
 #endif
 
+/// One capture session = exactly one item. The user never picks a type —
+/// mixed inputs (typed/dictated text, images, PDFs) land on a single item
+/// and the AI enriches it afterwards.
+public struct CaptureBundle: Sendable {
+    public var text: String
+    public var images: [Data]
+    public var pdfURLs: [URL]
+    public var source: ItemSource
+    /// Voice take length, stored as a `durationSeconds` field.
+    public var voiceSeconds: Double?
+    /// The uncleaned transcript, stored as an `originalText` field when it
+    /// differs from `text`.
+    public var originalText: String?
+
+    public init(text: String = "", images: [Data] = [], pdfURLs: [URL] = [],
+                source: ItemSource, voiceSeconds: Double? = nil,
+                originalText: String? = nil) {
+        self.text = text
+        self.images = images
+        self.pdfURLs = pdfURLs
+        self.source = source
+        self.voiceSeconds = voiceSeconds
+        self.originalText = originalText
+    }
+}
+
 public struct CaptureService: Sendable {
     let repo: ItemRepository
     let ocr: OCRProvider
@@ -58,18 +84,84 @@ public struct CaptureService: Sendable {
         return try await finish(item: &item, rawText: text)
     }
 
+    /// One item out of a whole capture session: text + image pages + PDFs.
+    /// Images take page indices 0…n; each PDF keeps its original at a negative
+    /// index and any rendered pages live in a high index band, so nothing
+    /// collides inside the item's files directory.
+    public func capture(bundle: CaptureBundle) async throws -> Item {
+        var item = newItem(source: bundle.source)
+        try repo.insert(item, attachments: [])
+
+        var attachments: [Attachment] = []
+        var texts: [String] = []
+        let text = bundle.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { texts.append(text) }
+
+        for (index, data) in bundle.images.enumerated() {
+            let path = try saveFile(data, itemId: item.id, pageIndex: index)
+            attachments.append(attachment(path: path, mime: "image/jpeg",
+                                          data: data, itemId: item.id,
+                                          pageIndex: index))
+            let result = try await ocr.recognize(data)
+            texts.append(result.text)
+        }
+        for (ordinal, url) in bundle.pdfURLs.enumerated() {
+            let parts = try await pdfParts(url, itemId: item.id,
+                                           originalIndex: -(ordinal + 1),
+                                           pageBase: 1000 * (ordinal + 1))
+            attachments.append(contentsOf: parts.attachments)
+            if !parts.text.isEmpty { texts.append(parts.text) }
+        }
+        try saveAttachments(attachments)
+
+        var fields: [ExtractedField] = []
+        if let seconds = bundle.voiceSeconds, seconds > 0 {
+            fields.append(field(itemId: item.id, key: "durationSeconds",
+                                value: String(Int(seconds))))
+        }
+        if let original = bundle.originalText,
+           original.trimmingCharacters(in: .whitespacesAndNewlines) != text,
+           !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            fields.append(field(itemId: item.id, key: "originalText",
+                                value: original.trimmingCharacters(in: .whitespacesAndNewlines)))
+        }
+        if !fields.isEmpty { try repo.setFields(itemId: item.id, fields) }
+
+        return try await finish(item: &item, rawText: texts.joined(separator: "\n"))
+    }
+
     public func ingestPDF(_ url: URL) async throws -> Item {
         var item = newItem(source: .share)
         try repo.insert(item, attachments: [])
+        let parts = try await pdfParts(url, itemId: item.id,
+                                       originalIndex: -1, pageBase: 0)
+        try saveAttachments(parts.attachments)
+        return try await finish(item: &item, rawText: parts.text)
+    }
 
+    // MARK: - internals
+
+    private func field(itemId: UUID, key: String, value: String) -> ExtractedField {
+        ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(),
+                       deletedAt: nil, deviceId: deviceId, itemId: itemId,
+                       key: key, value: value, valueType: .text,
+                       confidence: 1, origin: .user)
+    }
+
+    /// Stores the PDF's original file (at `originalIndex`) and extracts text —
+    /// embedded when present, else renders each page and OCRs it (rendered
+    /// pages land at `pageBase + index`).
+    private func pdfParts(_ url: URL, itemId: UUID, originalIndex: Int,
+                          pageBase: Int) async throws -> (attachments: [Attachment], text: String) {
         var rawText = ""
         var attachments: [Attachment] = []
         #if canImport(PDFKit)
         if let doc = PDFDocument(url: url) {
             if let data = try? Data(contentsOf: url) {
-                let path = try saveFile(data, itemId: item.id, pageIndex: -1, ext: "pdf")
+                let path = try saveFile(data, itemId: itemId, pageIndex: originalIndex, ext: "pdf")
                 attachments.append(attachment(path: path, mime: "application/pdf",
-                                              data: data, itemId: item.id, pageIndex: -1))
+                                              data: data, itemId: itemId,
+                                              pageIndex: originalIndex))
             }
             let embedded = (0..<doc.pageCount).compactMap { doc.page(at: $0)?.string }
                 .joined(separator: "\n")
@@ -94,21 +186,19 @@ public struct CaptureService: Sendable {
                           let imageData = rep.representation(using: .jpeg, properties: [:])
                     else { continue }
                     #endif
-                    let path = try saveFile(imageData, itemId: item.id, pageIndex: index)
+                    let pageIndex = pageBase + index
+                    let path = try saveFile(imageData, itemId: itemId, pageIndex: pageIndex)
                     attachments.append(attachment(path: path, mime: "image/jpeg",
-                                                  data: imageData, itemId: item.id,
-                                                  pageIndex: index))
+                                                  data: imageData, itemId: itemId,
+                                                  pageIndex: pageIndex))
                     let result = try await ocr.recognize(imageData)
                     rawText += result.text + "\n"
                 }
             }
         }
         #endif
-        try saveAttachments(attachments)
-        return try await finish(item: &item, rawText: rawText)
+        return (attachments, rawText)
     }
-
-    // MARK: - internals
 
     private func finish(item: inout Item, rawText: String) async throws -> Item {
         item.rawText = rawText

@@ -65,6 +65,57 @@ final class CaptureCoordinator {
         }
     }
 
+    /// What a session save produced — feeds the "Saved · 🔔 …" toast and Undo.
+    struct SavedResult {
+        let itemId: UUID
+        let reminder: Reminder?
+    }
+
+    /// Capture session save: one item from the bundle; when the draft carries
+    /// a fire time, a user reminder linked to the item is scheduled with it.
+    @discardableResult
+    func saveSession(_ bundle: CaptureBundle,
+                     reminder: ReminderDraft?) async -> SavedResult? {
+        guard let item = try? await capture.capture(bundle: bundle) else { return nil }
+        var saved: Reminder? = nil
+        if let draft = reminder, let fireAt = draft.fireAt {
+            let title = draft.title.isEmpty
+                ? String(bundle.text.prefix(60)) : draft.title
+            let r = Reminder(id: UUID(), createdAt: now(), updatedAt: now(),
+                             deletedAt: nil, deviceId: deviceId, itemId: item.id,
+                             title: title, anchorFieldKey: draft.anchorFieldKey,
+                             offsetSeconds: draft.offsetSeconds, fireAt: fireAt,
+                             timeZoneId: TimeZone.current.identifier,
+                             origin: .user, state: .scheduled, notificationId: nil)
+            try? await db.queue.write { d in try r.insert(d) }
+            await reschedule()
+            saved = r
+        }
+        afterSave(item.id)
+        return SavedResult(itemId: item.id, reminder: saved)
+    }
+
+    /// Toast Undo: soft-deletes the session's item, its reminder and its
+    /// attachments, then reschedules notifications.
+    func undo(_ result: SavedResult) async {
+        try? repo.softDelete(id: result.itemId)
+        try? await db.queue.write { d in
+            var atts = try Attachment
+                .filter(Column("itemId") == result.itemId && Column("deletedAt") == nil)
+                .fetchAll(d)
+            for i in atts.indices {
+                atts[i].deletedAt = self.now()
+                try atts[i].update(d)
+            }
+            if var r = result.reminder {
+                r.deletedAt = self.now()
+                r.updatedAt = self.now()
+                try r.update(d)
+            }
+        }
+        await reschedule()
+    }
+
     func saveText(_ text: String, source: ItemSource = .text) {
         Task {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
