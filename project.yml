@@ -16,6 +16,9 @@ targets:
   Palmy:
     type: application
     platform: iOS
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     sources:
       - Palmy
       - Shared
@@ -30,7 +33,8 @@ targets:
       path: Palmy/Info.plist
       properties:
         CFBundleDisplayName: Palmy
-        PalmyProxyURL: http://localhost:8787
+        PalmyProxyURL: $(PALMY_PROXY_URL)
+        PalmyClientKey: $(PALMY_CLIENT_KEY)
         UIAppFonts:
           - BeVietnamPro-Regular.ttf
           - BeVietnamPro-Medium.ttf

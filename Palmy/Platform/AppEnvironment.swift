@@ -60,9 +60,11 @@ public final class AppEnvironment {
 
         let proxyBase = URL(string: Bundle.main.object(forInfoDictionaryKey: "PalmyProxyURL") as? String
                             ?? "http://localhost:8787")!
+        let clientKey = Bundle.main.object(forInfoDictionaryKey: "PalmyClientKey") as? String
         extraction = ProxyExtractionProvider(baseURL: proxyBase,
                                              deviceToken: { token },
-                                             session: .shared)
+                                             session: .shared,
+                                             clientKey: clientKey)
         queue = AIJobQueue(repo: repo, provider: extraction,
                            validator: ExtractionValidator(), now: Date.init)
 
@@ -71,7 +73,9 @@ public final class AppEnvironment {
         filesDir = files
 
         ocr = OCRRouter(onDevice: VisionOCRProvider(),
-                        cloud: CloudOCRProvider(baseURL: proxyBase, deviceToken: { token }))
+                        cloud: CloudOCRProvider(baseURL: proxyBase,
+                                                deviceToken: { token },
+                                                clientKey: clientKey))
         capture = CaptureService(repo: repo, ocr: ocr, queue: queue,
                                  deviceId: token, filesDir: files)
         notifications = NotificationAdapter(center: SystemNotificationCenter())

@@ -30,8 +30,10 @@
 	<string>Palmy needs the microphone to hear your notes and reminders.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Palmy turns what you say into notes and reminders, on your iPhone.</string>
+	<key>PalmyClientKey</key>
+	<string>$(PALMY_CLIENT_KEY)</string>
 	<key>PalmyProxyURL</key>
-	<string>http://localhost:8787</string>
+	<string>$(PALMY_PROXY_URL)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BeVietnamPro-Regular.ttf</string>

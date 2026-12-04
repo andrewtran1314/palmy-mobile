@@ -1,0 +1,4 @@
+// Shared defaults; machine-specific values live in Local.xcconfig (gitignored).
+PALMY_PROXY_URL = http:/$()/localhost:8787
+PALMY_CLIENT_KEY =
+#include? "Local.xcconfig"

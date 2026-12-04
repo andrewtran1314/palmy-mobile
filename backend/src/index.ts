@@ -1,6 +1,8 @@
-import { authenticate, jsonError } from "./auth";
+import { authenticate, checkClientKey, jsonError } from "./auth";
 import {
   DOUsageCounter,
+  GLOBAL_DEVICE_KEY,
+  globalLimit,
   LIMITS,
   retryAfterSeconds,
   utcDay,
@@ -28,6 +30,9 @@ export function createHandler(deps: HandlerDeps) {
         return jsonError(404, "not_found");
       }
 
+      const keyCheck = await checkClientKey(request, deps.env);
+      if (keyCheck) return keyCheck;
+
       const auth = authenticate(request, deps.env);
       if (auth instanceof Response) return auth;
 
@@ -42,7 +47,15 @@ export function createHandler(deps: HandlerDeps) {
       if (bucket === null) return jsonError(404, "not_found");
 
       const now = deps.now();
-      const used = await deps.counter.increment(auth.deviceKey, bucket, utcDay(now));
+      const day = utcDay(now);
+      const globalUsed = await deps.counter.increment(GLOBAL_DEVICE_KEY, bucket, day);
+      if (globalUsed > globalLimit(bucket, deps.env)) {
+        return Response.json(
+          { error: "rate_limited_global" },
+          { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
+        );
+      }
+      const used = await deps.counter.increment(auth.deviceKey, bucket, day);
       if (used > LIMITS[bucket]) {
         return Response.json(
           { error: "rate_limited" },
@@ -122,6 +135,9 @@ async function parse(request: Request, deps: HandlerDeps): Promise<Response> {
 }
 
 async function ocr(request: Request, deps: HandlerDeps): Promise<Response> {
+  // DeepSeek has no vision model: without a dedicated OCR key there is no
+  // upstream to call — fail fast instead of leaking LLM_API_KEY to DashScope.
+  if (!deps.env.OCR_API_KEY) return jsonError(503, "ocr_not_configured");
   const form = await request.formData().catch(() => null);
   if (!form) return jsonError(400, "invalid_multipart");
   const image = form.get("image");

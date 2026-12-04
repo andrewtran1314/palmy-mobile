@@ -71,3 +71,22 @@ export class UsageCounterDO extends DurableObjectBase {
     return Promise.resolve(rows[0].n as number);
   }
 }
+
+/// Global daily caps under the fixed device key "__global__" — protects the
+/// owner's provider balance while device tokens are trivially rotatable.
+export const GLOBAL_DEVICE_KEY = "__global__";
+
+export const GLOBAL_LIMITS: Record<string, number> = {
+  extract: 300,
+  ocr: 300,
+  parse: 1000,
+};
+
+export function globalLimit(bucket: string, env: Env): number {
+  const raw =
+    bucket === "extract" ? env.GLOBAL_EXTRACT_CAP
+    : bucket === "ocr" ? env.GLOBAL_OCR_CAP
+    : env.GLOBAL_PARSE_CAP;
+  const n = raw === undefined ? NaN : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : GLOBAL_LIMITS[bucket];
+}

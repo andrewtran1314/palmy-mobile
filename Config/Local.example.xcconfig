@@ -1,0 +1,4 @@
+// Copy to Local.xcconfig and fill in for your machine. Local.xcconfig is
+// gitignored — real keys never enter the repo.
+PALMY_PROXY_URL = http:/$()/localhost:8787
+PALMY_CLIENT_KEY =

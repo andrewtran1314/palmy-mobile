@@ -70,11 +70,13 @@ export async function visionCompletion(
 ): Promise<unknown> {
   const provider = PROVIDERS.qwen;
   const model = env.OCR_MODEL ?? "qwen-vl-ocr";
+  const apiKey = env.OCR_API_KEY;
+  if (!apiKey) throw new LLMError("ocr_not_configured", "http");
   const res = await fetchImpl(`${provider.base}/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${env.OCR_API_KEY ?? env.LLM_API_KEY}`,
+      authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
       model,

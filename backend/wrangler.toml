@@ -8,3 +8,7 @@ bindings = [{ name = "USAGE_COUNTER", class_name = "UsageCounterDO" }]
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UsageCounterDO"]
+
+[vars]
+LLM_PROVIDER = "deepseek"
+APP_ATTEST_MODE = "off"

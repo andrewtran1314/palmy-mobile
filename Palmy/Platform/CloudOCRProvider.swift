@@ -5,12 +5,14 @@ import PalmyCore
 public struct CloudOCRProvider: OCRProvider {
     let baseURL: URL
     let deviceToken: @Sendable () async -> String
+    let clientKey: String?
     let session: URLSession
 
     public init(baseURL: URL, deviceToken: @escaping @Sendable () async -> String,
-                session: URLSession = .shared) {
+                session: URLSession = .shared, clientKey: String? = nil) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
+        self.clientKey = clientKey
         self.session = session
     }
 
@@ -26,7 +28,10 @@ public struct CloudOCRProvider: OCRProvider {
         var request = URLRequest(url: baseURL.appendingPathComponent("v1/ocr"))
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(await deviceToken())", forHTTPHeaderField: "Authorization")
+        request.setValue(await deviceToken(), forHTTPHeaderField: "X-Device-Token")
+        if let clientKey, !clientKey.isEmpty {
+            request.setValue(clientKey, forHTTPHeaderField: "X-Palmy-Key")
+        }
         request.httpBody = body
 
         let (data, response) = try await session.data(for: request)

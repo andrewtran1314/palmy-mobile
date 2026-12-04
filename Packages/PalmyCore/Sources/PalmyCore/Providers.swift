@@ -68,12 +68,14 @@ public struct OCRRouter: OCRProvider {
 public struct ProxyExtractionProvider: ExtractionProvider {
     let baseURL: URL
     let deviceToken: @Sendable () async -> String
+    let clientKey: String?
     let session: URLSession
 
     public init(baseURL: URL, deviceToken: @escaping @Sendable () async -> String,
-                session: URLSession) {
+                session: URLSession, clientKey: String? = nil) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
+        self.clientKey = clientKey
         self.session = session
     }
 
@@ -160,6 +162,9 @@ public struct ProxyExtractionProvider: ExtractionProvider {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(await deviceToken(), forHTTPHeaderField: "X-Device-Token")
+        if let clientKey, !clientKey.isEmpty {
+            request.setValue(clientKey, forHTTPHeaderField: "X-Palmy-Key")
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response): (Data, URLResponse)
