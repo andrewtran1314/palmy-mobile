@@ -441,16 +441,23 @@ struct LibraryView: View {
                         noResults
                     } else {
                         ForEach(viewModel.groups, id: \.title) { group in
-                            if viewModel.groups.count > 1 {
-                                Text(group.title)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(PalmyTheme.fgMuted)
-                                    .padding(.top, 10)
+                            Text(group.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                                .padding(.top, 14)
+                                .padding(.leading, 4)
+                            VStack(spacing: 0) {
+                                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
+                                    if index > 0 {
+                                        Rectangle().fill(PalmyTheme.border)
+                                            .frame(height: 0.5)
+                                            .padding(.leading, 80)
+                                    }
+                                    Button { onOpenItem(item) } label: { card(item) }
+                                        .buttonStyle(.plain)
+                                }
                             }
-                            ForEach(group.items, id: \.id) { item in
-                                Button { onOpenItem(item) } label: { card(item) }
-                                    .buttonStyle(.plain)
-                            }
+                            .palmyCard()
                         }
                     }
                     if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -568,7 +575,7 @@ struct LibraryView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .palmyCard()
+        .contentShape(Rectangle())
     }
 
     private func displayTitle(_ item: Item) -> String {

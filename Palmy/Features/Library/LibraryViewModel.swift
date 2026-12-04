@@ -221,14 +221,12 @@ final class LibraryViewModel {
 
     // MARK: - display helpers
 
-    /// Month grouping for section headers: "December 2026".
+    /// Day grouping by when the item was added: "Today", "Yesterday",
+    /// "Thu, 24 Nov" (year appended outside the current year).
     var groups: [(title: String, items: [Item])] {
         var out: [(String, [Item])] = []
-        let f = DateFormatter()
-        f.locale = .current
-        f.dateFormat = "LLLL yyyy"
         for item in items {
-            let key = f.string(from: effectiveDate(item))
+            let key = Self.dayTitle(item.createdAt, now: now(), calendar: calendar)
             if let last = out.last, last.0 == key {
                 out[out.count - 1].1.append(item)
             } else {
@@ -236,6 +234,16 @@ final class LibraryViewModel {
             }
         }
         return out
+    }
+
+    static func dayTitle(_ date: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "Today") }
+        if let y = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: y) { return String(localized: "Yesterday") }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        return sameYear
+            ? date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            : date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 
     /// Effective date = first present of dueDate/issuedAt/flightAt, else createdAt.
@@ -300,7 +308,7 @@ final class LibraryViewModel {
             return at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
                 .hour().minute())
         }
-        return Self.shortDate(effectiveDate(item))
+        return item.createdAt.formatted(.dateTime.hour().minute())
     }
 
     /// Travel route "HAN → SGN".
