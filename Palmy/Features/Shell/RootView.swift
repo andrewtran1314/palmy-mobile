@@ -252,8 +252,7 @@ struct RootView: View {
     /// the left, the round mic action button at its right end (visible on all
     /// tabs). The whole row animates out with the keyboard (dockHidden).
     private var bottomChrome: some View {
-        HStack(alignment: .center, spacing: 10) {
-            PalmyTabBar(tab: Binding(get: { tab }, set: { tab = $0 }))
+        PalmyTabBar(tab: Binding(get: { tab }, set: { tab = $0 })) {
             FloatingMicButton(
                 listening: Self.micListeningArg,
                 onMic: { sessionEntry = .listen },

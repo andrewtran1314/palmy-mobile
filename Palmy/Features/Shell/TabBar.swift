@@ -23,12 +23,17 @@ enum PalmyTab: String, CaseIterable {
 }
 
 /// Floating capsule: surface fill, hairline, subtle shadow, equal thirds.
-struct PalmyTabBar: View {
+struct PalmyTabBar<Center: View>: View {
     @Binding var tab: PalmyTab
+    /// Sits between Library and Notetaker (the mic).
+    @ViewBuilder var center: Center
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(PalmyTab.allCases, id: \.self) { t in
+                if t == .notetaker {
+                    center.frame(maxWidth: .infinity)
+                }
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) { tab = t }
                 } label: {
@@ -75,13 +80,11 @@ struct FloatingMicButton: View {
     private var pressed: Bool { holding || listening }
 
     var body: some View {
-        PalmyIcon(.mic, size: 26)
+        PalmyIcon(.mic, size: 24)
             .foregroundStyle(PalmyTheme.onAccent)
-            .frame(width: 60, height: 60)
+            .frame(width: 48, height: 48)
             .background(pressed ? PalmyTheme.accentFoot : PalmyTheme.accent,
                         in: Circle())
-            .overlay(Circle().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-            .shadow(color: PalmyTheme.fg.opacity(0.06), radius: 1, x: 0, y: 1)
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
             .animation(.easeOut(duration: 0.15), value: pressed)
             .contentShape(Circle())
