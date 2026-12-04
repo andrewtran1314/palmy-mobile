@@ -182,7 +182,7 @@ final class LibraryUITests: XCTestCase {
         app.terminate()
 
         app = launch(["-PalmyOpenDrawer"], style: "Light")
-        XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["AI reads today"].waitForExistence(timeout: 15))
         sleep(1)
         shoot("app-drawer-light.png")
         app.terminate()

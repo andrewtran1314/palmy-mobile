@@ -6,7 +6,8 @@ import PalmyCore
 struct LibraryView: View {
     @Environment(AppEnvironment.self) private var env
     @Bindable var viewModel: LibraryViewModel
-    let onMenu: () -> Void
+    /// Embedded under the Home "All" tab: no own header (HomeView provides it).
+    var embedded = false
     let onOpenItem: (Item) -> Void
     /// Opens Ask with a question already sent ("" → just open).
     let onAsk: (String) -> Void
@@ -19,7 +20,7 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
+            if !embedded { header }
             searchField
             if viewModel.allItemsCount > 0 { chipsRow }
             if viewModel.isFiltering { summaryRow }
@@ -64,11 +65,6 @@ struct LibraryView: View {
 
     private var header: some View {
         HStack(spacing: PalmyTheme.Spacing.md) {
-            Button(action: onMenu) {
-                PalmyMascot(state: .idle, size: 36)
-            }
-            .frame(width: 44, height: 44)
-            .accessibilityLabel("Open menu")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Library")
                     .font(PalmyFont.largeTitle)

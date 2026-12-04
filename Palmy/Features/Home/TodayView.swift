@@ -1,11 +1,11 @@
 import SwiftUI
 import PalmyCore
 
-/// v3 Today frame: avatar+date header, Ask bar, Palmy-says, This week, Just dropped in.
+/// v3 Today frame: Ask bar, Palmy-says, This week, Just dropped in.
+/// The header (avatar/search/bell) lives in HomeView.
 struct TodayView: View {
     @Environment(AppEnvironment.self) private var env
     let viewModel: TodayViewModel
-    let onMenu: () -> Void
     let onAsk: () -> Void
     /// Tapping a Palmy-says bubble's text opens Ask with it as context.
     var onAskContext: (String) -> Void = { _ in }
@@ -17,7 +17,6 @@ struct TodayView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
                 askBar
                 palmySays
                 if viewModel.isEmpty {
@@ -44,21 +43,6 @@ struct TodayView: View {
             }
             .presentationDetents([.medium])
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: PalmyTheme.Spacing.md) {
-            Button(action: onMenu) {
-                PalmyMascot(state: env.mascotCelebrating ? .happy : .idle, size: 36)
-            }
-            .frame(width: 44, height: 44)
-            .accessibilityLabel("Open menu")
-            Text(viewModel.currentDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.system(size: 14))
-                .foregroundStyle(PalmyTheme.fgMuted)
-            Spacer()
-        }
-        .padding(.top, PalmyTheme.Spacing.sm)
     }
 
     private var askBar: some View {

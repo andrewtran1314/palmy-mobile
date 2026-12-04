@@ -4,10 +4,15 @@ import UserNotifications
 import GRDB
 import PalmyCore
 
-/// App shell: section content + hidden drawer + bottom capture dock.
+/// App shell: Home (Today | All tabs) + account drawer + bottom save bar.
 struct RootView: View {
+    /// Screens pushed from the bell or the account drawer.
+    enum PushedScreen: String, Hashable { case reminders, settings, account }
+
     @Environment(AppEnvironment.self) private var env
-    @State private var section: AppSection = .today
+    /// Home tab selection: 0 = Today, 1 = All (persisted across sessions).
+    @SceneStorage("palmy.homeTab") private var homeTab = 0
+    @State private var pushedScreen: PushedScreen?
     @State private var drawerOpen = false
     @State private var viewModel: DrawerViewModel?
     @State private var todayVM: TodayViewModel?
@@ -45,7 +50,7 @@ struct RootView: View {
             NavigationStack {
                 ZStack(alignment: .bottom) {
                     PalmyTheme.bg.ignoresSafeArea()
-                    sectionContent
+                    homeContent
                     saveBar
 
                     if let toast = savedToast, !dockHidden {
@@ -88,6 +93,23 @@ struct RootView: View {
                                                                       now: env.now))
                     }
                 }
+                .navigationDestination(item: $pushedScreen) { screen in
+                    switch screen {
+                    case .reminders:
+                        if let vm = remindersVM {
+                            RemindersView(viewModel: vm,
+                                          onBack: { pushedScreen = nil },
+                                          onOpenItem: { detailItemId = $0.id })
+                        }
+                    case .settings:
+                        SettingsView(viewModel: SettingsViewModel(repo: env.repo,
+                                                                filesDir: env.filesDir,
+                                                                notifications: env.notifications),
+                                     onBack: { pushedScreen = nil })
+                    case .account:
+                        AccountView(onBack: { pushedScreen = nil })
+                    }
+                }
             }
             .offset(x: drawerOpen ? 24 : 0)
 
@@ -98,9 +120,10 @@ struct RootView: View {
             }
 
             if drawerOpen {
-                DrawerView(selected: section, counts: viewModel?.counts ?? [:]) { s in
+                DrawerView(readsToday: viewModel?.readsToday ?? 0,
+                           dailyCap: viewModel?.dailyCap ?? 50) { screen in
                     closeDrawer()
-                    section = s
+                    pushedScreen = screen
                 }
                 .transition(.move(edge: .leading))
                 .gesture(
@@ -181,7 +204,7 @@ struct RootView: View {
         }
         .task {
             if viewModel == nil {
-                let vm = DrawerViewModel(db: env.db)
+                let vm = DrawerViewModel(queue: env.queue)
                 viewModel = vm
                 await vm.refresh()
             }
@@ -273,51 +296,28 @@ struct RootView: View {
         .allowsHitTesting(!dockHidden)
     }
 
-    @ViewBuilder private var sectionContent: some View {
-        switch section {
-        case .today:
-            if let vm = todayVM {
-                TodayView(viewModel: vm,
-                          onMenu: { openDrawer() },
-                          onAsk: {
-                              section = .library
-                              libraryVM?.focusSearch = true
-                          },
-                          onAskContext: { text in
-                              askContext = text
-                              showAsk = true
-                          },
-                          onOpenItem: { detailItemId = $0.id })
-            }
-        case .reminders:
-            if let vm = remindersVM {
-                RemindersView(viewModel: vm,
-                              onMenu: { openDrawer() },
-                              onOpenItem: { detailItemId = $0.id })
-            }
-        case .library:
-            if let vm = libraryVM {
-                LibraryView(viewModel: vm,
-                            onMenu: { openDrawer() },
-                            onOpenItem: { detailItemId = $0.id },
-                            onAsk: { question in
-                                askContext = nil
-                                askQuestion = question.isEmpty ? nil : question
-                                showAsk = true
-                            })
-            }
-        case .meetings:
-            MeetingsTeaserView { openDrawer() }
-        case .settings:
-            SettingsView(viewModel: SettingsViewModel(repo: env.repo,
-                                                      filesDir: env.filesDir,
-                                                      notifications: env.notifications),
-                         onMenu: { openDrawer() })
-        default:
-            VStack(spacing: 0) {
-                SectionHeader(section: section) { openDrawer() }
-                EmptyStateView(section: section)
-            }
+    @ViewBuilder private var homeContent: some View {
+        if let tvm = todayVM, let lvm = libraryVM, let rvm = remindersVM {
+            HomeView(todayVM: tvm,
+                     libraryVM: lvm,
+                     remindersVM: rvm,
+                     tab: $homeTab,
+                     onMenu: { openDrawer() },
+                     onSearch: {
+                         homeTab = 1
+                         libraryVM?.focusSearch = true
+                     },
+                     onBell: { pushedScreen = .reminders },
+                     onAskContext: { text in
+                         askContext = text
+                         showAsk = true
+                     },
+                     onAskQuestion: { question in
+                         askContext = nil
+                         askQuestion = question.isEmpty ? nil : question
+                         showAsk = true
+                     },
+                     onOpenItem: { detailItemId = $0.id })
         }
     }
 
@@ -336,10 +336,10 @@ struct RootView: View {
             }
     }
 
-    /// Dock gets out of the way while the keyboard is up or Library's search
-    /// field is focused.
+    /// Dock gets out of the way while the keyboard is up or the All tab's
+    /// search field is focused.
     private var dockHidden: Bool {
-        keyboardVisible || (section == .library && libraryVM?.searchFocused == true)
+        keyboardVisible || (homeTab == 1 && libraryVM?.searchFocused == true)
     }
 
     /// Clipboard sniffing (has* flags only) — the chip reappears whenever the
@@ -384,8 +384,15 @@ struct RootView: View {
         if args.contains("-PalmyOpenVoice") { sessionEntry = .listen }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
             || args.contains("-PalmyAskListening") { showAsk = true }
-        if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1),
-           let s = AppSection(rawValue: args[i + 1]) { section = s }
+        if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1) {
+            switch args[i + 1] {
+            case "library": homeTab = 1
+            case "reminders": pushedScreen = .reminders
+            case "settings": pushedScreen = .settings
+            case "account": pushedScreen = .account
+            default: homeTab = 0
+            }
+        }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
             let title = args[idx + 1]

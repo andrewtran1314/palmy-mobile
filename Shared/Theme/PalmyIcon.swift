@@ -9,6 +9,7 @@ public enum PalmyIconName: String, CaseIterable {
     case search, settings, scan, photos, paste, type, mic
     case calendar, receipt, send, close, add
     case globe, bell, trash, share, `import`, camera, stop, user
+    case back
 }
 
 public struct PalmyIcon: View {

@@ -4,13 +4,13 @@ import UIKit
 /// Settings — grouped list with native controls.
 struct SettingsView: View {
     @State var viewModel: SettingsViewModel
-    let onMenu: () -> Void
+    let onBack: () -> Void
     @State private var confirmDelete = false
     @State private var deleting = false
 
     var body: some View {
         VStack(spacing: 0) {
-            SectionHeader(section: .settings) { onMenu() }
+            PushedHeader(title: "Settings") { onBack() }
             List {
                 Section {
                     Button {

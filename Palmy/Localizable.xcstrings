@@ -81,12 +81,52 @@
         }
       }
     },
+    "AI reads today": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI đọc hôm nay"
+          }
+        }
+      }
+    },
+    "AI reads today, %lld of %lld": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI đọc hôm nay, %lld trên %lld"
+          }
+        }
+      }
+    },
     "About": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Giới thiệu"
+          }
+        }
+      }
+    },
+    "Account": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản"
+          }
+        }
+      }
+    },
+    "Accounts are coming soon. Everything stays on this iPhone for now.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản sắp có. Hiện tại mọi thứ vẫn nằm trên iPhone này."
           }
         }
       }
@@ -117,6 +157,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã thêm %@ · %@"
+          }
+        }
+      }
+    },
+    "All": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả"
           }
         }
       }
@@ -237,6 +287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hỏi về hoá đơn, chuyến đi và ghi chú của bạn."
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quay lại"
           }
         }
       }
@@ -881,6 +941,16 @@
         }
       }
     },
+    "I keep my bills, tickets and notes in Palmy.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mình lưu hoá đơn, vé và ghi chú trong Palmy."
+          }
+        }
+      }
+    },
     "I'll remind you before bills are due and before you fly. You can change every reminder.": {
       "localizations": {
         "vi": {
@@ -1491,6 +1561,16 @@
         }
       }
     },
+    "Refer a friend": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giới thiệu cho bạn bè"
+          }
+        }
+      }
+    },
     "Release to cancel": {
       "localizations": {
         "vi": {
@@ -1597,6 +1677,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lời nhắc"
+          }
+        }
+      }
+    },
+    "Reminders, %lld overdue": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc việc, %lld quá hạn"
           }
         }
       }
@@ -1807,6 +1897,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nghe được"
+          }
+        }
+      }
+    },
+    "Stored on this iPhone": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trên iPhone này"
           }
         }
       }
@@ -2127,6 +2227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hôm qua"
+          }
+        }
+      }
+    },
+    "You": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn"
           }
         }
       }

@@ -267,4 +267,22 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Palmy tidied this · Hide original` | Palmy đã chỉnh lại · Ẩn bản gốc |
 | `Show original text` | Xem văn bản gốc |
 
+### Home header + account drawer (v6)
+
+| English key | Tiếng Việt |
+|---|---|
+| `All` | Tất cả |
+| `Search` | Tìm kiếm |
+| `Reminders` | Nhắc việc |
+| `Reminders, %lld overdue` | Nhắc việc, %lld quá hạn |
+| `Back` | Quay lại |
+| `You` | Bạn |
+| `Stored on this iPhone` | Lưu trên iPhone này |
+| `AI reads today` | AI đọc hôm nay |
+| `AI reads today, %lld of %lld` | AI đọc hôm nay, %lld trên %lld |
+| `Refer a friend` | Giới thiệu cho bạn bè |
+| `I keep my bills, tickets and notes in Palmy.` | Mình lưu hoá đơn, vé và ghi chú trong Palmy. |
+| `Account` | Tài khoản |
+| `Accounts are coming soon. Everything stays on this iPhone for now.` | Tài khoản sắp có. Hiện tại mọi thứ vẫn nằm trên iPhone này. |
+
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

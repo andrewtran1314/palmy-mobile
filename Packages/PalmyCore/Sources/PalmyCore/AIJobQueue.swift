@@ -10,7 +10,7 @@ public actor AIJobQueue {
     let validator: ExtractionValidator
     let now: @Sendable () -> Date
     let calendar: Calendar
-    let dailyCap: Int
+    public nonisolated let dailyCap: Int
 
     public init(repo: ItemRepository, provider: ExtractionProvider,
                 validator: ExtractionValidator, now: @escaping @Sendable () -> Date,
@@ -147,7 +147,9 @@ public actor AIJobQueue {
         }
     }
 
-    private func todayRunCount() async throws -> Int {
+    /// Extractions run today (device-local day) — shown in the account drawer
+    /// as "AI reads today: N of `dailyCap`".
+    public func todayRunCount() async throws -> Int {
         let start = calendar.startOfDay(for: now())
         let end = calendar.date(byAdding: .day, value: 1, to: start)!
         return try await repo.db.queue.read { db in

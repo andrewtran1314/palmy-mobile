@@ -76,3 +76,4 @@ Viewer toolbar (Group 4): share → `share-linear` (`share.svg`), save to Files 
 Dock v5: camera → `camera-linear` (`camera-linear.svg`), selected `camera-bold-duotone` (`camera-bold-duotone.svg`).
 Session composer: stop → `stop-bold` (`stop-bold.svg`).
 Account drawer: user → `user-circle-linear` (`user-circle-linear.svg`).
+Pushed screens: back → `alt-arrow-left-linear` (`back.svg`).

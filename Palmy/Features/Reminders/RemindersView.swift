@@ -5,7 +5,7 @@ import PalmyCore
 struct RemindersView: View {
     @Environment(AppEnvironment.self) private var env
     let viewModel: RemindersViewModel
-    let onMenu: () -> Void
+    let onBack: () -> Void
     let onOpenItem: (Item) -> Void
     @State private var showComposer = false
     @State private var showDone = false
@@ -14,11 +14,11 @@ struct RemindersView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: PalmyTheme.Spacing.md) {
-                Button(action: onMenu) {
-                    PalmyMascot(state: .idle, size: 36)
+                Button(action: onBack) {
+                    PalmyIcon(.back, size: 24)
                 }
                 .frame(width: 44, height: 44)
-                .accessibilityLabel("Open menu")
+                .accessibilityLabel("Back")
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Reminders")
                         .font(PalmyFont.largeTitle)
