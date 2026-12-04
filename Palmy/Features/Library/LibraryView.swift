@@ -177,19 +177,18 @@ struct LibraryView: View {
     private var typeChip: some View {
         let filled = viewModel.typeFilter != .any
         return Menu {
-            ForEach(LibraryTypeFilter.allCases, id: \.self) { option in
-                if option == .any || viewModel.count(for: option) > 0 {
-                    Button { viewModel.typeFilter = option } label: {
-                        Label {
-                            Text("\(viewModel.typeFilter == option ? "✓ " : "")\(option.title)\(option == .any ? "" : "\u{200A}·\u{200A}\(viewModel.count(for: option))")")
-                        } icon: {
-                            Image(option == .any ? "ic-library"
-                                  : "ic-\(option.icon.rawValue)")
-                                .resizable().frame(width: 22, height: 22)
-                        }
+            // Picker-in-Menu renders the native checkmark + selected trait.
+            Picker(selection: $viewModel.typeFilter) {
+                ForEach(LibraryTypeFilter.allCases, id: \.self) { option in
+                    if option == .any || viewModel.count(for: option) > 0 {
+                        Label(option.title,
+                              image: option == .any ? "ic-library"
+                                    : "ic-\(option.icon.rawValue)")
+                            .tag(option)
                     }
-                    .accessibilityLabel(option.title)
                 }
+            } label: {
+                EmptyView()
             }
         } label: {
             chipBody(viewModel.typeFilter == .any

@@ -85,7 +85,7 @@ final class LibraryUITests: XCTestCase {
     func testTypeMenuShowsOnlyExistingTypes() throws {
         let app = launch(["-PalmyOpenSection", "library"])
         app.buttons["Filter by type"].tap()
-        // Demo data covers every option — each row carries a count.
+        // Demo data covers every option.
         for option in ["All types", "Bills & receipts", "Trips",
                        "Documents", "Notes", "Photos"] {
             XCTAssertTrue(app.buttons.matching(NSPredicate(
