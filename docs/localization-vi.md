@@ -241,6 +241,7 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | English key | Tiếng Việt |
 |---|---|
 | `Save something for Palmy…` | Lưu gì đó cho Palmy… |
+| `Save something for Palmy` | Lưu gì đó cho Palmy |
 | `Say or type more…` | Nói hoặc gõ thêm… |
 | `Session composer` | Ô nhập |
 | `Dictate` | Đọc cho Palmy |

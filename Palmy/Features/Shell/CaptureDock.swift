@@ -1,61 +1,51 @@
 import SwiftUI
 
-/// v5 bottom capture dock: a centered capsule hugging three touch points —
-/// camera · marigold mic · + menu. No visible labels.
-/// Mic: tap opens the voice sheet; hold ≥0.3 s starts hold-to-talk — an inline
-/// listening panel (no sheet, so the touch is never cancelled by a modal).
-/// Release opens the finished take in the sheet; slide left >80pt cancels.
+/// v6 save bar: one full-width capsule — [camera] [placeholder field] [mic].
+/// Every tap point opens the capture session: camera → document scanner then
+/// session, field → session with the keyboard up, mic → session listening.
+/// Mic hold ≥0.3 s = hold-to-talk; the shared transcriber lives in RootView so
+/// presenting the session sheet can't kill the take. Slide left >80pt cancels.
 struct CaptureDock: View {
     var onScan: () -> Void = {}
+    var onField: () -> Void = {}
     var onMic: () -> Void = {}
     /// Hold-to-talk: fires when the press crosses 0.3 s …
     var onVoiceHoldStart: () -> Void = {}
-    /// … on every horizontal move while held (for the slide-to-cancel zone) …
+    /// … on every horizontal move while held (slide-left cancel zone) …
     var onVoiceHoldMove: (CGFloat) -> Void = { _ in }
     /// … and when the finger lifts (`cancelled` = slid left past 80pt).
     var onVoiceHoldEnd: (Bool) -> Void = { _ in }
-    var onType: () -> Void = {}
-    var onPhotos: () -> Void = {}
-    var onFiles: () -> Void = {}
-    var onPaste: () -> Void = {}
 
     @State private var pressStart: Date?
     @State private var holding = false
     @State private var holdTask: Task<Void, Never>?
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 10) {
             Button(action: onScan) {
-                PalmyIcon(.camera, size: 24)
+                PalmyIcon(.camera, size: 22)
             }
-            .frame(width: 52, height: 52)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .accessibilityLabel("Camera")
 
-            mic
-
-            Menu {
-                Button(action: onType) {
-                    Label("Type a note", image: "ic-type")
-                }
-                Button(action: onPhotos) {
-                    Label("Choose photos", image: "ic-photos")
-                }
-                Button(action: onFiles) {
-                    Label("Import file", image: "ic-import")
-                }
-                Button(action: onPaste) {
-                    Label("Paste", image: "ic-paste")
-                }
-            } label: {
-                PalmyIcon(.add, size: 24)
-                    .frame(width: 52, height: 52)
+            Button(action: onField) {
+                Text("Save something for Palmy…")
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Add")
-            .accessibilityHint("Type, photos, file or paste")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Save something for Palmy")
+
+            mic
         }
-        .padding(6)
+        .padding(.leading, 6)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
         .background(PalmyTheme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .shadow(color: PalmyTheme.fg.opacity(0.06), radius: 1, x: 0, y: 1)
@@ -63,12 +53,10 @@ struct CaptureDock: View {
 
     /// A plain view + DragGesture(minimumDistance: 0) — Button + onLongPressGesture
     /// proved unreliable (the button eats the touch and the long-press never fires).
-    /// The same gesture reports tap (<0.3 s), hold start, move, release and
-    /// slide-left cancel without any modal ever covering the finger.
     private var mic: some View {
-        PalmyIcon(.mic, size: 28)
+        PalmyIcon(.mic, size: 24)
             .foregroundStyle(PalmyTheme.onAccent)
-            .frame(width: 56, height: 56)
+            .frame(width: 48, height: 48)
             .background(holding ? PalmyTheme.accentFoot : PalmyTheme.accent,
                         in: Circle())
             .accessibilityLabel("Voice capture")

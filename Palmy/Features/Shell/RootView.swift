@@ -1,6 +1,5 @@
 import SwiftUI
 import VisionKit
-import PhotosUI
 import UserNotifications
 import GRDB
 import PalmyCore
@@ -28,10 +27,7 @@ struct RootView: View {
     @State private var libraryVM: LibraryViewModel?
     @State private var showScanner = false
     @State private var scanUnsupported = false
-    @State private var showPhotoPicker = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showShareSheet = false
-    @State private var showFileImporter = false
     @State private var keyboardVisible = false
     /// Contextual paste chip.
     @State private var clipboardKind: PasteChipKind?
@@ -50,55 +46,7 @@ struct RootView: View {
                 ZStack(alignment: .bottom) {
                     PalmyTheme.bg.ignoresSafeArea()
                     sectionContent
-                    CaptureDock(
-                        onScan: {
-                            if VNDocumentCameraViewController.isSupported { showScanner = true }
-                            else { scanUnsupported = true }
-                        },
-                        onMic: { sessionEntry = .listen },
-                        onVoiceHoldStart: {
-                            let t = SpeechTranscriber()
-                            let granted = env.speechPermissionsGranted || t.isFake
-                            if granted { t.start() }
-                            sessionTranscriber = t
-                            todayVM?.sessionListening = true
-                            sessionEntry = .hold
-                        },
-                        onVoiceHoldMove: { _ in },
-                        onVoiceHoldEnd: { cancelled in
-                            // Presenting the sheet cancels the touch, so this
-                            // fires on release *or* on the modal covering it —
-                            // either way the take ends and the sheet stays open.
-                            let t = sessionTranscriber
-                            sessionTranscriber = nil
-                            todayVM?.sessionListening = false
-                            t?.stop()
-                            if cancelled {
-                                // Slid left: discard the take and the session.
-                                sessionEntry = nil
-                            }
-                        },
-                        onType: { sessionEntry = .type },
-                        onPhotos: { showPhotoPicker = true },
-                        onFiles: { showFileImporter = true },
-                        onPaste: {
-                            let pb = UIPasteboard.general
-                            if let url = pb.url {
-                                sessionEntry = .pasted(.text(url.absoluteString))
-                            } else if let string = pb.string {
-                                sessionEntry = .pasted(.text(string))
-                            } else if let images = pb.images {
-                                sessionEntry = .pasted(.images(images.compactMap {
-                                    $0.jpegData(compressionQuality: 0.9)
-                                }))
-                            }
-                        }
-                    )
-                    .padding(.horizontal, PalmyTheme.Spacing.md)
-                    .padding(.bottom, 12)
-                    .opacity(dockHidden ? 0 : 1)
-                    .offset(y: dockHidden ? 20 : 0)
-                    .allowsHitTesting(!dockHidden)
+                    saveBar
 
                     if let toast = savedToast, !dockHidden {
                         SaveToast(result: toast,
@@ -220,50 +168,6 @@ struct RootView: View {
                 .presentationDragIndicator(.visible)
             }
         }
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .images,
-                      photoLibrary: .shared())
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                var data: [Data] = []
-                for item in items {
-                    if let d = try? await item.loadTransferable(type: Data.self) {
-                        data.append(d)
-                    }
-                }
-                pickedPhotos = []
-                if !data.isEmpty {
-                    sessionEntry = .attached(images: data, pdfs: [], source: .photo)
-                }
-            }
-        }
-        .fileImporter(isPresented: $showFileImporter,
-                      allowedContentTypes: [.pdf, .image],
-                      allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
-                Task {
-                    var images: [Data] = []
-                    var pdfs: [URL] = []
-                    for url in urls {
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        if url.pathExtension.lowercased() == "pdf" {
-                            let dst = FileManager.default.temporaryDirectory
-                                .appendingPathComponent("\(UUID().uuidString).pdf")
-                            try? FileManager.default.copyItem(at: url, to: dst)
-                            pdfs.append(dst)
-                        } else if let data = try? Data(contentsOf: url) {
-                            images.append(data)
-                        }
-                        if scoped { url.stopAccessingSecurityScopedResource() }
-                    }
-                    if !images.isEmpty || !pdfs.isEmpty {
-                        sessionEntry = .attached(images: images, pdfs: pdfs,
-                                                 source: .share)
-                    }
-                }
-            }
-        }
         #if DEBUG
         .onChange(of: showShareSheet) { _, on in
             if on {
@@ -329,6 +233,44 @@ struct RootView: View {
             if !onboarded { showOnboarding = true }
             #endif
         }
+    }
+
+    /// Bottom save bar (extracted so the body's type-check stays cheap).
+    private var saveBar: some View {
+        CaptureDock(
+            onScan: {
+                if VNDocumentCameraViewController.isSupported { showScanner = true }
+                else { scanUnsupported = true }
+            },
+            onField: { sessionEntry = .type },
+            onMic: { sessionEntry = .listen },
+            onVoiceHoldStart: {
+                let t = SpeechTranscriber()
+                if env.speechPermissionsGranted || t.isFake { t.start() }
+                sessionTranscriber = t
+                todayVM?.sessionListening = true
+                sessionEntry = .hold
+            },
+            onVoiceHoldMove: { _ in },
+            onVoiceHoldEnd: { cancelled in
+                // Presenting the sheet cancels the touch, so this fires on
+                // release *or* on the modal covering it — either way the take
+                // ends and the sheet stays open.
+                let t = sessionTranscriber
+                sessionTranscriber = nil
+                todayVM?.sessionListening = false
+                t?.stop()
+                if cancelled {
+                    // Slid left: discard the take and the session.
+                    sessionEntry = nil
+                }
+            }
+        )
+        .padding(.horizontal, PalmyTheme.Spacing.md)
+        .padding(.bottom, 12)
+        .opacity(dockHidden ? 0 : 1)
+        .offset(y: dockHidden ? 20 : 0)
+        .allowsHitTesting(!dockHidden)
     }
 
     @ViewBuilder private var sectionContent: some View {

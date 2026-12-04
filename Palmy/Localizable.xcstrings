@@ -2371,6 +2371,16 @@
         }
       }
     },
+    "Save something for Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu gì đó cho Palmy"
+          }
+        }
+      }
+    },
     "Save something for Palmy…": {
       "localizations": {
         "vi": {
