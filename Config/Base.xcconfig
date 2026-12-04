@@ -2,3 +2,5 @@
 PALMY_PROXY_URL = http:/$()/localhost:8787
 PALMY_CLIENT_KEY =
 #include? "Local.xcconfig"
+PALMY_GOOGLE_CLIENT_ID = 199447497137-0i4to12fb0rldm7mp7siladr6g3pn917.apps.googleusercontent.com
+PALMY_GOOGLE_SCHEME = com.googleusercontent.apps.199447497137-0i4to12fb0rldm7mp7siladr6g3pn917

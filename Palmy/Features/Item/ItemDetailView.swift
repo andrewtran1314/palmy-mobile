@@ -76,7 +76,8 @@ struct ItemDetailView: View {
                              pdf: viewModel.pdfAttachment,
                              filesDir: env.filesDir,
                              startIndex: viewerIndex,
-                             openPDF: viewerPDF)
+                             openPDF: viewerPDF,
+                             download: { try await env.attachmentFileURL($0) })
         }
         .sheet(isPresented: $remindSheet) {
             RemindMeSheet(

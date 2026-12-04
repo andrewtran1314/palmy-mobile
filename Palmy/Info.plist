@@ -22,6 +22,15 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(PALMY_GOOGLE_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
@@ -32,6 +41,8 @@
 	<string>Palmy turns what you say into notes and reminders, on your iPhone.</string>
 	<key>PalmyClientKey</key>
 	<string>$(PALMY_CLIENT_KEY)</string>
+	<key>PalmyGoogleClientID</key>
+	<string>$(PALMY_GOOGLE_CLIENT_ID)</string>
 	<key>PalmyProxyURL</key>
 	<string>$(PALMY_PROXY_URL)</string>
 	<key>UIAppFonts</key>

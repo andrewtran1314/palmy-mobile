@@ -201,6 +201,13 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    /// Rebuilds the FTS row for one item — SyncEngine calls this after a pull.
+    public func reindex(itemId: UUID) async throws {
+        try await db.queue.write { db in
+            try updateSearchIndex(itemId: itemId, db: db)
+        }
+    }
+
     private func updateSearchIndex(itemId: UUID, db: GRDB.Database) throws {
         try db.execute(sql: "DELETE FROM itemSearch WHERE itemId = ?", arguments: [itemId])
         guard let item = try Item.fetchOne(db, key: itemId), item.deletedAt == nil else { return }

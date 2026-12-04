@@ -64,7 +64,7 @@ struct OnboardingView: View {
         case 1:
             "I'll remind you before bills are due and before you fly. You can change every reminder."
         default:
-            "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Nothing is kept on our servers. Your originals stay on this iPhone."
+            "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
         }
     }
 

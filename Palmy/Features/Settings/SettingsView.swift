@@ -89,7 +89,7 @@ struct SettingsView: View {
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text("This removes all items, photos and reminders from this iPhone. It can't be undone.")
+            Text("Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.")
         }
         .task { await viewModel.refresh() }
     }

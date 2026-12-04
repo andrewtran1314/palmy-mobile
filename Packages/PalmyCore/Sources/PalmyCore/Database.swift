@@ -182,6 +182,20 @@ public final class PalmyDatabase: Sendable {
                 )
             }
         }
+        migrator.registerMigration("v4") { db in
+            // Per-row watermark: what the cloud already has.
+            try db.create(table: "syncMeta") { t in
+                t.column("tbl", .text).notNull()
+                t.column("id", .text).notNull()
+                t.column("syncedUpdatedAt", .double).notNull()
+                t.primaryKey(["tbl", "id"])
+            }
+            // Pull cursor + misc sync bookkeeping.
+            try db.create(table: "syncState") { t in
+                t.column("key", .text).notNull().primaryKey()
+                t.column("value", .text).notNull()
+            }
+        }
         return migrator
     }
 }

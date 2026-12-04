@@ -10,6 +10,9 @@ final class SettingsViewModel {
     /// Pending notification identifiers observed for the row's status text.
     private(set) var pendingNotifications = 0
 
+    /// Signs out of Palmy Cloud locally after the wipe — cloud copy stays.
+    var onDeleteAll: () -> Void = {}
+
     init(repo: ItemRepository, filesDir: URL, notifications: NotificationAdapter) {
         self.repo = repo
         self.filesDir = filesDir
@@ -29,6 +32,7 @@ final class SettingsViewModel {
         try? fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
         await notifications.cancelAllPending()
         Inbox().clear()
+        onDeleteAll()
         await refresh()
     }
 }

@@ -2353,16 +2353,6 @@
         }
       }
     },
-    "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Nothing is kept on our servers. Your originals stay on this iPhone.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Không có gì được giữ lại trên máy chủ của chúng tôi. Bản gốc luôn nằm trên iPhone này."
-          }
-        }
-      }
-    },
     "Text on your clipboard": {
       "localizations": {
         "vi": {
@@ -2871,6 +2861,261 @@
           "stringUnit": {
             "state": "translated",
             "value": "chuyến đi"
+          }
+        }
+      }
+    },
+    "Continue with Google": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue with Google"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục với Google"
+          }
+        }
+      }
+    },
+    "Signing in…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing in…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đăng nhập…"
+          }
+        }
+      }
+    },
+    "Syncing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đồng bộ…"
+          }
+        }
+      }
+    },
+    "Offline — will sync later": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline — will sync later"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngoại tuyến — sẽ đồng bộ sau"
+          }
+        }
+      }
+    },
+    "Backed up to Palmy Cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backed up to Palmy Cloud"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao lưu lên Palmy Cloud"
+          }
+        }
+      }
+    },
+    "Backed up to Palmy Cloud · synced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backed up to Palmy Cloud · synced"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao lưu lên Palmy Cloud · đồng bộ"
+          }
+        }
+      }
+    },
+    "Sign out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng xuất"
+          }
+        }
+      }
+    },
+    "Delete account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete account"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản"
+          }
+        }
+      }
+    },
+    "Delete your account?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete your account?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản của bạn?"
+          }
+        }
+      }
+    },
+    "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên iPhone này vẫn giữ nguyên."
+          }
+        }
+      }
+    },
+    "Back up your items and restore them on a new iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up your items and restore them on a new iPhone."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao lưu các mục của bạn và khôi phục trên iPhone mới."
+          }
+        }
+      }
+    },
+    "When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
+          }
+        }
+      }
+    },
+    "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa mọi thứ trên iPhone này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản."
+          }
+        }
+      }
+    },
+    "Sign out locally": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out locally"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng xuất"
+          }
+        }
+      }
+    },
+    "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Bản gốc luôn nằm trên iPhone này. Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
           }
         }
       }

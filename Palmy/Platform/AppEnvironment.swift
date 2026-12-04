@@ -26,6 +26,23 @@ public final class AppEnvironment {
     public private(set) var isOnline = true
     private var pathMonitor: NWPathMonitor?
 
+    // MARK: - Palmy Cloud
+
+    public struct CloudUser: Equatable {
+        public let id: String
+        public let email: String
+        public let name: String?
+    }
+
+    public private(set) var cloudUser: CloudUser?
+    public private(set) var syncing = false
+    public private(set) var lastSyncAt: Date?
+    private(set) var syncEngine: SyncEngine?
+    private let proxyBase: URL
+    private let clientKey: String?
+    private var syncTask: Task<Void, Never>?
+    private var dirtyObserver: TransactionObserver?
+
     public convenience init() {
         var base = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: "group.com.palmy.app")
@@ -61,6 +78,8 @@ public final class AppEnvironment {
         let proxyBase = URL(string: Bundle.main.object(forInfoDictionaryKey: "PalmyProxyURL") as? String
                             ?? "http://localhost:8787")!
         let clientKey = Bundle.main.object(forInfoDictionaryKey: "PalmyClientKey") as? String
+        self.proxyBase = proxyBase
+        self.clientKey = clientKey
         extraction = ProxyExtractionProvider(baseURL: proxyBase,
                                              deviceToken: { token },
                                              session: .shared,
@@ -117,4 +136,184 @@ public final class AppEnvironment {
     public func rescheduleNotifications() async {
         await notifications.apply(reminders: await reminders())
     }
+
+    // MARK: - Palmy Cloud sign-in + sync
+
+    private var cloudTransport: PalmyCloudTransport {
+        PalmyCloudTransport(baseURL: proxyBase, clientKey: clientKey,
+                            sessionTokenProvider: { Keychain.sessionToken })
+    }
+
+    private func makeEngine() -> SyncEngine {
+        SyncEngine(db: db, repo: repo, transport: cloudTransport,
+                   filesDir: filesDir, deviceId: deviceId, now: now,
+                   onRemindersChanged: { [weak self] in
+                       await self?.rescheduleNotifications()
+                   },
+                   onSessionInvalid: { [weak self] in
+                       await self?.signOutLocally()
+                   })
+    }
+
+    /// Called after the app is up: restores a stored session and kicks sync.
+    @MainActor
+    public func startCloud() async {
+        #if DEBUG
+        // E2E hook: -PalmyTestSession <token> injects a minted session.
+        if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyTestSession"),
+           ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
+            Keychain.setSessionToken(ProcessInfo.processInfo.arguments[idx + 1])
+        }
+        #endif
+        guard Keychain.sessionToken != nil else { return }
+        if syncEngine == nil { syncEngine = makeEngine() }
+        if cloudUser == nil {
+            // Fetch the profile lazily; failures leave name/email blank.
+            struct MeReply: Decodable {
+                struct User: Decodable { let id: String; let email: String; let name: String? }
+                let user: User
+            }
+            var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/me"))
+            if let key = clientKey, !key.isEmpty {
+                req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+            }
+            if let token = Keychain.sessionToken {
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            if let (data, res) = try? await URLSession.shared.data(for: req),
+               (res as? HTTPURLResponse)?.statusCode == 200,
+               let me = try? JSONDecoder().decode(MeReply.self, from: data) {
+                cloudUser = CloudUser(id: me.user.id, email: me.user.email,
+                                      name: me.user.name)
+            }
+        }
+        startDirtyObserver()
+        scheduleSync(after: 0)
+    }
+
+    @MainActor
+    public func signInWithGoogle() async throws {
+        let clientID = Bundle.main.object(forInfoDictionaryKey: "PalmyGoogleClientID") as? String ?? ""
+        let result = try await GoogleSignIn.signIn(clientID: clientID,
+                                                   proxyURL: proxyBase,
+                                                   clientKey: clientKey,
+                                                   deviceID: deviceId)
+        Keychain.setSessionToken(result.sessionToken)
+        cloudUser = CloudUser(id: result.userId, email: result.email, name: result.name)
+        syncEngine = makeEngine()
+        startDirtyObserver()
+        scheduleSync(after: 0)  // full push or pull happens naturally
+    }
+
+    /// Local-only sign-out — keeps data, stops syncing. Called on session_invalid too.
+    @MainActor
+    public func signOutLocally() {
+        Keychain.setSessionToken(nil)
+        cloudUser = nil
+        syncEngine = nil
+        dirtyObserver = nil
+    }
+
+    /// Tells the cloud to drop the session, then signs out locally.
+    @MainActor
+    public func signOut() async {
+        var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/auth/logout"))
+        req.httpMethod = "POST"
+        if let key = clientKey, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+        }
+        if let token = Keychain.sessionToken {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        _ = try? await URLSession.shared.data(for: req)
+        signOutLocally()
+    }
+
+    /// Deletes the account and all cloud data; keeps local data, signs out.
+    @MainActor
+    public func deleteAccount() async throws {
+        var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/account"))
+        req.httpMethod = "DELETE"
+        if let key = clientKey, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+        }
+        if let token = Keychain.sessionToken {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (_, res) = try await URLSession.shared.data(for: req)
+        guard (res as? HTTPURLResponse)?.statusCode == 200 else {
+            throw SyncError.http((res as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        signOutLocally()
+    }
+
+    /// Foreground trigger — syncs after a short settle delay.
+    @MainActor
+    public func sceneBecameActive() {
+        if syncEngine != nil { scheduleSync(after: 0.5) }
+    }
+
+    /// Debounced sync: coalesces bursts of local saves into one round-trip.
+    @MainActor
+    public func scheduleSync(after delay: TimeInterval) {
+        guard let engine = syncEngine else { return }
+        syncTask?.cancel()
+        syncTask = Task { [weak self, engine] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self?.syncing = true }
+            defer { Task { await MainActor.run { self?.syncing = false } } }
+            do {
+                try await engine.sync()
+                await MainActor.run { self?.lastSyncAt = Date() }
+            } catch {
+                // Back off: retry once later on transient failures.
+                let delay = await engine.retryDelay
+                if (error as? SyncError) != .sessionInvalid {
+                    Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                        await self?.scheduleSync(after: 0)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fires a debounced sync 2 s after local writes land on syncable tables.
+    private func startDirtyObserver() {
+        guard dirtyObserver == nil else { return }
+        let observer = SyncDirtyObserver { [weak self] in
+            Task { @MainActor in self?.scheduleSync(after: 2) }
+        }
+        db.queue.add(transactionObserver: observer)
+        dirtyObserver = observer
+    }
+
+    /// Resolves an attachment to a local file URL, downloading lazily when
+    /// the binary only exists in the cloud. Used by the viewers.
+    public func attachmentFileURL(_ a: Attachment) async throws -> URL {
+        let url = a.fileURL(filesDir: filesDir)
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        guard let engine = syncEngine else { return url }
+        return try await engine.downloadFile(for: a)
+    }
+}
+
+/// Watches the syncable tables; the engine's own pulled writes also touch
+/// them, so the engine stamps syncMeta there to avoid echo storms.
+private final class SyncDirtyObserver: TransactionObserver {
+    let onChange: @Sendable () -> Void
+    init(onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    private var touched = false
+
+    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool {
+        SyncEngine.syncableTables.contains(eventKind.tableName)
+    }
+    func databaseDidChange(with event: DatabaseEvent) { touched = true }
+    func databaseDidCommit(_ db: GRDB.Database) {
+        if touched { touched = false; onChange() }
+    }
+    func databaseDidRollback(_ db: GRDB.Database) { touched = false }
 }

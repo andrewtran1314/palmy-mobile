@@ -13,16 +13,23 @@ struct AttachmentViewer: View {
     /// Scanned PDFs keep both the original file and rendered pages — this
     /// picks which the viewer opens on.
     let openPDF: Bool
+    /// Lazy fetch for cloud-only files; nil when not signed in.
+    let download: ((Attachment) async throws -> URL)?
     @State private var index: Int
     @State private var exporting = false
     @State private var exportDoc = BinaryDocument(data: Data())
+    /// Fetched-on-demand URLs for files that were only in the cloud.
+    @State private var fetched: [UUID: URL] = [:]
+    @State private var fetching = false
 
     init(pages: [Attachment], pdf: Attachment?, filesDir: URL?,
-         startIndex: Int = 0, openPDF: Bool = false) {
+         startIndex: Int = 0, openPDF: Bool = false,
+         download: ((Attachment) async throws -> URL)? = nil) {
         self.pages = pages
         self.pdf = pdf
         self.filesDir = filesDir
         self.openPDF = openPDF
+        self.download = download
         _index = State(initialValue: startIndex)
     }
 
@@ -39,8 +46,20 @@ struct AttachmentViewer: View {
     }
 
     private func resolve(_ a: Attachment) -> URL? {
+        if let fetched = fetched[a.id] { return fetched }
         guard let filesDir else { return nil }
-        return a.fileURL(filesDir: filesDir)
+        let url = a.fileURL(filesDir: filesDir)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Downloads the current attachment when it's cloud-only.
+    private func ensureLocal(_ a: Attachment) {
+        guard resolve(a) == nil, let download, !fetching else { return }
+        fetching = true
+        Task {
+            if let url = try? await download(a) { fetched[a.id] = url }
+            fetching = false
+        }
     }
 
     private var currentContentType: UTType {
@@ -75,21 +94,34 @@ struct AttachmentViewer: View {
     }
 
     @ViewBuilder private var content: some View {
-        if showingPDF, let pdf, let url = resolve(pdf) {
-            PDFKitView(url: url)
-                .ignoresSafeArea(edges: .bottom)
-                .padding(.top, 52)
+        if showingPDF, let pdf {
+            if let url = resolve(pdf) {
+                PDFKitView(url: url)
+                    .ignoresSafeArea(edges: .bottom)
+                    .padding(.top, 52)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .task { ensureLocal(pdf) }
+            }
         } else {
             TabView(selection: $index) {
                 ForEach(Array(pages.enumerated()), id: \.offset) { i, a in
                     if let url = resolve(a) {
                         ZoomableImageView(url: url)
                             .tag(i)
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .tag(i)
                     }
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .padding(.top, 52)
+            .task(id: index) {
+                if let a = currentAttachment { ensureLocal(a) }
+            }
         }
     }
 

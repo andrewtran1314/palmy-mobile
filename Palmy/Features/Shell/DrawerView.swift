@@ -6,20 +6,12 @@ struct DrawerView: View {
     let readsToday: Int
     let dailyCap: Int
     let onNavigate: (RootView.PushedScreen) -> Void
+    @Environment(AppEnvironment.self) private var env
+    @State private var signingIn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                PalmyMascot(state: .idle, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("You")
-                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
-                        .foregroundStyle(PalmyTheme.fg)
-                    Text("Stored on this iPhone")
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                }
-            }
+            header
             .padding(.horizontal, PalmyTheme.Spacing.md)
             .padding(.top, 10)
             .padding(.bottom, PalmyTheme.Spacing.lg)
@@ -59,6 +51,80 @@ struct DrawerView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .padding(.top, 0)
+    }
+
+    /// Signed out: mascot + "Stored on this iPhone" + Google button.
+    /// Signed in: initial avatar, name/email and the sync status line.
+    @ViewBuilder private var header: some View {
+        if let user = env.cloudUser {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(PalmyTheme.accent)
+                    Text(String((user.name ?? user.email).prefix(1)).uppercased())
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                }
+                .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(user.name ?? user.email)
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
+                        .foregroundStyle(PalmyTheme.fg)
+                        .lineLimit(1)
+                    Text(syncLine)
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .lineLimit(1)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
+                HStack(spacing: 10) {
+                    PalmyMascot(state: .idle, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("You")
+                            .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
+                            .foregroundStyle(PalmyTheme.fg)
+                        Text("Stored on this iPhone")
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                }
+                Button {
+                    signingIn = true
+                    Task {
+                        try? await env.signInWithGoogle()
+                        signingIn = false
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image("ic-google")
+                            .resizable()
+                            .frame(width: 20, height: 20)
+                        Text(signingIn ? "Signing in…" : "Continue with Google")
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(PalmyTheme.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(signingIn)
+                .accessibilityIdentifier("continueWithGoogle")
+            }
+        }
+    }
+
+    private var syncLine: String {
+        if env.syncing { return String(localized: "Syncing…") }
+        if !env.isOnline { return String(localized: "Offline — will sync later") }
+        if let at = env.lastSyncAt {
+            let rel = at.formatted(.relative(presentation: .named))
+            return String(localized: "Backed up to Palmy Cloud · synced") + " " + rel
+        }
+        return String(localized: "Backed up to Palmy Cloud")
     }
 
     /// "AI reads today" — real extraction-run count from AIJobQueue.

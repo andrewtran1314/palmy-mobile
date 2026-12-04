@@ -87,9 +87,7 @@ struct RootView: View {
                                           onOpenItem: { detailItemId = $0.id })
                         }
                     case .settings:
-                        SettingsView(viewModel: SettingsViewModel(repo: env.repo,
-                                                                filesDir: env.filesDir,
-                                                                notifications: env.notifications),
+                        SettingsView(viewModel: settingsViewModel(),
                                      onBack: { pushedScreen = nil })
                     case .account:
                         AccountView(onBack: { pushedScreen = nil })
@@ -352,6 +350,13 @@ struct RootView: View {
     }
 
     private func closeDrawer() { drawerOpen = false }
+
+    private func settingsViewModel() -> SettingsViewModel {
+        let vm = SettingsViewModel(repo: env.repo, filesDir: env.filesDir,
+                                   notifications: env.notifications)
+        vm.onDeleteAll = { env.signOutLocally() }
+        return vm
+    }
 
     #if DEBUG
     /// Screenshot/debug launch args: -PalmyOpenItem <title>, -PalmyOpenType, -PalmyOpenVoice.

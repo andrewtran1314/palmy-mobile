@@ -35,6 +35,10 @@ targets:
         CFBundleDisplayName: Palmy
         PalmyProxyURL: $(PALMY_PROXY_URL)
         PalmyClientKey: $(PALMY_CLIENT_KEY)
+        PalmyGoogleClientID: $(PALMY_GOOGLE_CLIENT_ID)
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - $(PALMY_GOOGLE_SCHEME)
         UIAppFonts:
           - BeVietnamPro-Regular.ttf
           - BeVietnamPro-Medium.ttf

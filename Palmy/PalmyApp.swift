@@ -28,8 +28,12 @@ struct PalmyApp: App {
                     for: UIScene.willEnterForegroundNotification)) { _ in
                     Task { await env.rescheduleNotifications() }
                     ingestInbox()
+                    Task { await env.sceneBecameActive() }
                 }
-                .onAppear { ingestInbox() }
+                .onAppear {
+                    ingestInbox()
+                    Task { await env.startCloud() }
+                }
         }
     }
 

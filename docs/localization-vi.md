@@ -315,3 +315,21 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Added %@` | Đã thêm %@ |
 
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.
+
+## Account & sync
+
+| Key | Vietnamese |
+|---|---|
+| `Continue with Google` | Tiếp tục với Google |
+| `Signing in…` | Đang đăng nhập… |
+| `Syncing…` | Đang đồng bộ… |
+| `Offline — will sync later` | Ngoại tuyến — sẽ đồng bộ sau |
+| `Backed up to Palmy Cloud` | Đã sao lưu lên Palmy Cloud |
+| `Backed up to Palmy Cloud · synced` | Đã sao lưu lên Palmy Cloud · đồng bộ |
+| `Sign out` | Đăng xuất |
+| `Delete account` | Xóa tài khoản |
+| `Delete your account?` | Xóa tài khoản của bạn? |
+| `Deletes your Palmy Cloud copy and your account. Items on this iPhone stay.` | Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên iPhone này vẫn giữ nguyên. |
+| `Back up your items and restore them on a new iPhone.` | Sao lưu các mục của bạn và khôi phục trên iPhone mới. |
+| `When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.` | Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục. |
+| `Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.` | Xóa mọi thứ trên iPhone này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản. |
