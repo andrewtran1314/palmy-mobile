@@ -300,4 +300,18 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Turn on in Settings` | Bật trong Cài đặt |
 | `Transcript. Tap to type instead` | Bản ghi. Chạm để nhập văn bản |
 
+### Remind me (item detail + session)
+
+| English key | Tiếng Việt |
+|---|---|
+| `Remind me` | Nhắc tôi |
+| `Tonight` | Tối nay |
+| `Tomorrow morning` | Sáng mai |
+| `Next week` | Tuần sau |
+| `Pick date & time` | Chọn ngày & giờ |
+| `Pick date and time` | Chọn ngày và giờ |
+| `Remove reminder` | Xóa lời nhắc |
+| `Add due date` | Thêm hạn thanh toán |
+| `Added %@` | Đã thêm %@ |
+
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

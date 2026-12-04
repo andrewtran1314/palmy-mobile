@@ -45,6 +45,7 @@ struct CaptureSessionView: View {
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var changeDate = false
     @State private var pickClarifyDate = false
+    @State private var remindMe = false
     @State private var composerFocused = false
     @FocusState private var fieldFocused: Bool
     @State private var cleanedSwap = false
@@ -108,6 +109,11 @@ struct CaptureSessionView: View {
                 set: { vm?.setFireDate($0) }))
                 .presentationDetents([.medium])
                 .presentationBackground(PalmyTheme.bg)
+        }
+        .sheet(isPresented: $remindMe) {
+            RemindMeSheet(initial: env.now(), now: env.now) { date in
+                vm?.setFireDate(date)
+            }
         }
         .confirmationDialog("Discard this?", isPresented: $confirmDiscard,
                             titleVisibility: .visible) {
@@ -281,6 +287,22 @@ struct CaptureSessionView: View {
                             }
                             clarifyChip("Pick a date") { pickClarifyDate = true }
                         }
+                    } else if case .note = vm.bubble {
+                        Button { remindMe = true } label: {
+                            HStack(spacing: 5) {
+                                PalmyIcon(.bell, size: 12)
+                                    .foregroundStyle(PalmyTheme.fgMuted)
+                                Text("Remind me")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(PalmyTheme.fg)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 1))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remind me")
                     }
                 }
                 Spacer(minLength: 0)

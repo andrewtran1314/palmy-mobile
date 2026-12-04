@@ -34,14 +34,14 @@ struct TodayView: View {
         .background(PalmyTheme.bg)
         .sheet(isPresented: Binding(get: { changeTarget != nil },
                                     set: { if !$0 { changeTarget = nil } })) {
-            TimePickerSheet(initial: changeTarget?.fireAt ?? Date()) { date in
+            RemindMeSheet(initial: changeTarget?.fireAt ?? env.now(),
+                          now: env.now) { date in
                 guard let r = changeTarget else { return }
                 Task {
                     try? await viewModel.scheduleSuggested(r, fireAt: date)
                     await env.rescheduleNotifications()
                 }
             }
-            .presentationDetents([.medium])
         }
     }
 

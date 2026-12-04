@@ -75,6 +75,8 @@ final class ItemDetailViewModel {
 
     var hasDateField: Bool { fields.contains { Self.dateKeys.contains($0.key) } }
 
+    var hasDueDate: Bool { fields.contains { $0.key == "dueDate" } }
+
     /// User-added date field; for dueDate also plants the suggested reminder.
     func addDateField(key: String, date: Date, calendar: Calendar = .current) async throws {
         let iso = DateFormatter()
@@ -214,6 +216,34 @@ final class ItemDetailViewModel {
             r.updatedAt = now()
             try r.update(d)
         }
+    }
+
+    /// "Remind me": schedule the suggested reminder, move the scheduled one,
+    /// or create a fresh user reminder linked to this item.
+    func setReminder(fireAt: Date, timeZone: TimeZone = .current) async throws {
+        if suggestedReminder != nil {
+            try await confirmSuggestedReminder(fireAt: fireAt)
+            return
+        }
+        if var r = scheduledReminder {
+            r.fireAt = fireAt
+            r.updatedAt = now()
+            try await db.queue.write { d in try r.update(d) }
+            return
+        }
+        let r = Reminder(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
+                         deviceId: item.deviceId, itemId: item.id, title: item.title,
+                         anchorFieldKey: nil, offsetSeconds: nil, fireAt: fireAt,
+                         timeZoneId: timeZone.identifier, origin: .user,
+                         state: .scheduled, notificationId: nil)
+        try await db.queue.write { d in try r.insert(d) }
+    }
+
+    func removeReminder() async throws {
+        guard var r = scheduledReminder ?? suggestedReminder else { return }
+        r.deletedAt = now()
+        r.updatedAt = now()
+        try await db.queue.write { d in try r.update(d) }
     }
 
     /// Scheduled notification identifiers to cancel when the item is deleted.

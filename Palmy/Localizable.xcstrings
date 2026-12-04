@@ -151,6 +151,38 @@
         }
       }
     },
+    "Add due date": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add due date"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm hạn thanh toán"
+          }
+        }
+      }
+    },
+    "Added %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã thêm %@"
+          }
+        }
+      }
+    },
     "Added %@ · %@": {
       "localizations": {
         "vi": {
@@ -1261,6 +1293,22 @@
         }
       }
     },
+    "Next week": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next week"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần sau"
+          }
+        }
+      }
+    },
     "No bills yet.": {
       "localizations": {
         "vi": {
@@ -1701,6 +1749,38 @@
         }
       }
     },
+    "Pick date & time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick date & time"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ngày & giờ"
+          }
+        }
+      }
+    },
+    "Pick date and time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick date and time"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ngày và giờ"
+          }
+        }
+      }
+    },
     "Reading %lld items…": {
       "localizations": {
         "vi": {
@@ -1801,6 +1881,22 @@
         }
       }
     },
+    "Remind me": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remind me"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc tôi"
+          }
+        }
+      }
+    },
     "Remind me to…": {
       "localizations": {
         "vi": {
@@ -1887,6 +1983,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gỡ"
+          }
+        }
+      }
+    },
+    "Remove reminder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove reminder"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa lời nhắc"
           }
         }
       }
@@ -2357,6 +2469,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ngày mai"
+          }
+        }
+      }
+    },
+    "Tomorrow morning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomorrow morning"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sáng mai"
+          }
+        }
+      }
+    },
+    "Tonight": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tonight"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tối nay"
           }
         }
       }

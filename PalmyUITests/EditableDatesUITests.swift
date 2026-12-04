@@ -34,15 +34,15 @@ final class EditableDatesUITests: XCTestCase {
         app.terminate()
     }
 
-    /// "Add date" sheet on an item without a date field.
+    /// "Add due date" sheet on a receipt without a dueDate.
     func testItemAddDateSheet() throws {
         let app = XCUIApplication()
-        app.launchArguments = baseArgs + ["-PalmyOpenItem", "Passport",
+        app.launchArguments = baseArgs + ["-PalmyOpenItem", "Highlands Coffee",
                                           "-PalmyOpenAddDate"]
         app.launch()
-        if !app.staticTexts["Add date"].waitForExistence(timeout: 15) {
+        if !app.navigationBars["Add due date"].waitForExistence(timeout: 15) {
             print(String(app.debugDescription.prefix(6000)))
-            XCTFail("Add date sheet never appeared")
+            XCTFail("Add due date sheet never appeared")
         }
         sleep(1)
         shoot("app-item-add-date-light.png")

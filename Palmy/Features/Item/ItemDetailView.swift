@@ -18,7 +18,7 @@ struct ItemDetailView: View {
     @State private var viewerIndex = 0
     @State private var viewerPDF = false
     @State private var confirmDelete = false
-    @State private var pickTime = false
+    @State private var remindSheet = false
     @State private var showAddDate = false
 
     var body: some View {
@@ -29,6 +29,8 @@ struct ItemDetailView: View {
                     card
                     palmyPeek
                 }
+                reminderArea
+                    .padding(.top, 14)
                 metaFooter
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -77,14 +79,23 @@ struct ItemDetailView: View {
                              startIndex: viewerIndex,
                              openPDF: viewerPDF)
         }
-        .sheet(isPresented: $pickTime) {
-            TimePickerSheet(initial: viewModel.suggestedReminder?.fireAt ?? Date()) { date in
-                Task {
-                    try? await viewModel.confirmSuggestedReminder(fireAt: date)
-                    await env.rescheduleNotifications()
-                }
-            }
-            .presentationDetents([.medium])
+        .sheet(isPresented: $remindSheet) {
+            RemindMeSheet(
+                initial: viewModel.scheduledReminder?.fireAt
+                    ?? viewModel.suggestedReminder?.fireAt ?? env.now(),
+                now: env.now,
+                onPick: { date in
+                    Task {
+                        try? await viewModel.setReminder(fireAt: date)
+                        await env.rescheduleNotifications()
+                    }
+                },
+                onRemove: viewModel.scheduledReminder != nil
+                    ? { Task {
+                        try? await viewModel.removeReminder()
+                        await env.rescheduleNotifications()
+                    } }
+                    : nil)
         }
         .sheet(isPresented: $showAddDate) {
             AddDateSheet(defaultDate: env.now()) { key, date in
@@ -110,6 +121,9 @@ struct ItemDetailView: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-PalmyOpenAddDate") {
                 showAddDate = true
+            }
+            if args.contains("-PalmyOpenRemind") {
+                remindSheet = true
             }
             if args.contains("-PalmyOpenViewer") {
                 viewerPDF = args.contains("-PalmyOpenPDF")
@@ -168,6 +182,15 @@ struct ItemDetailView: View {
                     Text(viewModel.item.title)
                         .font(PalmyFont.headline)
                         .foregroundStyle(PalmyTheme.fg)
+                    HStack(spacing: 6) {
+                        PalmyIcon(sourceIcon, size: 14)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Text("Added \(addedLine)")
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
+                    .accessibilityElement(children: .combine)
                     if let amount = viewModel.amount {
                         Text(amount)
                             .font(PalmyFont.amountXL)
@@ -207,24 +230,22 @@ struct ItemDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("field-\(row.field.key)")
             }
-            if !viewModel.hasDateField {
+            if (viewModel.item.kind == .bill || viewModel.item.kind == .receipt),
+               !viewModel.hasDueDate {
                 Button { showAddDate = true } label: {
                     HStack(spacing: 8) {
                         PalmyIcon(.calendar, size: 16)
                             .foregroundStyle(PalmyTheme.accent)
-                        Text("Add date")
+                        Text("Add due date")
                             .font(PalmyFont.body.weight(.semibold))
                             .foregroundStyle(PalmyTheme.fg)
                         Spacer()
-                        Text("▾")
-                            .font(.system(size: 11))
-                            .foregroundStyle(PalmyTheme.fgMuted)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Add date")
+                .accessibilityLabel("Add due date")
             }
             if viewModel.displayRows.isEmpty {
                 Text(viewModel.item.rawText.isEmpty ? String(localized: "No fields yet.") : viewModel.item.rawText)
@@ -330,6 +351,24 @@ struct ItemDetailView: View {
 
     private var dots: String { String(repeating: "·", count: 40) }
 
+    /// "Fri, 4 Dec · 23:20" — locale-aware absolute stamp under the title.
+    private var addedLine: String {
+        let d = viewModel.item.createdAt
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            + " · " + d.formatted(.dateTime.hour().minute())
+    }
+
+    private var sourceIcon: PalmyIconName {
+        switch viewModel.item.source {
+        case .camera: return .camera
+        case .photo: return .photos
+        case .paste: return .paste
+        case .share, .email: return .import
+        case .voice: return .mic
+        case .text: return .type
+        }
+    }
+
     private var checkPill: some View {
         HStack(spacing: 3) {
             Image(systemName: "info.circle").font(.system(size: 11))
@@ -362,7 +401,7 @@ struct ItemDetailView: View {
                                 .padding(.vertical, 4)
                                 .contentShape(Rectangle())
                         }
-                        Button { pickTime = true } label: {
+                        Button { remindSheet = true } label: {
                             Text("Pick a time")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(PalmyTheme.fg)
@@ -382,15 +421,52 @@ struct ItemDetailView: View {
             }
             .padding(.leading, 16)
             .padding(.top, 12)
-        } else if let r = viewModel.scheduledReminder, let fire = r.fireAt {
-            HStack(spacing: 6) {
-                PalmyIcon(.reminders, size: 14).foregroundStyle(PalmyTheme.fgMuted)
-                Text("Reminder · \(fire.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
-                    .font(PalmyFont.caption)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-            }
-            .padding(.top, 12)
         }
+    }
+
+    /// Between the card and the footer: "Remind me" pill, or the scheduled
+    /// reminder as a tappable row (edit / remove). The suggested state stays
+    /// in the Palmy peek above.
+    @ViewBuilder private var reminderArea: some View {
+        if let r = viewModel.scheduledReminder, let fire = r.fireAt {
+            Button { remindSheet = true } label: {
+                HStack(spacing: 8) {
+                    PalmyIcon(.bell, size: 16)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    Text(reminderLine(fire))
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                        .tabular()
+                    Spacer()
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Reminder \(reminderLine(fire))")
+        } else if viewModel.suggestedReminder == nil {
+            Button { remindSheet = true } label: {
+                HStack(spacing: 8) {
+                    PalmyIcon(.bell, size: 16)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    Text("Remind me")
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 44)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 1))
+            .accessibilityLabel("Remind me")
+        }
+    }
+
+    /// "Thu, 10 Dec · 09:00" for the scheduled-reminder row.
+    private func reminderLine(_ d: Date) -> String {
+        d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            + " · " + d.formatted(.dateTime.hour().minute())
     }
 
     private func remindWeekday(_ r: Reminder) -> String {
@@ -399,9 +475,6 @@ struct ItemDetailView: View {
 
     private var metaFooter: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Added \(viewModel.item.createdAt.formatted(.relative(presentation: .named))) · \(viewModel.item.source.rawValue.capitalized)")
-                .font(.system(size: 13))
-                .foregroundStyle(PalmyTheme.fgMuted)
             HStack(spacing: 16) {
                 if viewModel.item.kind == .bill {
                     Button("Mark paid") {
@@ -480,40 +553,6 @@ struct FieldEditor: View {
     }
 }
 
-// MARK: - Time picker
-
-struct TimePickerSheet: View {
-    let onPick: (Date) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var date: Date
-
-    init(initial: Date = Date(), onPick: @escaping (Date) -> Void) {
-        self.onPick = onPick
-        _date = State(initialValue: initial)
-    }
-
-    var body: some View {
-        VStack {
-            DatePicker("Remind at", selection: $date,
-                       displayedComponents: [.date, .hourAndMinute])
-                .datePickerStyle(.graphical)
-                .tint(PalmyTheme.accent)
-            Button {
-                onPick(date); dismiss()
-            } label: {
-                Text("Set reminder")
-                    .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
-                    .foregroundStyle(PalmyTheme.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
-            }
-            .padding(.horizontal)
-        }
-        .padding(.vertical)
-        .background(PalmyTheme.surface)
-    }
-}
-
 // MARK: - Perforation (receipt edge: dashed line + side notches)
 
 struct Perforation: View {
@@ -552,12 +591,11 @@ struct Perforation: View {
 
 // MARK: - Add date
 
-/// Lets the user attach a date (Due date / plain Date) to a date-less item.
+/// Lets the user attach a due date to a bill/receipt without one.
 struct AddDateSheet: View {
     let defaultDate: Date
     let onSave: (String, Date) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var kind = "dueDate"
     @State private var date: Date
 
     init(defaultDate: Date, onSave: @escaping (String, Date) -> Void) {
@@ -569,19 +607,14 @@ struct AddDateSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: PalmyTheme.Spacing.md) {
-                Picker("Type", selection: $kind) {
-                    Text("Due date").tag("dueDate")
-                    Text("Date").tag("issuedAt")
-                }
-                .pickerStyle(.segmented)
-                DatePicker(kind == "dueDate" ? "Due date" : "Date",
+                DatePicker("Due date",
                            selection: $date, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .tint(PalmyTheme.accent)
                     .labelsHidden()
                 Spacer(minLength: 0)
                 Button {
-                    onSave(kind, date)
+                    onSave("dueDate", date)
                     dismiss()
                 } label: {
                     Text("Save")
@@ -595,7 +628,7 @@ struct AddDateSheet: View {
             .padding(.top, PalmyTheme.Spacing.md)
             .padding(.bottom, PalmyTheme.Spacing.sm)
             .background(PalmyTheme.surface)
-            .navigationTitle("Add date")
+            .navigationTitle("Add due date")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
