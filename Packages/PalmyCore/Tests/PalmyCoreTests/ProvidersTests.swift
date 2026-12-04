@@ -77,7 +77,7 @@ final class ProvidersTests: XCTestCase {
             session: session
         )
         do {
-            _ = try await proxy.extract(text: "x", locale: Locale(identifier: "en_US"))
+            _ = try await proxy.extract(text: "x", locale: Locale(identifier: "en_US"), source: nil)
             XCTFail("should throw")
         } catch let e as ProviderError {
             guard case .rateLimited(let retryAfter) = e else {
@@ -116,7 +116,7 @@ final class ProvidersTests: XCTestCase {
             session: session
         )
         do {
-            _ = try await proxy.extract(text: "x", locale: Locale(identifier: "en_US"))
+            _ = try await proxy.extract(text: "x", locale: Locale(identifier: "en_US"), source: nil)
             XCTFail("should throw")
         } catch let e as ProviderError {
             guard case .invalidResponse = e else {

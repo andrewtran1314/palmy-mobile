@@ -9,9 +9,13 @@ public struct ExtractionResult: Codable, Sendable {
     public var fields: [FieldDraft]
     /// Optional AI topic tags; missing → [].
     public var tags: [String]
+    /// Optional: the user's own text tidied (diacritics/spelling fixed) —
+    /// only returned for typed/dictated notes, never for scanned documents.
+    public var cleanedText: String?
 
     public init(schemaVersion: Int, kind: ItemKind, title: String, summary: String,
-                language: String, fields: [FieldDraft], tags: [String] = []) {
+                language: String, fields: [FieldDraft], tags: [String] = [],
+                cleanedText: String? = nil) {
         self.schemaVersion = schemaVersion
         self.kind = kind
         self.title = title
@@ -19,6 +23,7 @@ public struct ExtractionResult: Codable, Sendable {
         self.language = language
         self.fields = fields
         self.tags = tags
+        self.cleanedText = cleanedText
     }
 
     public init(from decoder: Decoder) throws {
@@ -30,6 +35,7 @@ public struct ExtractionResult: Codable, Sendable {
         language = try c.decode(String.self, forKey: .language)
         fields = try c.decode([FieldDraft].self, forKey: .fields)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        cleanedText = try c.decodeIfPresent(String.self, forKey: .cleanedText)
     }
 }
 

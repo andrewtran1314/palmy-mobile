@@ -11,7 +11,7 @@ final class StubExtractionProvider: ExtractionProvider, @unchecked Sendable {
     var results: [Result<ExtractionResult, Error>] = []
     var calls = 0
 
-    func extract(text: String, locale: Locale) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
         calls += 1
         let r = results.isEmpty ? .failure(ProviderError.server(status: 500)) : results.removeFirst()
         return try r.get()
@@ -124,6 +124,62 @@ final class QueueTests: XCTestCase {
         let nextDay = Calendar.current.date(byAdding: .day, value: 1,
                                             to: Calendar.current.startOfDay(for: now))!
         XCTAssertEqual(job.nextAttemptAt.timeIntervalSince(nextDay), 0, accuracy: 1)
+    }
+
+    private func stubResult(cleanedText: String? = nil) -> ExtractionResult {
+        ExtractionResult(schemaVersion: 1, kind: .note, title: "Tiền điện",
+                         summary: "ai summary", language: "vi", fields: [],
+                         cleanedText: cleanedText)
+    }
+
+    func testCleanedTextAppliedToTypedNote() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(stubResult(cleanedText: "Hôm nay trả tiền điện."))]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        var item = makeItem(rawText: "hom nay tra tien dien")
+        item.source = .text
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.summary, "Hôm nay trả tiền điện.")
+        let fields = try await repo.fields(itemId: item.id)
+        XCTAssertEqual(fields.first { $0.key == "originalText" }?.value,
+                       "hom nay tra tien dien")
+    }
+
+    func testCleanedTextIgnoredForScannedItem() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(stubResult(cleanedText: "tidied")) ]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeItem() // source: .camera
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.summary, "ai summary")
+        let fields = try await repo.fields(itemId: item.id)
+        XCTAssertNil(fields.first { $0.key == "originalText" })
+    }
+
+    func testCaptureUserFieldsSurviveExtraction() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(stubResult())]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeItem()
+        try await repo.insert(item, attachments: [])
+        try await repo.setFields(itemId: item.id, [
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: "dev", itemId: item.id, key: "durationSeconds",
+                           value: "12", valueType: .text, confidence: 1, origin: .user)
+        ])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let fields = try await repo.fields(itemId: item.id)
+        XCTAssertEqual(fields.first { $0.key == "durationSeconds" }?.value, "12")
     }
 
     private func jobFor(itemId: UUID, repo: ItemRepository) async throws -> AIJob {

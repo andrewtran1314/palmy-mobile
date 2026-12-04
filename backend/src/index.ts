@@ -8,7 +8,7 @@ import {
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
-import { isExtractionResult, isQueryFilter, isReminder, sanitizeTags } from "./schema";
+import { isExtractionResult, isQueryFilter, isReminder, sanitizeCleanedText, sanitizeTags } from "./schema";
 import { EXTRACT_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
 
 export { UsageCounterDO };
@@ -85,13 +85,16 @@ async function extract(request: Request, deps: HandlerDeps): Promise<Response> {
 
   const output = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: EXTRACT_SYSTEM },
-    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en" }) },
+    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined }) },
   ]);
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }
   (output as Record<string, unknown>).tags =
     sanitizeTags((output as Record<string, unknown>).tags);
+  const cleaned = sanitizeCleanedText((output as Record<string, unknown>).cleanedText);
+  if (cleaned === null) delete (output as Record<string, unknown>).cleanedText;
+  else (output as Record<string, unknown>).cleanedText = cleaned;
   return Response.json(output);
 }
 

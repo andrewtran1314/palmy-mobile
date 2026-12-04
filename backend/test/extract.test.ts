@@ -46,6 +46,47 @@ describe("POST /v1/extract", () => {
     expect(json.fields[0].key).toBe("amount");
   });
 
+  it("passes through a valid cleanedText", async () => {
+    const out = { ...goodExtraction, cleanedText: "Hôm nay trả tiền điện." };
+    const h = createHandler({
+      fetch: llmFetch(out) as any,
+      counter: new InMemoryUsageCounter(),
+      now,
+      env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "hom nay tra tien dien", locale: "vi", source: "text" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.cleanedText).toBe("Hôm nay trả tiền điện.");
+  });
+
+  it("drops an oversize cleanedText without failing the request", async () => {
+    const out = { ...goodExtraction, cleanedText: "x".repeat(5000) };
+    const h = createHandler({
+      fetch: llmFetch(out) as any,
+      counter: new InMemoryUsageCounter(),
+      now,
+      env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect("cleanedText" in json).toBe(false);
+  });
+
+  it("a missing cleanedText is fine", async () => {
+    const h = createHandler({
+      fetch: llmFetch(goodExtraction) as any,
+      counter: new InMemoryUsageCounter(),
+      now,
+      env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect("cleanedText" in json).toBe(false);
+  });
+
   it("malformed LLM output returns 502, not a partial result", async () => {
     const bad = { kind: "not-a-kind", fields: "oops" };
     const h = createHandler({

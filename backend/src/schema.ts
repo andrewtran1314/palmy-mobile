@@ -57,6 +57,15 @@ export function sanitizeTags(v: unknown): string[] {
   return out;
 }
 
+/// cleanedText is optional in the model output: keep it only when it is a
+/// non-empty string of at most 4000 chars — drop it silently, never 502.
+export function sanitizeCleanedText(v: unknown): string | null {
+  if (!isStr(v)) return null;
+  const s = v.trim();
+  if (s.length === 0 || s.length > 4000) return null;
+  return s;
+}
+
 export function isReminder(v: unknown): boolean {
   if (!isObj(v)) return false;
   if (!isStr(v.title)) return false;

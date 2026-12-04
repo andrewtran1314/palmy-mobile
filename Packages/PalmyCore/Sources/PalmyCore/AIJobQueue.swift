@@ -76,7 +76,8 @@ public actor AIJobQueue {
 
         do {
             let locale = Locale(identifier: item.language ?? "vi")
-            let result = try await provider.extract(text: item.rawText, locale: locale)
+            let result = try await provider.extract(text: item.rawText, locale: locale,
+                                                    source: item.source)
             let (fields, status) = validator.validate(result, now: now)
 
             let run = ExtractionRun(id: UUID(), createdAt: now, updatedAt: now,
@@ -91,12 +92,33 @@ public actor AIJobQueue {
                                key: $0.key, value: $0.value, valueType: $0.valueType,
                                confidence: $0.confidence, origin: .ai)
             }
-            try await repo.setFields(itemId: item.id, extracted)
+            // setFields replaces all fields — keep user-origin ones
+            // (durationSeconds, originalText) written at capture.
+            var merged = extracted
+            let kept = ((try? repo.fields(itemId: item.id)) ?? [])
+                .filter { $0.origin == .user }
+                .filter { k in !extracted.contains { $0.key == k.key } }
+            merged.append(contentsOf: kept)
+            // Tidied text only applies to typed/dictated notes.
+            var cleaned: String?
+            if let c = result.cleanedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !c.isEmpty, c != item.rawText,
+               item.source == .text || item.source == .voice {
+                cleaned = c
+                if !merged.contains(where: { $0.key == "originalText" }) {
+                    merged.append(ExtractedField(
+                        id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                        deviceId: item.deviceId, itemId: item.id, key: "originalText",
+                        value: item.rawText, valueType: .text,
+                        confidence: 1, origin: .user))
+                }
+            }
+            try await repo.setFields(itemId: item.id, merged)
             try await repo.setAITags(itemId: item.id, names: result.tags,
                                      deviceId: item.deviceId, now: now)
             item.kind = result.kind
             item.title = result.title
-            item.summary = result.summary
+            item.summary = cleaned ?? result.summary
             item.language = result.language
             item.status = status
             item.updatedAt = now

@@ -23,7 +23,7 @@ public enum ProviderError: Error, Sendable {
 }
 
 public protocol ExtractionProvider: Sendable {
-    func extract(text: String, locale: Locale) async throws -> ExtractionResult
+    func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery
     func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft
 }
@@ -77,8 +77,10 @@ public struct ProxyExtractionProvider: ExtractionProvider {
         self.session = session
     }
 
-    public func extract(text: String, locale: Locale) async throws -> ExtractionResult {
-        let data = try await post("/v1/extract", body: ["text": text, "locale": locale.identifier])
+    public func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
+        var body: [String: Any] = ["text": text, "locale": locale.identifier]
+        if let source { body["source"] = source.rawValue }
+        let data = try await post("/v1/extract", body: body)
         do {
             return try JSONDecoder().decode(ExtractionResult.self, from: data)
         } catch {
