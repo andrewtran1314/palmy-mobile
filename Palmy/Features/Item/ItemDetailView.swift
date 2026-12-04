@@ -32,7 +32,7 @@ struct ItemDetailView: View {
                 metaFooter
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.bottom, 140)
+            .padding(.bottom, 200)
         }
         .background(PalmyTheme.bg)
         .toolbar {

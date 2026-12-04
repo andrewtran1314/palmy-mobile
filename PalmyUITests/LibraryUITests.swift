@@ -56,6 +56,8 @@ final class LibraryUITests: XCTestCase {
     /// The date chip's inline clear resets the filter without opening the sheet.
     func testDateChipClearResetsFilter() throws {
         let app = launch(["-PalmyOpenSection", "library"])
+        XCTAssertTrue(app.buttons["Filter by date"].waitForExistence(timeout: 15))
+        sleep(1)
         app.buttons["Filter by date"].tap()
         XCTAssertTrue(app.buttons["This month"].waitForExistence(timeout: 5))
         app.buttons["This month"].tap()

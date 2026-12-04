@@ -356,8 +356,9 @@ final class TodayTests: XCTestCase {
         let vm = makeVM(db, repo, queue)
         for i in 0..<3 { _ = try await capture.capture(text: "note \(i)", source: .text) }
         await queue.drain()
-        XCTAssertTrue(waitFor(vm) { $0.processingItems.count == 3 })
-        XCTAssertEqual(vm.pendingSummary, .waiting(3))
+        XCTAssertTrue(waitFor(vm) { vm in
+            vm.processingItems.count == 3 && vm.pendingSummary == .waiting(3)
+        })
         XCTAssertEqual(vm.pendingSummaryTitle, "3 items waiting for a connection")
     }
 

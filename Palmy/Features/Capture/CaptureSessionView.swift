@@ -48,6 +48,8 @@ struct CaptureSessionView: View {
     @State private var composerFocused = false
     @FocusState private var fieldFocused: Bool
     @State private var cleanedSwap = false
+    /// Mic/speech permission was denied — keyboard mode with a Settings note.
+    @State private var micDenied = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -365,6 +367,8 @@ struct CaptureSessionView: View {
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .tabular()
                 }
+                // Typing wins over the mic: tapping the transcript stops
+                // listening and raises the keyboard with the cleaned text.
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(liveTranscriber.transcript.isEmpty
                          ? String(localized: "Listening…")
@@ -372,7 +376,11 @@ struct CaptureSessionView: View {
                         .font(PalmyFont.body)
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { stopListeningForTyping() }
                 }
+                .accessibilityLabel("Transcript. Tap to type instead")
             } else {
                 TextField("Say or type more…", text: Binding(
                             get: { vm?.composer ?? "" },
@@ -417,7 +425,31 @@ struct CaptureSessionView: View {
         .background(PalmyTheme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .padding(.horizontal, PalmyTheme.Spacing.lg)
-        .padding(.bottom, 8)
+        .padding(.bottom, micDenied ? 4 : 8)
+        if micDenied { micOffNote }
+    }
+
+    /// Mic/speech permission denied — keyboard mode with a way out to
+    /// Settings. One line under the composer.
+    private var micOffNote: some View {
+        HStack(spacing: 4) {
+            Text("Microphone is off — type instead.")
+                .font(.system(size: 13))
+                .foregroundStyle(PalmyTheme.fgMuted)
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Text("Turn on in Settings")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+            }
+            .frame(minHeight: 32)
+            .accessibilityLabel("Turn on in Settings")
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.bottom, 4)
     }
 
     private var waveform: some View {
@@ -508,8 +540,13 @@ struct CaptureSessionView: View {
                 Task {
                     let ok = await SpeechTranscriber.requestPermissions()
                     env.speechPermissionsGranted = ok
-                    if ok {
-                        await MainActor.run { startListening() }
+                    await MainActor.run {
+                        if ok {
+                            startListening()
+                        } else {
+                            micDenied = true
+                            fieldFocused = true
+                        }
                     }
                 }
             }
@@ -540,9 +577,25 @@ struct CaptureSessionView: View {
             Task {
                 let ok = await SpeechTranscriber.requestPermissions()
                 env.speechPermissionsGranted = ok
-                if ok { startListening() }
+                await MainActor.run {
+                    if ok {
+                        startListening()
+                    } else {
+                        // Denied: keyboard mode with a Settings note.
+                        micDenied = true
+                        fieldFocused = true
+                    }
+                }
             }
         }
+    }
+
+    /// Tap on the transcript while listening: the mic yields to the keyboard —
+    /// stop the take, keep the cleaned text and focus the field.
+    private func stopListeningForTyping() {
+        guard vm?.listening == true else { return }
+        liveTranscriber.stop()
+        fieldFocused = true
     }
 
     private func startListening() {

@@ -1,18 +1,21 @@
 import SwiftUI
 import UIKit
-import VisionKit
 import UserNotifications
 import GRDB
 import PalmyCore
 
-/// App shell: Home (Today | All tabs) + account drawer + bottom save bar.
+/// App shell: tab bar (Home | Library | Notetaker) + floating mic + account drawer.
 struct RootView: View {
     /// Screens pushed from the bell or the account drawer.
     enum PushedScreen: String, Hashable { case reminders, settings, account }
 
     @Environment(AppEnvironment.self) private var env
-    /// Home tab selection: 0 = Today, 1 = All (persisted across sessions).
-    @SceneStorage("palmy.homeTab") private var homeTab = 0
+    /// Bottom tab selection, persisted across sessions.
+    @SceneStorage("palmy.tab") private var tabRaw = PalmyTab.home.rawValue
+    private var tab: PalmyTab {
+        get { PalmyTab(rawValue: tabRaw) ?? .home }
+        nonmutating set { tabRaw = newValue.rawValue }
+    }
     @State private var pushedScreen: PushedScreen?
     @State private var drawerOpen = false
     @State private var viewModel: DrawerViewModel?
@@ -31,8 +34,6 @@ struct RootView: View {
     @State private var askQuestion: String?
     @State private var remindersVM: RemindersViewModel?
     @State private var libraryVM: LibraryViewModel?
-    @State private var showScanner = false
-    @State private var scanUnsupported = false
     @State private var showShareSheet = false
     @State private var keyboardVisible = false
     /// Contextual paste chip.
@@ -51,8 +52,8 @@ struct RootView: View {
             NavigationStack {
                 ZStack(alignment: .bottom) {
                     PalmyTheme.bg.ignoresSafeArea()
-                    homeContent
-                    saveBar
+                    tabContent
+                    bottomChrome
 
                     if let toast = savedToast, !dockHidden {
                         SaveToast(result: toast,
@@ -65,7 +66,7 @@ struct RootView: View {
                                       Task { await coordinator?.undo(toast) }
                                   },
                                   onHide: { savedToast = nil })
-                            .padding(.bottom, 88)
+                            .padding(.bottom, overlayBottomPad)
                             .transition(reduceMotion
                                         ? .opacity
                                         : .opacity.combined(with: .move(edge: .bottom)))
@@ -78,7 +79,7 @@ struct RootView: View {
                                       dismissPasteChip()
                                   },
                                   onClose: dismissPasteChip)
-                            .padding(.bottom, 88)
+                            .padding(.bottom, overlayBottomPad)
                             .transition(reduceMotion
                                         ? .opacity
                                         : .opacity.combined(with: .move(edge: .bottom)))
@@ -165,15 +166,6 @@ struct RootView: View {
                          initialQuestion: askQuestion,
                          fakeQuestion: Self.fakeAskQuestion())
         }
-        .fullScreenCover(isPresented: $showScanner) {
-            DocumentScanner(
-                onSave: { images in
-                    showScanner = false
-                    sessionEntry = .scanned(images)
-                },
-                onCancel: { showScanner = false })
-            .ignoresSafeArea()
-        }
         .sheet(isPresented: Binding(
             get: { sessionEntry != nil },
             set: { if !$0 { sessionEntry = nil; sessionTranscriber = nil } })) {
@@ -200,9 +192,6 @@ struct RootView: View {
             }
         }
         #endif
-        .alert("Scanning needs a camera. Try Photos instead.", isPresented: $scanUnsupported) {
-            Button("OK", role: .cancel) {}
-        }
         .task {
             if viewModel == nil {
                 let vm = DrawerViewModel(queue: env.queue)
@@ -259,72 +248,94 @@ struct RootView: View {
         }
     }
 
-    /// Bottom save bar (extracted so the body's type-check stays cheap).
-    private var saveBar: some View {
-        CaptureDock(
-            onScan: {
-                if VNDocumentCameraViewController.isSupported { showScanner = true }
-                else { scanUnsupported = true }
-            },
-            onField: { sessionEntry = .type },
-            onMic: { sessionEntry = .listen },
-            onVoiceHoldStart: {
-                let t = SpeechTranscriber()
-                if env.speechPermissionsGranted || t.isFake { t.start() }
-                sessionTranscriber = t
-                todayVM?.sessionListening = true
-                sessionEntry = .hold
-            },
-            onVoiceHoldMove: { _ in },
-            onVoiceHoldEnd: { cancelled in
-                // Presenting the sheet cancels the touch, so this fires on
-                // release *or* on the modal covering it — either way the take
-                // ends and the sheet stays open.
-                let t = sessionTranscriber
-                sessionTranscriber = nil
-                todayVM?.sessionListening = false
-                t?.stop()
-                if cancelled {
-                    // Slid left: discard the take and the session.
-                    sessionEntry = nil
-                }
+    /// Bottom chrome: the floating mic centered 12pt above the tab bar. The
+    /// mic hides on Notetaker and with the keyboard; the whole stack animates
+    /// out together (dockHidden).
+    private var bottomChrome: some View {
+        VStack(spacing: 12) {
+            if tab != .notetaker {
+                FloatingMicButton(
+                    onMic: { sessionEntry = .listen },
+                    onVoiceHoldStart: {
+                        let t = SpeechTranscriber()
+                        if env.speechPermissionsGranted || t.isFake { t.start() }
+                        sessionTranscriber = t
+                        todayVM?.sessionListening = true
+                        sessionEntry = .hold
+                    },
+                    onVoiceHoldMove: { _ in },
+                    onVoiceHoldEnd: { cancelled in
+                        // Presenting the sheet cancels the touch, so this
+                        // fires on release *or* on the modal covering it —
+                        // either way the take ends and the sheet stays open.
+                        let t = sessionTranscriber
+                        sessionTranscriber = nil
+                        todayVM?.sessionListening = false
+                        t?.stop()
+                        if cancelled {
+                            // Slid left: discard the take and the session.
+                            sessionEntry = nil
+                        }
+                    }
+                )
             }
-        )
-        .padding(.horizontal, PalmyTheme.Spacing.md)
-        .padding(.bottom, 12)
-        // Solid band: stops list content peeking under/behind the bar.
-        .background(alignment: .top) {
-            PalmyTheme.bg
-                .padding(.top, -8)
-                .ignoresSafeArea(edges: .bottom)
+            PalmyTabBar(tab: Binding(get: { tab }, set: { tab = $0 }))
+                .padding(.horizontal, PalmyTheme.Spacing.md)
         }
+        .padding(.bottom, 8)
         .opacity(dockHidden ? 0 : 1)
         .offset(y: dockHidden ? 20 : 0)
         .allowsHitTesting(!dockHidden)
     }
 
-    @ViewBuilder private var homeContent: some View {
+    /// Just above the floating mic: the paste chip and the save toast sit
+    /// centered over the bar + mic stack.
+    private var overlayBottomPad: CGFloat {
+        // 8 below the bar + ~62 bar + 12 gap + 60 mic + 12 gap
+        8 + 62 + 12 + 60 + 12
+    }
+
+    @ViewBuilder private var tabContent: some View {
         if let tvm = todayVM, let lvm = libraryVM, let rvm = remindersVM {
-            HomeView(todayVM: tvm,
-                     libraryVM: lvm,
-                     remindersVM: rvm,
-                     tab: $homeTab,
-                     onMenu: { openDrawer() },
-                     onSearch: {
-                         homeTab = 1
-                         libraryVM?.focusSearch = true
-                     },
-                     onBell: { pushedScreen = .reminders },
-                     onAskContext: { text in
-                         askContext = text
-                         showAsk = true
-                     },
-                     onAskQuestion: { question in
-                         askContext = nil
-                         askQuestion = question.isEmpty ? nil : question
-                         showAsk = true
-                     },
-                     onOpenItem: { detailItemId = $0.id })
+            // All three tabs stay mounted (state + sheets survive a switch);
+            // the inactive ones are invisible and untappable.
+            ZStack {
+                HomeView(todayVM: tvm,
+                         remindersVM: rvm,
+                         onMenu: { openDrawer() },
+                         onSearch: {
+                             tab = .library
+                             lvm.focusSearch = true
+                         },
+                         onBell: { pushedScreen = .reminders },
+                         onAskContext: { text in
+                             askContext = text
+                             showAsk = true
+                         },
+                         onOpenItem: { detailItemId = $0.id })
+                    .opacity(tab == .home ? 1 : 0)
+                    .allowsHitTesting(tab == .home)
+                    .accessibilityHidden(tab != .home)
+                LibraryView(viewModel: lvm,
+                            overdue: rvm.overdue.count,
+                            onMenu: { openDrawer() },
+                            onBell: { pushedScreen = .reminders },
+                            onOpenItem: { detailItemId = $0.id },
+                            onAsk: { question in
+                                askContext = nil
+                                askQuestion = question.isEmpty ? nil : question
+                                showAsk = true
+                            })
+                    .opacity(tab == .library ? 1 : 0)
+                    .allowsHitTesting(tab == .library)
+                    .accessibilityHidden(tab != .library)
+                NotetakerView(overdue: rvm.overdue.count,
+                              onMenu: { openDrawer() },
+                              onBell: { pushedScreen = .reminders })
+                    .opacity(tab == .notetaker ? 1 : 0)
+                    .allowsHitTesting(tab == .notetaker)
+                    .accessibilityHidden(tab != .notetaker)
+            }
         }
     }
 
@@ -346,7 +357,7 @@ struct RootView: View {
     /// Dock gets out of the way while the keyboard is up or the All tab's
     /// search field is focused.
     private var dockHidden: Bool {
-        keyboardVisible || (homeTab == 1 && libraryVM?.searchFocused == true)
+        keyboardVisible || (tab == .library && libraryVM?.searchFocused == true)
     }
 
     /// Clipboard sniffing (has* flags only) — the chip reappears whenever the
@@ -403,11 +414,12 @@ struct RootView: View {
             || args.contains("-PalmyAskListening") { showAsk = true }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1) {
             switch args[i + 1] {
-            case "library": homeTab = 1
+            case "library": tab = .library
+            case "notetaker": tab = .notetaker
             case "reminders": pushedScreen = .reminders
             case "settings": pushedScreen = .settings
             case "account": pushedScreen = .account
-            default: homeTab = 0
+            default: tab = .home
             }
         }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }

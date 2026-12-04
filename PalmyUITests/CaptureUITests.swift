@@ -1,6 +1,6 @@
 import XCTest
 
-/// v6 capture: the save bar opens a session; Save → toast; Undo removes.
+/// v7 capture: session entry (mic tap, or -PalmyOpenType for typing); Save → toast; Undo removes.
 final class CaptureUITests: XCTestCase {
 
     private func launchApp(extra: [String] = []) -> XCUIApplication {
@@ -12,19 +12,15 @@ final class CaptureUITests: XCTestCase {
         return app
     }
 
-    /// Tap the field → type → Save: the fastest capture path.
+    /// Type → Save: the fastest capture path (session opened in type mode).
     func testCaptureFromHomeTakesAtMostTwoTaps() throws {
-        let app = launchApp()
+        let app = launchApp(extra: ["-PalmyOpenType"])
 
-        // Tap 1: the bar's text field opens the session with the keyboard up.
-        let field = app.buttons["Save something for Palmy"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
+        let editor0 = app.textFields["sessionComposer"]
+        XCTAssertTrue(editor0.waitForExistence(timeout: 10))
 
-        let editor = app.textFields["sessionComposer"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText("milk 50k")
+        editor0.tap()
+        editor0.typeText("milk 50k")
 
         // Tap 2: Save.
         let save = app.buttons["Save"]
@@ -39,12 +35,9 @@ final class CaptureUITests: XCTestCase {
 
     /// Save shows the toast; Undo drops the item again.
     func testSessionSaveShowsToastThenUndo() throws {
-        let app = launchApp()
-        let field = app.buttons["Save something for Palmy"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
+        let app = launchApp(extra: ["-PalmyOpenType"])
         let editor = app.textFields["sessionComposer"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.tap()
         editor.typeText("milk 50k")
         app.buttons["Save"].tap()
@@ -58,7 +51,7 @@ final class CaptureUITests: XCTestCase {
     /// Mic tap + fake transcript → reminder bubble → Save → item + reminder.
     func testMicSessionParsesReminderAndSaves() throws {
         let app = launchApp(extra: ["-PalmyFakeTranscript", "Pay internet tomorrow"])
-        let mic = app.buttons["Voice capture"]
+        let mic = app.buttons["Talk to Palmy"]
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         mic.tap()
 

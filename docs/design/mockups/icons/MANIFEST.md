@@ -78,3 +78,4 @@ Session composer: stop → `stop-bold` (`stop-bold.svg`).
 Account drawer: user → `user-circle-linear` (`user-circle-linear.svg`).
 Pushed screens: back → `alt-arrow-left-linear` (`back.svg`).
 Session attach row: file import → `document-add-linear` (`document-add.svg`).
+Tab bar v7: Home → `home-smile-linear` (`home-smile-linear.svg`), selected `home-smile-bold-duotone` (`home-smile-bold-duotone.svg`); Notetaker → `soundwave-linear` (`soundwave-linear.svg`), selected `soundwave-bold-duotone` (`soundwave-bold-duotone.svg`).

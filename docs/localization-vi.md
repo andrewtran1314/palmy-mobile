@@ -285,4 +285,19 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Account` | Tài khoản |
 | `Accounts are coming soon. Everything stays on this iPhone for now.` | Tài khoản sắp có. Hiện tại mọi thứ vẫn nằm trên iPhone này. |
 
+### Tab bar + floating mic (v7)
+
+| English key | Tiếng Việt |
+|---|---|
+| `Home` | Trang chủ |
+| `Notetaker` | Ghi chú cuộc họp |
+| `Meeting notes are coming` | Ghi chú cuộc họp sắp có |
+| `Record a meeting and Palmy will keep the transcript, a summary and the to-dos.` | Ghi lại cuộc họp và Palmy sẽ giữ bản ghi, bản tóm tắt và các việc cần làm. |
+| `Coming soon` | Sắp có |
+| `Talk to Palmy` | Nói với Palmy |
+| `Opens a capture. Add photos or files inside.` | Mở phần ghi chú. Thêm ảnh hoặc tệp bên trong. |
+| `Microphone is off — type instead.` | Micrô đang tắt — hãy nhập văn bản. |
+| `Turn on in Settings` | Bật trong Cài đặt |
+| `Transcript. Tap to type instead` | Bản ghi. Chạm để nhập văn bản |
+
 The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in `PalmyShare/Localizable.xcstrings`.

@@ -391,6 +391,16 @@
         }
       }
     },
+    "Change reminder time": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đổi giờ nhắc"
+          }
+        }
+      }
+    },
     "Check the amount": {
       "localizations": {
         "vi": {
@@ -507,6 +517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chi tiêu cà phê tháng 11"
+          }
+        }
+      }
+    },
+    "Coming soon": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp có"
           }
         }
       }
@@ -641,6 +661,16 @@
         }
       }
     },
+    "Dictate": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc cho Palmy"
+          }
+        }
+      }
+    },
     "Dictate reminder": {
       "localizations": {
         "vi": {
@@ -657,6 +687,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ngôn ngữ đọc"
+          }
+        }
+      }
+    },
+    "Discard": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ đi"
+          }
+        }
+      }
+    },
+    "Discard this?": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ cái này đi?"
           }
         }
       }
@@ -861,6 +911,16 @@
         }
       }
     },
+    "Got %lld photos — I'll read them after you save.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có %lld ảnh — mình sẽ đọc sau khi bạn lưu."
+          }
+        }
+      }
+    },
     "Got it": {
       "localizations": {
         "vi": {
@@ -911,6 +971,16 @@
         }
       }
     },
+    "Home": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang chủ"
+          }
+        }
+      }
+    },
     "How Palmy reads your things": {
       "localizations": {
         "vi": {
@@ -947,6 +1017,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mình lưu hoá đơn, vé và ghi chú trong Palmy."
+          }
+        }
+      }
+    },
+    "I'll keep this as a note.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mình sẽ giữ đây làm ghi chú."
+          }
+        }
+      }
+    },
+    "I'll remind you %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mình sẽ nhắc bạn %@"
           }
         }
       }
@@ -1021,6 +1111,16 @@
         }
       }
     },
+    "Keep editing": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục chỉnh"
+          }
+        }
+      }
+    },
     "Language": {
       "localizations": {
         "vi": {
@@ -1091,6 +1191,16 @@
         }
       }
     },
+    "Meeting notes are coming": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú cuộc họp sắp có"
+          }
+        }
+      }
+    },
     "Meeting notes are coming soon.": {
       "localizations": {
         "vi": {
@@ -1111,12 +1221,32 @@
         }
       }
     },
+    "Microphone is off — type instead.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Micrô đang tắt — hãy nhập văn bản."
+          }
+        }
+      }
+    },
     "Never miss a due date": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Không bao giờ trễ hạn"
+          }
+        }
+      }
+    },
+    "New note · Listening…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú mới · Đang nghe…"
           }
         }
       }
@@ -1217,6 +1347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghi chú"
+          }
+        }
+      }
+    },
+    "Notetaker": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú cuộc họp"
           }
         }
       }
@@ -1351,6 +1491,16 @@
         }
       }
     },
+    "Opens a capture. Add photos or files inside.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở phần ghi chú. Thêm ảnh hoặc tệp bên trong."
+          }
+        }
+      }
+    },
     "Original": {
       "localizations": {
         "vi": {
@@ -1417,6 +1567,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Palmy dùng theo ngôn ngữ của iPhone. Bạn có thể chọn English hoặc Tiếng Việt cho Palmy tại đây."
+          }
+        }
+      }
+    },
+    "Palmy tidied this · Hide original": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy đã chỉnh lại · Ẩn bản gốc"
+          }
+        }
+      }
+    },
+    "Palmy tidied this · Show original": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy đã chỉnh lại · Xem bản gốc"
           }
         }
       }
@@ -1511,6 +1681,16 @@
         }
       }
     },
+    "Pick a date": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn ngày"
+          }
+        }
+      }
+    },
     "Pick a time": {
       "localizations": {
         "vi": {
@@ -1557,6 +1737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Biên lai"
+          }
+        }
+      }
+    },
+    "Record a meeting and Palmy will keep the transcript, a summary and the to-dos.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi lại cuộc họp và Palmy sẽ giữ bản ghi, bản tóm tắt và các việc cần làm."
           }
         }
       }
@@ -1691,6 +1881,16 @@
         }
       }
     },
+    "Remove": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gỡ"
+          }
+        }
+      }
+    },
     "Results": {
       "localizations": {
         "vi": {
@@ -1731,12 +1931,42 @@
         }
       }
     },
+    "Save something for Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu gì đó cho Palmy"
+          }
+        }
+      }
+    },
+    "Save something for Palmy…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu gì đó cho Palmy…"
+          }
+        }
+      }
+    },
     "Save to Files": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Lưu vào Tệp"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu"
           }
         }
       }
@@ -1751,12 +1981,42 @@
         }
       }
     },
+    "Saved · 🔔 %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu · 🔔 %@"
+          }
+        }
+      }
+    },
+    "Say or type more…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nói hoặc gõ thêm…"
+          }
+        }
+      }
+    },
     "Scan": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Quét"
+          }
+        }
+      }
+    },
+    "Scan a document": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quét tài liệu"
           }
         }
       }
@@ -1831,6 +2091,16 @@
         }
       }
     },
+    "Session composer": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ô nhập"
+          }
+        }
+      }
+    },
     "Set reminder": {
       "localizations": {
         "vi": {
@@ -1857,6 +2127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chia sẻ"
+          }
+        }
+      }
+    },
+    "Show original text": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem văn bản gốc"
           }
         }
       }
@@ -1901,6 +2181,16 @@
         }
       }
     },
+    "Stop listening": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng nghe"
+          }
+        }
+      }
+    },
     "Stored on this iPhone": {
       "localizations": {
         "vi": {
@@ -1927,6 +2217,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thẻ %@"
+          }
+        }
+      }
+    },
+    "Talk to Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nói với Palmy"
           }
         }
       }
@@ -2061,6 +2361,16 @@
         }
       }
     },
+    "Transcript. Tap to type instead": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản ghi. Chạm để nhập văn bản"
+          }
+        }
+      }
+    },
     "Travel": {
       "localizations": {
         "vi": {
@@ -2091,6 +2401,16 @@
         }
       }
     },
+    "Turn on in Settings": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bật trong Cài đặt"
+          }
+        }
+      }
+    },
     "Type": {
       "localizations": {
         "vi": {
@@ -2117,6 +2437,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghi chú, ảnh, tệp hoặc dán"
+          }
+        }
+      }
+    },
+    "Undo": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoàn tác"
           }
         }
       }
@@ -2197,6 +2527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Khi nào"
+          }
+        }
+      }
+    },
+    "When is it due?": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi nào đến hạn?"
           }
         }
       }
@@ -2387,246 +2727,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "chuyến đi"
-          }
-        }
-      }
-    },
-    "Discard this?": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bỏ cái này đi?"
-          }
-        }
-      }
-    },
-    "Discard": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bỏ đi"
-          }
-        }
-      }
-    },
-    "Keep editing": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tiếp tục chỉnh"
-          }
-        }
-      }
-    },
-    "I'll remind you %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mình sẽ nhắc bạn %@"
-          }
-        }
-      }
-    },
-    "When is it due?": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khi nào đến hạn?"
-          }
-        }
-      }
-    },
-    "Pick a date": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chọn ngày"
-          }
-        }
-      }
-    },
-    "Got %lld photos — I'll read them after you save.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Có %lld ảnh — mình sẽ đọc sau khi bạn lưu."
-          }
-        }
-      }
-    },
-    "I'll keep this as a note.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mình sẽ giữ đây làm ghi chú."
-          }
-        }
-      }
-    },
-    "Say or type more…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nói hoặc gõ thêm…"
-          }
-        }
-      }
-    },
-    "Save something for Palmy": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lưu gì đó cho Palmy"
-          }
-        }
-      }
-    },
-    "Save something for Palmy…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lưu gì đó cho Palmy…"
-          }
-        }
-      }
-    },
-    "Saved": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã lưu"
-          }
-        }
-      }
-    },
-    "Undo": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hoàn tác"
-          }
-        }
-      }
-    },
-    "Saved · 🔔 %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã lưu · 🔔 %@"
-          }
-        }
-      }
-    },
-    "New note · Listening…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ghi chú mới · Đang nghe…"
-          }
-        }
-      }
-    },
-    "Palmy tidied this · Show original": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Palmy đã chỉnh lại · Xem bản gốc"
-          }
-        }
-      }
-    },
-    "Palmy tidied this · Hide original": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Palmy đã chỉnh lại · Ẩn bản gốc"
-          }
-        }
-      }
-    },
-    "Show original text": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xem văn bản gốc"
-          }
-        }
-      }
-    },
-    "Scan a document": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quét tài liệu"
-          }
-        }
-      }
-    },
-    "Stop listening": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dừng nghe"
-          }
-        }
-      }
-    },
-    "Dictate": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đọc cho Palmy"
-          }
-        }
-      }
-    },
-    "Session composer": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ô nhập"
-          }
-        }
-      }
-    },
-    "Remove": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gỡ"
-          }
-        }
-      }
-    },
-    "Change reminder time": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đổi giờ nhắc"
           }
         }
       }

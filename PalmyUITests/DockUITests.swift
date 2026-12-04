@@ -1,6 +1,6 @@
 import XCTest
 
-/// v6 save bar + Home header (tabs, bell) + account drawer — screenshots.
+/// v7 bottom tab bar + floating mic + account drawer — screenshots.
 final class DockUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -8,7 +8,7 @@ final class DockUITests: XCTestCase {
 
     private var shotDir: URL {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]
-            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots/v6-session")
+            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots/v7-tabbar")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -29,49 +29,79 @@ final class DockUITests: XCTestCase {
         return app
     }
 
-    /// Save bar: camera · field · accent mic; home header: avatar, search, bell.
+    /// Tab bar: Home · Library · Notetaker; floating mic over the bar; home
+    /// header: avatar, date, bell.
     func testBarLightAndDark() throws {
         var app = launch(style: "Light")
-        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Voice capture"].exists)
-        XCTAssertTrue(app.buttons["Save something for Palmy"].exists)
+        for tab in ["Home", "Library", "Notetaker"] {
+            XCTAssertTrue(app.buttons[tab].waitForExistence(timeout: 15),
+                          "missing tab \(tab)")
+        }
+        XCTAssertTrue(app.buttons["Talk to Palmy"].exists)
         XCTAssertTrue(app.buttons["homeBell"].exists)
         sleep(1)
         shoot("home-light.png")
         app.terminate()
 
         app = launch(style: "Dark")
-        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Talk to Palmy"].waitForExistence(timeout: 15))
         sleep(1)
         shoot("home-dark.png")
         app.terminate()
     }
 
-    /// Today | All tabs: tap switches, and the bell pushes Reminders with a
-    /// danger dot while the demo data has an overdue reminder.
+    /// Tabs switch; the bell pushes Reminders from both Home and Library with
+    /// the overdue count; the mic is hidden on Notetaker; Library keeps its
+    /// own header.
     func testTabsAndBell() throws {
         let app = launch(style: "Light")
-        XCTAssertTrue(app.buttons["homeBell"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["homeBell"].firstMatch.waitForExistence(timeout: 15))
 
         // Overdue demo reminder → the a11y label carries the count.
-        XCTAssertTrue(app.buttons["homeBell"].label.contains("overdue"),
+        XCTAssertTrue(app.buttons["homeBell"].firstMatch.label.contains("overdue"),
                       "bell should announce the overdue count")
 
-        // Tab switch to All: the library search field appears.
-        app.buttons["All"].tap()
+        // Home → Library: library header + search field appear, mic stays.
+        app.buttons["Library"].tap()
         let search = app.textFields["Search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Library"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["Talk to Palmy"].exists)
         sleep(1)
-        shoot("home-all-light.png")
+        shoot("library-light.png")
 
-        app.buttons["Today"].tap()
+        // Bell works from Library too.
+        app.buttons["homeBell"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Reminders"].waitForExistence(timeout: 5))
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.exists)
+        back.tap()
+        XCTAssertTrue(app.staticTexts["Library"].firstMatch.waitForExistence(timeout: 5))
+
+        // Notetaker: placeholder copy, mic hidden.
+        app.buttons["Notetaker"].tap()
+        XCTAssertTrue(app.staticTexts["Meeting notes are coming"]
+            .waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Talk to Palmy"].exists)
+        sleep(1)
+        shoot("notetaker-light.png")
+
+        // Back home.
+        app.buttons["Home"].tap()
         XCTAssertTrue(app.staticTexts["Ask Palmy or search…"]
             .waitForExistence(timeout: 5))
+        app.terminate()
+    }
 
-        // Bell → pushed Reminders with a back button.
-        app.buttons["homeBell"].tap()
-        XCTAssertTrue(app.staticTexts["Reminders"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Back"].exists)
+    /// Today's ask bar jumps to the Library tab with search focused.
+    func testAskBarOpensLibrarySearch() throws {
+        let app = launch(style: "Light")
+        let ask = app.staticTexts["Ask Palmy or search…"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 15))
+        ask.tap()
+        let search = app.textFields["Search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Library"].firstMatch.exists)
         app.terminate()
     }
 
@@ -184,7 +214,37 @@ final class DockUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Clipboard content → chip above the bar; tapping Paste opens a session.
+    /// Floating mic tap → the capture session opens (listening, fake stream).
+    func testMicOpensSession() throws {
+        let app = launch(style: "Light", extra: [
+            "-PalmyFakeTranscript", "Pay internet tomorrow",
+        ])
+        let mic = app.buttons["Talk to Palmy"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 15))
+        mic.tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 8))
+        sleep(2)
+        shoot("session-from-mic-light.png")
+        app.terminate()
+    }
+
+    /// Vietnamese Home shot.
+    func testHomeVietnameseShot() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(vi)", "-AppleLocale", "vi_VN",
+            "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
+            "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
+            "-PalmyForceLight",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["homeBell"].firstMatch.waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("home-vi-light.png")
+        app.terminate()
+    }
+
+    /// Clipboard content → chip above the mic; tapping Paste opens a session.
     func testPasteChipOpensSession() throws {
         let app = XCUIApplication()
         app.launchArguments = [
