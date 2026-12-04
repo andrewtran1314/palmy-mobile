@@ -164,9 +164,16 @@ final class LibraryViewModel {
                 var pdfs = Set<UUID>()
                 for a in attachments {
                     if a.mime == "application/pdf" { pdfs.insert(a.itemId); continue }
-                    if a.pageIndex == 0, thumbs[a.itemId] == nil,
-                       let data = try? Data(contentsOf: URL(fileURLWithPath: a.localPath)) {
-                        thumbs[a.itemId] = data
+                    if a.pageIndex == 0, thumbs[a.itemId] == nil {
+                        // Prefer the stored thumbnail; downsample the original
+                        // via ImageIO so rows never hold full-res images.
+                        if let thumbPath = a.thumbnailPath,
+                           let data = try? Data(contentsOf: URL(fileURLWithPath: thumbPath)) {
+                            thumbs[a.itemId] = data
+                        } else if let data = ImageCompressor.thumbnailData(
+                            at: URL(fileURLWithPath: a.localPath), maxPixel: 192) {
+                            thumbs[a.itemId] = data
+                        }
                     }
                 }
                 self.thumbnails = thumbs

@@ -64,15 +64,10 @@ public struct CaptureService: Sendable {
         var attachments: [Attachment] = []
         var texts: [String] = []
         for (index, data) in images.enumerated() {
-            let path = try saveFile(data, itemId: item.id, pageIndex: index)
-            attachments.append(Attachment(
-                id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
-                deviceId: deviceId, itemId: item.id, localPath: path,
-                mime: "image/jpeg", byteSize: data.count,
-                sha256: Self.sha256Hex(data), pageIndex: index,
-                thumbnailPath: nil, remoteKey: nil))
+            // OCR the incoming full-resolution bytes, then store compressed.
             let result = try await ocr.recognize(data)
             texts.append(result.text)
+            attachments.append(try storeImage(data, itemId: item.id, pageIndex: index))
         }
         try saveAttachments(attachments)
         return try await finish(item: &item, rawText: texts.joined(separator: "\n"))
@@ -98,12 +93,9 @@ public struct CaptureService: Sendable {
         if !text.isEmpty { texts.append(text) }
 
         for (index, data) in bundle.images.enumerated() {
-            let path = try saveFile(data, itemId: item.id, pageIndex: index)
-            attachments.append(attachment(path: path, mime: "image/jpeg",
-                                          data: data, itemId: item.id,
-                                          pageIndex: index))
             let result = try await ocr.recognize(data)
             texts.append(result.text)
+            attachments.append(try storeImage(data, itemId: item.id, pageIndex: index))
         }
         for (ordinal, url) in bundle.pdfURLs.enumerated() {
             let parts = try await pdfParts(url, itemId: item.id,
@@ -172,10 +164,15 @@ public struct CaptureService: Sendable {
                     guard let page = doc.page(at: index) else { continue }
                     let bounds = page.bounds(for: .mediaBox)
                     #if canImport(UIKit)
-                    let renderer = UIGraphicsImageRenderer(size: bounds.size)
+                    // 2× the mediaBox for OCR accuracy; prepare() caps storage.
+                    let renderer = UIGraphicsImageRenderer(
+                        size: CGSize(width: bounds.width * 2, height: bounds.height * 2))
                     let imageData = renderer.jpegData(withCompressionQuality: 0.9) { ctx in
                         UIColor.white.setFill()
-                        ctx.fill(bounds)
+                        ctx.fill(CGRect(origin: .zero,
+                                        size: CGSize(width: bounds.width * 2,
+                                                     height: bounds.height * 2)))
+                        ctx.cgContext.scaleBy(x: 2, y: 2)
                         page.draw(with: .mediaBox, to: ctx.cgContext)
                     }
                     #else
@@ -187,12 +184,10 @@ public struct CaptureService: Sendable {
                     else { continue }
                     #endif
                     let pageIndex = pageBase + index
-                    let path = try saveFile(imageData, itemId: itemId, pageIndex: pageIndex)
-                    attachments.append(attachment(path: path, mime: "image/jpeg",
-                                                  data: imageData, itemId: itemId,
-                                                  pageIndex: pageIndex))
                     let result = try await ocr.recognize(imageData)
                     rawText += result.text + "\n"
+                    attachments.append(try storeImage(imageData, itemId: itemId,
+                                                      pageIndex: pageIndex))
                 }
             }
         }
@@ -242,11 +237,41 @@ public struct CaptureService: Sendable {
     }
 
     private func attachment(path: String, mime: String, data: Data,
-                            itemId: UUID, pageIndex: Int) -> Attachment {
+                            itemId: UUID, pageIndex: Int,
+                            thumbnailPath: String? = nil) -> Attachment {
         Attachment(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
                    deviceId: deviceId, itemId: itemId, localPath: path, mime: mime,
                    byteSize: data.count, sha256: Self.sha256Hex(data),
-                   pageIndex: pageIndex, thumbnailPath: nil, remoteKey: nil)
+                   pageIndex: pageIndex, thumbnailPath: thumbnailPath, remoteKey: nil)
+    }
+
+    /// Compress + write an image page: JPEG ≤2048 with all metadata stripped,
+    /// plus a 320 px `<idx>-thumb.jpg` sibling. Undecodable data keeps its
+    /// original bytes and gets its real sniffed mime.
+    private func storeImage(_ data: Data, itemId: UUID, pageIndex: Int) throws -> Attachment {
+        guard let prepared = ImageCompressor.prepare(data) else {
+            let mime = ImageCompressor.sniffMime(data)
+            let path = try saveFile(data, itemId: itemId, pageIndex: pageIndex,
+                                    ext: Self.ext(for: mime))
+            return attachment(path: path, mime: mime, data: data,
+                              itemId: itemId, pageIndex: pageIndex)
+        }
+        let path = try saveFile(prepared.stored, itemId: itemId, pageIndex: pageIndex)
+        let thumbPath = try saveFile(prepared.thumbnail, itemId: itemId,
+                                     pageIndex: pageIndex, name: "\(pageIndex)-thumb")
+        return attachment(path: path, mime: "image/jpeg", data: prepared.stored,
+                          itemId: itemId, pageIndex: pageIndex,
+                          thumbnailPath: thumbPath)
+    }
+
+    static func ext(for mime: String) -> String {
+        switch mime {
+        case "image/png": return "png"
+        case "image/gif": return "gif"
+        case "image/heic": return "heic"
+        case "application/pdf": return "pdf"
+        default: return "jpg"
+        }
     }
 
     private func saveAttachments(_ attachments: [Attachment]) throws {
@@ -256,10 +281,11 @@ public struct CaptureService: Sendable {
         }
     }
 
-    private func saveFile(_ data: Data, itemId: UUID, pageIndex: Int, ext: String = "jpg") throws -> String {
+    private func saveFile(_ data: Data, itemId: UUID, pageIndex: Int,
+                          ext: String = "jpg", name: String? = nil) throws -> String {
         let dir = filesDir.appendingPathComponent(itemId.uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let path = dir.appendingPathComponent("\(pageIndex).\(ext)")
+        let path = dir.appendingPathComponent("\(name ?? String(pageIndex)).\(ext)")
         try data.write(to: path)
         return path.path
     }

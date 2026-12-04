@@ -126,8 +126,10 @@ final class CaptureTests: XCTestCase {
                                  filesDir: FileManager.default.temporaryDirectory
                                     .appendingPathComponent(UUID().uuidString),
                                  now: { clock.now })
+        let img1 = ImageCompressorTests.jpeg(ImageCompressorTests.makeImage(width: 60, height: 40))
+        let img2 = ImageCompressorTests.jpeg(ImageCompressorTests.makeImage(width: 50, height: 50))
         let bundle = CaptureBundle(text: "my voice note",
-                                   images: [Data([1]), Data([2])],
+                                   images: [img1, img2],
                                    pdfURLs: [tmp], source: .voice,
                                    voiceSeconds: 12, originalText: "uh my voice note uh")
         let item = try await svc.capture(bundle: bundle)

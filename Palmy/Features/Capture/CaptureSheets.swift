@@ -28,7 +28,10 @@ struct DocumentScanner: UIViewControllerRepresentable {
                                           didFinishWith scan: VNDocumentCameraScan) {
             var images: [Data] = []
             for i in 0..<scan.pageCount {
-                if let d = scan.imageOfPage(at: i).jpegData(compressionQuality: 0.85) {
+                // Lossless bytes — CaptureService's ImageCompressor does the
+                // downscale + re-encode; OCR sees the full-resolution page.
+                if let d = scan.imageOfPage(at: i).pngData()
+                    ?? scan.imageOfPage(at: i).jpegData(compressionQuality: 1) {
                     images.append(d)
                 }
             }

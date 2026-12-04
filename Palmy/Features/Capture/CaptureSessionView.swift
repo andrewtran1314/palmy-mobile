@@ -352,7 +352,9 @@ struct CaptureSessionView: View {
                 } else if let string = pb.string {
                     vm?.appendText(string)
                 } else if let images = pb.images {
-                    vm?.addImages(images.compactMap { $0.jpegData(compressionQuality: 0.9) })
+                    vm?.addImages(images.compactMap {
+                        $0.pngData() ?? $0.jpegData(compressionQuality: 1)
+                    })
                 }
             }
             .labelStyle(.iconOnly)

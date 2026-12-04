@@ -186,14 +186,9 @@ final class ItemDetailViewModel {
             guard let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
             return page.thumbnail(of: CGSize(width: 168, height: 220), for: .mediaBox)
         }
-        guard let img = UIImage(contentsOfFile: url.path) else { return nil }
-        let maxDim: CGFloat = 220
-        let scale = min(1, maxDim / max(img.size.width, img.size.height))
-        guard scale < 1 else { return img }
-        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            img.draw(in: CGRect(origin: .zero, size: size))
-        }
+        guard let data = ImageCompressor.thumbnailData(at: url, maxPixel: 220),
+              let img = UIImage(data: data) else { return nil }
+        return img
     }
 
     var firstImageData: Data? {

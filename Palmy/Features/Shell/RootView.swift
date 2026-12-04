@@ -197,6 +197,9 @@ struct RootView: View {
             #if DEBUG
             applyDebugArgs()
             #endif
+            // Once per install, off the main actor: shrink old image
+            // attachments in place and give them thumbnails.
+            Task.detached { _ = await AttachmentImageMigration.run(db: env.db, filesDir: env.filesDir) }
         }
         .onAppear {
             let args = ProcessInfo.processInfo.arguments

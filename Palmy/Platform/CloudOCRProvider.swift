@@ -17,12 +17,15 @@ public struct CloudOCRProvider: OCRProvider {
     }
 
     public func recognize(_ image: Data) async throws -> OCRResult {
+        // Upload the compressed JPEG (≤2048, metadata stripped) — the on-device
+        // pass already ran on the original, and 2048 keeps text legible.
+        let upload = ImageCompressor.prepare(image)?.stored ?? image
         let boundary = "palmy-\(UUID().uuidString)"
         var body = Data()
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"image\"; filename=\"image.jpg\"\r\n".data(using: .utf8)!)
         body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
-        body.append(image)
+        body.append(upload)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
 
         var request = URLRequest(url: baseURL.appendingPathComponent("v1/ocr"))
