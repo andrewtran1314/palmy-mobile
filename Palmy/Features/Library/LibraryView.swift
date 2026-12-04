@@ -265,7 +265,7 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, PalmyTheme.Spacing.lg)
                 .padding(.top, 6)
-                .padding(.bottom, 88)
+                .padding(.bottom, 140)
             }
             .scrollDismissesKeyboard(.interactively)
         }

@@ -133,6 +133,8 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Reading your note…` | Đang đọc ghi chú của bạn… |
 | `Reading your scan…` | Đang đọc bản quét… |
 | `Receipt` | Biên lai |
+| `Release to cancel` | Thả ra để huỷ |
+| `Release to save · slide left to cancel` | Thả ra để lưu · Vuốt trái để huỷ |
 | `Release to send · Slide left to cancel` | Thả ra để gửi · Vuốt trái để huỷ |
 | `Remind at` | Nhắc lúc |
 | `Remind me to…` | Nhắc tôi… |

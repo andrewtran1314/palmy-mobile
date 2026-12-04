@@ -82,7 +82,7 @@ struct RemindersView: View {
                 }
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.bottom, 88)
+            .padding(.bottom, 140)
             }
         }
         .background(PalmyTheme.bg)

@@ -47,6 +47,7 @@ struct PasteChip: View {
                 }
             }
             .labelStyle(.titleAndIcon)
+            .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .tint(PalmyTheme.accent)
             .controlSize(.small)

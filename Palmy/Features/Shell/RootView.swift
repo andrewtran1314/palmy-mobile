@@ -26,9 +26,11 @@ struct RootView: View {
     @State private var showShareSheet = false
     @State private var showFileImporter = false
     @State private var keyboardVisible = false
-    /// Hold-to-talk: press-and-hold on the mic, release inside the sheet.
-    @State private var voiceHold = false
-    @State private var voiceHoldReleased = false
+    /// Hold-to-talk: the live take while the mic is held (inline panel, no sheet),
+    /// the slide-left cancel zone, and the finished take handed to the sheet.
+    @State private var holdTranscriber: SpeechTranscriber?
+    @State private var holdCancel = false
+    @State private var voiceTake: (transcript: String, seconds: Double)?
     /// Contextual paste chip.
     @State private var clipboardKind: PasteChipKind?
     @State private var clipboardChangeCount = 0
@@ -51,14 +53,30 @@ struct RootView: View {
                             if VNDocumentCameraViewController.isSupported { showScanner = true }
                             else { scanUnsupported = true }
                         },
-                        onMic: { voiceHoldReleased = false; sheet = .voice },
+                        onMic: { sheet = .voice },
                         onVoiceHoldStart: {
-                            voiceHoldReleased = false
-                            voiceHold = true
-                            sheet = .voice
+                            holdCancel = false
+                            let t = SpeechTranscriber()
+                            if env.speechPermissionsGranted || t.isFake {
+                                t.start()
+                                holdTranscriber = t
+                            }
                         },
-                        onVoiceHoldEnd: {
-                            if voiceHold { voiceHold = false; voiceHoldReleased = true }
+                        onVoiceHoldMove: { x in holdCancel = x < -80 },
+                        onVoiceHoldEnd: { cancelled in
+                            defer { holdTranscriber = nil }
+                            guard !cancelled else { voiceTake = nil; return }
+                            if let t = holdTranscriber {
+                                t.stop()
+                                if t.transcript.isEmpty { voiceTake = nil; return }
+                                voiceTake = (t.transcript, t.recordedSeconds)
+                                sheet = .voice
+                            } else {
+                                // Held without mic permission — the sheet's
+                                // "Allow mic & speech" prompt handles it.
+                                voiceTake = nil
+                                sheet = .voice
+                            }
                         },
                         onType: { typePrefill = ""; sheet = .type },
                         onPhotos: { sheet = .photos },
@@ -71,7 +89,15 @@ struct RootView: View {
                     .offset(y: dockHidden ? 20 : 0)
                     .allowsHitTesting(!dockHidden)
 
-                    if let kind = clipboardKind, !dockHidden {
+                    if let t = holdTranscriber, !dockHidden {
+                        HoldToTalkPanel(transcriber: t, cancelling: holdCancel)
+                            .padding(.bottom, 88)
+                            .transition(reduceMotion
+                                        ? .opacity
+                                        : .opacity.combined(with: .move(edge: .bottom)))
+                    }
+
+                    if let kind = clipboardKind, !dockHidden, holdTranscriber == nil {
                         PasteChip(kind: kind,
                                   onSave: { payload in
                                       switch payload {
@@ -140,6 +166,7 @@ struct RootView: View {
             if phase == .active { refreshClipboard() }
         }
         .animation(.easeOut(duration: 0.2), value: clipboardKind != nil)
+        .animation(.easeOut(duration: 0.2), value: holdTranscriber != nil)
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
                 onboarded = true
@@ -157,7 +184,7 @@ struct RootView: View {
                 onCancel: { showScanner = false })
             .ignoresSafeArea()
         }
-        .sheet(item: $sheet) { s in
+        .sheet(item: $sheet, onDismiss: { voiceTake = nil }) { s in
             captureSheet(s)
         }
         .fileImporter(isPresented: $showFileImporter,
@@ -304,7 +331,7 @@ struct RootView: View {
                       onCancel: { sheet = nil })
         case .voice:
             VoiceCaptureView(
-                holdReleased: voiceHoldReleased,
+                take: voiceTake,
                 onSave: { draft, transcript, seconds in
                     sheet = nil
                     coordinator?.saveVoice(draft: draft, transcript: transcript,
@@ -377,6 +404,12 @@ struct RootView: View {
         if args.contains("-PalmyOpenType") { sheet = .type }
         if args.contains("-PalmyShareTest") { showShareSheet = true }
         if args.contains("-PalmyOpenVoice") { sheet = .voice }
+        if args.contains("-PalmyHoldPreview") {
+            // DEBUG: force the hold-to-talk panel for screenshots.
+            let t = SpeechTranscriber()
+            t.start()
+            holdTranscriber = t
+        }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
             || args.contains("-PalmyAskListening") { showAsk = true }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1),

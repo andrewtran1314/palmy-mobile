@@ -30,7 +30,7 @@ struct TodayView: View {
                 }
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.bottom, 88)
+            .padding(.bottom, 140)
         }
         .background(PalmyTheme.bg)
         .sheet(isPresented: Binding(get: { changeTarget != nil },

@@ -57,9 +57,41 @@ final class DockUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Hold the mic ~2 s → release → sheet shows the transcript and Save.
+    /// Tapping Save drops the item back into Today (no auto-save).
+    func testHoldToTalkReleaseThenSave() throws {
+        let app = launch(style: "Light", extra: [
+            "-PalmyFakeTranscript", "Pay internet tomorrow",
+        ])
+        let mic = app.buttons["Voice capture"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 15))
+        mic.press(forDuration: 2.0)
+        let save = app.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8),
+                      "release should leave the sheet with preview + Save")
+        shoot("dock-hold-release-light.png")
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Just dropped in"]
+            .waitForExistence(timeout: 8))
+        app.terminate()
+    }
+
+    /// Inline listening panel while the mic is held (debug-forced for the shot).
+    func testHoldListeningPanel() throws {
+        let app = launch(style: "Light", extra: [
+            "-PalmyHoldPreview", "-PalmyFakeTranscript", "Pay internet tomorrow",
+        ])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:
+            "label CONTAINS 'slide left to cancel'")).firstMatch
+            .waitForExistence(timeout: 15))
+        sleep(2)
+        shoot("dock-hold-listening-light.png")
+        app.terminate()
+    }
+
     /// Clipboard content → chip above the dock. Requires pbcopy before launch.
     func testPasteChipVisible() throws {
-        let app = XCUIApplication()
+        var app = XCUIApplication()
         app.launchArguments = [
             "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
             "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyForceLight",
@@ -69,6 +101,18 @@ final class DockUITests: XCTestCase {
             .waitForExistence(timeout: 15))
         sleep(1)
         shoot("dock-pastechip-light.png")
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchArguments = [
+            "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
+            "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyForceDark",
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Text on your clipboard"]
+            .waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("dock-pastechip-dark.png")
         app.terminate()
     }
 }

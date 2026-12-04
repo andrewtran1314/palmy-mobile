@@ -1361,6 +1361,26 @@
         }
       }
     },
+    "Release to cancel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thả ra để huỷ"
+          }
+        }
+      }
+    },
+    "Release to save · slide left to cancel": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thả ra để lưu · Vuốt trái để huỷ"
+          }
+        }
+      }
+    },
     "Release to send · Slide left to cancel": {
       "localizations": {
         "vi": {
