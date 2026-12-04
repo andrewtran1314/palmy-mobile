@@ -1,3 +1,5 @@
+import { DurableObject } from "cloudflare:workers";
+
 export interface UsageCounter {
   increment(deviceKey: string, bucket: string, day: string): Promise<number>;
 }
@@ -40,18 +42,7 @@ export class DOUsageCounter implements UsageCounter {
   }
 }
 
-// DurableObject only exists inside the Workers runtime; tests import this
-// module under plain Node, so fall back to an empty base class there.
-interface DurableObjectBaseCtor {
-  new (ctx: DurableObjectState, env: Env): { ctx: DurableObjectState };
-}
-const DurableObjectBase: DurableObjectBaseCtor =
-  (globalThis as any).DurableObject ??
-  (class {
-    constructor(public ctx: DurableObjectState, _env: Env) {}
-  } as any);
-
-export class UsageCounterDO extends DurableObjectBase {
+export class UsageCounterDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec(
