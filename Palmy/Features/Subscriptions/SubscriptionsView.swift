@@ -84,9 +84,6 @@ struct SubscriptionsView: View {
 
     private var header: some View {
         HStack(spacing: PalmyTheme.Spacing.md) {
-            Button(action: onBack) { PalmyIcon(.back, size: 24) }
-                .frame(width: 44, height: 44)
-                .accessibilityLabel("Back")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Subscriptions")
                     .font(PalmyFont.largeTitle)
