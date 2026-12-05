@@ -142,6 +142,8 @@ struct LibraryView: View {
                 Text(viewModel.gridView ? "Files" : "Library")
                     .font(PalmyFont.largeTitle)
                     .foregroundStyle(PalmyTheme.fg)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 if viewModel.allItemsCount > 0 {
                     Text("\(viewModel.allItemsCount)")
                         .font(PalmyFont.footnote)
@@ -166,12 +168,17 @@ struct LibraryView: View {
             Button {
                 withAnimation(PalmyTheme.spring) { viewModel.selecting.toggle() }
             } label: {
-                Text(viewModel.selecting
-                     ? String(localized: "Done") : String(localized: "Select"))
-                    .font(PalmyFont.body.weight(.medium))
-                    .foregroundStyle(PalmyTheme.accent)
-                    .frame(minHeight: 36)
-                    .contentShape(Rectangle())
+                // Narrow widths: collapse the label to its icon.
+                ViewThatFits(in: .horizontal) {
+                    Text(viewModel.selecting
+                         ? String(localized: "Done") : String(localized: "Select"))
+                        .font(PalmyFont.body.weight(.medium))
+                        .lineLimit(1)
+                    PalmyIcon(viewModel.selecting ? .checkRead : .checkCircle, size: 22)
+                }
+                .foregroundStyle(PalmyTheme.accent)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("librarySelectToggle")
@@ -370,6 +377,8 @@ struct LibraryView: View {
             HStack(spacing: 4) {
                 Text(title)
                     .font(.system(size: 13, weight: filled ? .semibold : .medium))
+                    .lineLimit(1)
+                    .fixedSize()
                 if chevron {
                     Text("▾").font(.system(size: 10))
                 }
@@ -702,6 +711,7 @@ struct LibraryView: View {
                             Text(group.title)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(PalmyTheme.fgMuted)
+                                .lineLimit(1)
                                 .textCase(nil)
                         }
                     }
@@ -866,6 +876,7 @@ struct LibraryView: View {
                         Text(group.title)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(PalmyTheme.fgMuted)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, PalmyTheme.Spacing.lg)
                             .padding(.vertical, 6)
@@ -1045,6 +1056,7 @@ struct LibraryView: View {
                         ForEach(tags.prefix(2), id: \.id) { tag in
                             Text(tag.name)
                                 .font(.system(size: 12))
+                                .lineLimit(1)
                                 .foregroundStyle(PalmyTheme.fg)
                                 .padding(.horizontal, 8).padding(.vertical, 2)
                                 .background(PalmyTheme.accentSoft, in: Capsule())
@@ -1063,6 +1075,14 @@ struct LibraryView: View {
                         .lineLimit(2)
                 }
                 HStack(spacing: 6) {
+                    if item.status == .captured || item.status == .processing {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("Reading…")
+                                .font(.system(size: 11))
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
+                    }
                     if let status = viewModel.billStatus(item) {
                         Text(status.text)
                             .font(.system(size: 11.5, weight: .semibold))

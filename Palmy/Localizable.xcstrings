@@ -1157,16 +1157,6 @@
         }
       }
     },
-    "Dictation language": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ngôn ngữ đọc"
-          }
-        }
-      }
-    },
     "Auto (device language)": {
       "localizations": {
         "vi": {
@@ -2872,6 +2862,16 @@
         }
       }
     },
+    "Reading…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đọc…"
+          }
+        }
+      }
+    },
     "Reading your note…": {
       "localizations": {
         "vi": {
@@ -4288,6 +4288,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "chuyến đi"
+          }
+        }
+      }
+    },
+    "Renewals": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewals"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gia hạn"
+          }
+        }
+      }
+    },
+    "Services you pay for": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services you pay for"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch vụ bạn đang trả phí"
+          }
+        }
+      }
+    },
+    "Add renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add renewal"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm gia hạn"
+          }
+        }
+      }
+    },
+    "Edit renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit renewal"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa gia hạn"
+          }
+        }
+      }
+    },
+    "Track as renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track as renewal"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi gia hạn"
+          }
+        }
+      }
+    },
+    "Looks like a renewal — Track it?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks like a renewal — Track it?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trông giống khoản gia hạn — theo dõi không?"
+          }
+        }
+      }
+    },
+    "Tap to talk or type": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to talk or type"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để nói hoặc gõ"
           }
         }
       }

@@ -12,6 +12,8 @@ public enum PalmyIconName: String, CaseIterable {
     case back
     case checklist, grid
     case documentAdd = "document-add"
+    case checkCircle = "check-circle"
+    case checkRead = "check-read"
     case home, soundwave
 }
 

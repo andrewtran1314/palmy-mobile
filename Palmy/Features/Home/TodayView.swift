@@ -13,7 +13,8 @@ struct TodayView: View {
     var onSeeAll: () -> Void = {}
     var onCelebrate: () -> Void = {}
     @State private var changeTarget: Reminder?
-    @State private var pendingExpanded = false
+
+
 
     var body: some View {
         ScrollView {
@@ -247,39 +248,23 @@ struct TodayView: View {
 
     // MARK: - pending rows
 
-    /// Items still being read — kept above Recent so a fresh capture is
-    /// visibly working.
+    /// Live-session banner only — per-item progress is shown on the rows
+    /// themselves ("Reading…"), so nothing global sits here.
     @ViewBuilder private var pendingRows: some View {
-        let processing = viewModel.processingItems
-        if viewModel.sessionListening || !processing.isEmpty {
-            if viewModel.sessionListening {
-                pendingRowContent(mascot: .listening,
-                                  title: String(localized: "New note · Listening…"),
-                                  showProgress: false)
-            }
-            if processing.count > 1 && !pendingExpanded {
-                Button { withAnimation(PalmyTheme.spring) { pendingExpanded = true } } label: {
-                    pendingRowContent(
-                        mascot: {
-                            if case .reading = viewModel.pendingSummary { return PalmyState.reading }
-                            return PalmyState.idle
-                        }(),
-                        title: viewModel.pendingSummaryTitle,
-                        showProgress: viewModel.pendingSummary.map {
-                            if case .reading = $0 { return true }; return false
-                        } ?? false)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 10)
-            } else {
-                ForEach(processing, id: \.id) { item in
-                    pendingRowContent(
-                        mascot: viewModel.pendingKind(item) == .reading ? .reading : .idle,
-                        title: viewModel.pendingTitle(item),
-                        showProgress: viewModel.pendingKind(item) == .reading)
-                        .padding(.top, 10)
-                }
-            }
+        if viewModel.sessionListening {
+            pendingRowContent(mascot: .listening,
+                              title: String(localized: "New note · Listening…"),
+                              showProgress: false)
+        }
+    }
+
+    /// Small spinner + caption shown on a row whose item is still being read.
+    private var readingBadge: some View {
+        HStack(spacing: 4) {
+            ProgressView().controlSize(.mini)
+            Text("Reading…")
+                .font(.system(size: 11))
+                .foregroundStyle(PalmyTheme.fgMuted)
         }
     }
 
@@ -355,6 +340,9 @@ struct TodayView: View {
                         .lineLimit(2)
                 }
                 HStack(spacing: 6) {
+                    if viewModel.dropState(item) == .processing {
+                        readingBadge
+                    }
                     let tags = viewModel.tagsByItem[item.id] ?? []
                     ForEach(tags.prefix(2), id: \.id) { tag in
                         Text(tag.name)
