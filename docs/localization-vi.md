@@ -250,6 +250,8 @@ Source language: English. `Palmy` is never translated; Palmy speaks in first per
 | `Scan a document` | Quét tài liệu |
 | `Close` | Đóng |
 | `Remove` | Gỡ |
+| `Remove %@` | Xóa %@ |
+| `Remove photo` | Xóa ảnh |
 | `Discard this?` | Bỏ cái này đi? |
 | `Discard` | Bỏ đi |
 | `Keep editing` | Tiếp tục chỉnh |

@@ -231,9 +231,9 @@ struct CaptureSessionView: View {
         if !images.isEmpty || !pdfs.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(Array(images.enumerated()), id: \.offset) { i, data in
-                        sessionTile(image: UIImage(data: data), name: nil) {
-                            vm?.removeImage(at: i)
+                    ForEach(images) { img in
+                        sessionTile(image: UIImage(data: img.data), name: nil) {
+                            vm?.removeImage(img)
                         }
                     }
                     ForEach(pdfs) { pdf in
@@ -243,6 +243,7 @@ struct CaptureSessionView: View {
                     }
                 }
             }
+            .padding(.top, 6) // the × sits inside the tile corner — don't clip it
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
@@ -274,16 +275,18 @@ struct CaptureSessionView: View {
                 }
             }
             Button(action: onRemove) {
-                PalmyIcon(.close, size: 10)
-                    .foregroundStyle(PalmyTheme.onAccent)
-                    .frame(width: 22, height: 22)
-                    .background(PalmyTheme.fg.opacity(0.75), in: Circle())
+                PalmyIcon(.close, size: 12)
+                    .foregroundStyle(PalmyTheme.bg)
+                    .frame(width: 24, height: 24)
+                    .background(PalmyTheme.fg.opacity(0.85), in: Circle())
+                    .overlay(Circle().strokeBorder(PalmyTheme.bg, lineWidth: 1.5))
+                    .padding(4)
+                    .frame(width: 44, height: 44, alignment: .topTrailing)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .offset(x: 6, y: -6)
-            .accessibilityLabel("Remove")
+            .accessibilityLabel(name.map { Text("Remove \($0)") }
+                ?? Text("Remove photo"))
         }
     }
 
@@ -583,16 +586,16 @@ struct CaptureSessionView: View {
             case .listen:
                 break // micTapped() below flips listening on
             case .scanned(let data):
-                v.images = data
+                v.images = data.map(SessionVM.SessionImage.init)
             case .pasted(let payload):
                 switch payload {
                 case .text(let t):
                     v.turns = [t]
                 case .images(let data):
-                    v.images = data
+                    v.images = data.map(SessionVM.SessionImage.init)
                 }
             case .attached(let images, let pdfs, _):
-                v.images = images
+                v.images = images.map(SessionVM.SessionImage.init)
                 v.addPDFs(pdfs)
             }
             vm = v
@@ -783,6 +786,12 @@ final class SessionVM {
         let name: String
     }
 
+    /// Identity per tile so removing one can't shift another's × target.
+    struct SessionImage: Identifiable {
+        let id = UUID()
+        let data: Data
+    }
+
     enum BubbleKind {
         case note, photos(Int), reminder, clarify
     }
@@ -791,7 +800,7 @@ final class SessionVM {
     var entrySource: ItemSource
 
     var turns: [String] = []
-    var images: [Data] = []
+    var images: [SessionImage] = []
     var pdfs: [SessionPDF] = []
     var composer = ""
     var listening = false
@@ -853,7 +862,7 @@ final class SessionVM {
     }
 
     func addImages(_ data: [Data]) {
-        images.append(contentsOf: data)
+        images.append(contentsOf: data.map(SessionImage.init))
         reparse()
     }
 
@@ -864,9 +873,8 @@ final class SessionVM {
         reparse()
     }
 
-    func removeImage(at index: Int) {
-        guard images.indices.contains(index) else { return }
-        images.remove(at: index)
+    func removeImage(_ img: SessionImage) {
+        images.removeAll { $0.id == img.id }
         reparse()
     }
 
@@ -954,7 +962,7 @@ final class SessionVM {
     @MainActor
     func save(using coord: CaptureCoordinator) async -> CaptureCoordinator.SavedResult? {
         return await coord.saveSession(
-            CaptureBundle(text: combinedText(), images: images,
+            CaptureBundle(text: combinedText(), images: images.map(\.data),
                           pdfURLs: pdfs.map(\.url), source: entrySource,
                           voiceSeconds: voiceSeconds > 0 ? voiceSeconds : nil,
                           originalText: rawVoiceText),

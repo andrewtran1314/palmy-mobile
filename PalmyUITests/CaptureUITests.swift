@@ -69,6 +69,24 @@ final class CaptureUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 8))
     }
 
+    /// × on a session attachment removes only that tile; removal stays
+    /// correct after earlier removals (tiles keyed by stable ids).
+    func testRemoveAttachmentTileRemovesOnlyThatTile() throws {
+        let app = launchApp(extra: ["-PalmySessionFiles"])
+        let photos = app.buttons
+            .matching(NSPredicate(format: "label == 'Remove photo'"))
+        XCTAssertTrue(photos.element(boundBy: 1).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Remove Test document"].exists)
+
+        photos.element(boundBy: 1).tap() // middle tile of 3
+        XCTAssertEqual(photos.count, 1)
+        XCTAssertTrue(app.buttons["Remove Test document"].exists)
+
+        photos.element(boundBy: 0).tap()
+        XCTAssertEqual(photos.count, 0)
+        XCTAssertTrue(app.buttons["Remove Test document"].exists)
+    }
+
     /// A session with a photo + text saves one item.
     func testSessionWithPhotoAndTextSaves() throws {
         let app = launchApp(extra: ["-PalmySessionPhoto"])

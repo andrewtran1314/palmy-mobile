@@ -335,15 +335,30 @@ struct RootView: View {
         if args.contains("-PalmyOpenType") { sessionEntry = .type }
         if args.contains("-PalmyShareTest") { showShareSheet = true }
         if args.contains("-PalmyOpenVoice") { sessionEntry = .listen }
-        if args.contains("-PalmySessionPhoto") {
-            let img = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
-                .image { ctx in
-                    UIColor.systemOrange.setFill()
-                    ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
-                }
-            if let data = img.jpegData(compressionQuality: 0.9) {
-                sessionEntry = .attached(images: [data], pdfs: [], source: .photo)
+        if args.contains("-PalmySessionPhoto") || args.contains("-PalmySessionFiles") {
+            let count = args.contains("-PalmySessionFiles") ? 2 : 1
+            let colors: [UIColor] = [.systemOrange, .systemTeal]
+            let images = (0..<count).compactMap { i in
+                UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
+                    .image { ctx in
+                        colors[i % colors.count].setFill()
+                        ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+                    }.jpegData(compressionQuality: 0.9)
             }
+            var pdfs: [URL] = []
+            if args.contains("-PalmySessionFiles") {
+                let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 300))
+                    .pdfData { ctx in
+                        ctx.beginPage()
+                        "Test document".draw(at: CGPoint(x: 20, y: 20),
+                            withAttributes: [.font: UIFont.systemFont(ofSize: 18)])
+                    }
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("Test document.pdf")
+                try? pdf.write(to: url)
+                pdfs = [url]
+            }
+            sessionEntry = .attached(images: images, pdfs: pdfs, source: .photo)
         }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
             || args.contains("-PalmyAskListening") { showAsk = true }
