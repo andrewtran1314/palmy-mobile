@@ -10,6 +10,7 @@ public enum PalmyIconName: String, CaseIterable {
     case calendar, receipt, send, close, add
     case globe, bell, trash, share, `import`, camera, stop, user
     case back
+    case checklist, grid
     case documentAdd = "document-add"
     case home, soundwave
 }

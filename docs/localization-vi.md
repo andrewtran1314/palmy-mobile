@@ -398,3 +398,13 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Dictation language` | Ngôn ngữ đọc |
 | `Auto (device language)` | Tự động (ngôn ngữ thiết bị) |
 | `Wrapping up in 30 s — finishing this take.` | Sắp kết thúc trong 30 giây — đang hoàn tất đoạn này. |
+| `Show as list` | Mostrar como lista |
+| `Show files grid` | Mostrar grade de arquivos |
+| `Select` | Selecionar |
+| `Load more` | Carregar mais |
+| `Recent searches` | Buscas recentes |
+| `Top tags` | Tags principais |
+| `Types` | Tipos |
+| `1 selected` | 1 selecionado |
+| `%lld selected` | %lld selecionados |
+| `Tag` | Tag |

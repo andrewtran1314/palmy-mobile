@@ -117,6 +117,51 @@ final class LibraryViewModel {
     /// the search field is focused (even without a visible keyboard).
     var searchFocused = false
 
+    /// list ⇄ "Files" grid (thumbnails only).
+    var gridView = false
+    /// Select mode: checkbox rows + bottom action bar.
+    var selecting = false { didSet { if !selecting { selected = [] } } }
+    var selected: Set<UUID> = []
+    /// Display pagination — first `visibleLimit` items.
+    var visibleLimit = 100
+    func loadMore() { visibleLimit += 100 }
+
+    /// Last 10 submitted searches (local, newest first).
+    private(set) var recentSearches: [String] =
+        UserDefaults.standard.stringArray(forKey: "palmy.recentSearches") ?? []
+
+    func recordRecentSearch(_ q: String) {
+        let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        recentSearches = ([t] + recentSearches.filter { $0 != t }).prefix(10)
+            .map { $0 }
+        UserDefaults.standard.set(recentSearches, forKey: "palmy.recentSearches")
+    }
+
+    func clearRecentSearches() {
+        recentSearches = []
+        UserDefaults.standard.removeObject(forKey: "palmy.recentSearches")
+    }
+
+    /// Groups sliced to the visible window — pagination only trims the tail.
+    var visibleGroups: [(title: String, items: [Item])] {
+        var remaining = visibleLimit
+        var out: [(String, [Item])] = []
+        for g in groups where remaining > 0 {
+            let take = Swift.min(remaining, g.items.count)
+            out.append((g.title, Array(g.items.prefix(take))))
+            remaining -= take
+        }
+        return out
+    }
+
+    var hasMore: Bool { items.count > visibleLimit }
+
+    /// Items with an image/PDF thumbnail — the "Files" grid.
+    var fileItems: [Item] {
+        items.filter { thumbnails[$0.id] != nil || pdfItemIds.contains($0.id) }
+    }
+
     let db: PalmyDatabase
     private let filesDir: URL?
     private let now: () -> Date
@@ -229,10 +274,12 @@ final class LibraryViewModel {
         scheduleSemantic()
     }
 
-    /// Keyboard Search — embed immediately, skipping the pause gate.
+    /// Keyboard Search — embed immediately, skipping the pause gate, and
+    /// remember the query for the suggestions panel.
     func submitSearch() {
         searchTask?.cancel()
         applySearch()
+        recordRecentSearch(query)
         scheduleSemantic(immediate: true)
     }
 

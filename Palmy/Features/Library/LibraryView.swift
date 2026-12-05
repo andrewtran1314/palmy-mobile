@@ -80,6 +80,21 @@ struct LibraryView: View {
                     }
                 }
         }
+        .sheet(isPresented: $bulkTag) {
+            AddTagSheet(
+                allTagNames: viewModel.allTagCounts.map(\.name),
+                onItem: []) { name in
+                    let ids = viewModel.selected
+                    viewModel.selecting = false
+                    Task {
+                        for id in ids {
+                            try? env.repo.addTag(itemId: id, name: name,
+                                                 origin: .user, deviceId: env.deviceId,
+                                                 now: env.now())
+                        }
+                    }
+                }
+        }
         .sheet(item: $tagItem) { item in
             AddTagSheet(
                 allTagNames: viewModel.allTagCounts.map(\.name),
@@ -124,7 +139,7 @@ struct LibraryView: View {
     private var header: some View {
         MainTabHeader(overdue: overdue, onMenu: onMenu, onBell: onBell) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Library")
+                Text(viewModel.gridView ? "Files" : "Library")
                     .font(PalmyFont.largeTitle)
                     .foregroundStyle(PalmyTheme.fg)
                 if viewModel.allItemsCount > 0 {
@@ -134,6 +149,32 @@ struct LibraryView: View {
                         .tabular()
                 }
             }
+            Spacer()
+            // list ⇄ Files grid toggle
+            Button {
+                withAnimation(PalmyTheme.spring) { viewModel.gridView.toggle() }
+            } label: {
+                PalmyIcon(viewModel.gridView ? .checklist : .grid, size: 20)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewModel.gridView
+                                ? "Show as list" : "Show files grid")
+            .accessibilityIdentifier("libraryViewToggle")
+            Button {
+                withAnimation(PalmyTheme.spring) { viewModel.selecting.toggle() }
+            } label: {
+                Text(viewModel.selecting
+                     ? String(localized: "Done") : String(localized: "Select"))
+                    .font(PalmyFont.body.weight(.medium))
+                    .foregroundStyle(PalmyTheme.accent)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("librarySelectToggle")
         }
     }
 
@@ -588,6 +629,11 @@ struct LibraryView: View {
             }
         } else {
             ZStack(alignment: .bottom) {
+                if showSuggestions {
+                    suggestionsPanel
+                } else if viewModel.gridView {
+                    filesGrid
+                } else {
                 List {
                     if viewModel.items.isEmpty && viewModel.isFiltering {
                         noResults
@@ -595,10 +641,21 @@ struct LibraryView: View {
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets())
                     }
-                    ForEach(viewModel.groups, id: \.title) { group in
+                    ForEach(viewModel.visibleGroups, id: \.title) { group in
                         Section {
                             ForEach(group.items, id: \.id) { item in
-                                Button { onOpenItem(item) } label: { card(item) }
+                                Button { rowTapped(item) } label: {
+                                    HStack(spacing: 10) {
+                                        if viewModel.selecting {
+                                            Image(systemName: viewModel.selected.contains(item.id)
+                                                  ? "checkmark.circle.fill" : "circle")
+                                                .foregroundStyle(viewModel.selected.contains(item.id)
+                                                                 ? PalmyTheme.accent : PalmyTheme.fgMuted)
+                                                .font(.system(size: 20))
+                                        }
+                                        card(item)
+                                    }
+                                }
                                     .buttonStyle(.plain)
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
@@ -645,6 +702,17 @@ struct LibraryView: View {
                                 .textCase(nil)
                         }
                     }
+                    if viewModel.hasMore && viewModel.query.isEmpty {
+                        Button { viewModel.loadMore() } label: {
+                            Text("Load more")
+                                .font(PalmyFont.body.weight(.medium))
+                                .foregroundStyle(PalmyTheme.accent)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
                     if viewModel.semanticLoading || !viewModel.semanticItems.isEmpty {
                         semanticSection
                     }
@@ -660,13 +728,271 @@ struct LibraryView: View {
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
-                if deletedInfo != nil {
+                .refreshable {
+                    await env.syncNow()
+                }
+                }
+                if viewModel.selecting {
+                    selectBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if deletedInfo != nil {
                     deleteToast
                         .padding(.bottom, 84)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(PalmyTheme.spring, value: deletedInfo != nil)
+            .animation(PalmyTheme.spring, value: viewModel.selecting)
+        }
+    }
+
+    /// Row tap: in select mode toggles the checkbox, else opens the item.
+    private func rowTapped(_ item: Item) {
+        if viewModel.selecting {
+            if viewModel.selected.contains(item.id) {
+                viewModel.selected.remove(item.id)
+            } else {
+                viewModel.selected.insert(item.id)
+            }
+        } else {
+            onOpenItem(item)
+        }
+    }
+
+    /// Suggestions replace the list while the field is focused and empty.
+    private var showSuggestions: Bool {
+        searchFocused
+            && viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !viewModel.selecting
+    }
+
+    /// Recent searches (last 10, with Clear), top tags, type shortcuts.
+    @ViewBuilder private var suggestionsPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
+                if !viewModel.recentSearches.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Recent searches")
+                                .font(PalmyFont.caption)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                            Spacer()
+                            Button { viewModel.clearRecentSearches() } label: {
+                                Text("Clear")
+                                    .font(PalmyFont.caption)
+                                    .foregroundStyle(PalmyTheme.accent)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        ForEach(viewModel.recentSearches, id: \.self) { q in
+                            Button {
+                                viewModel.query = q
+                                viewModel.submitSearch()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    PalmyIcon(.search, size: 15)
+                                        .foregroundStyle(PalmyTheme.fgMuted)
+                                    Text(q)
+                                        .font(PalmyFont.body)
+                                        .foregroundStyle(PalmyTheme.fg)
+                                    Spacer()
+                                }
+                                .frame(minHeight: 40)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if !viewModel.topTags.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Top tags")
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        FlowRow(spacing: 8) {
+                            ForEach(viewModel.topTags, id: \.self) { tag in
+                                Button {
+                                    viewModel.selectedTags.insert(tag)
+                                    searchFocused = false
+                                } label: { chipBody(tag, filled: false) }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Types")
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    FlowRow(spacing: 8) {
+                        ForEach(LibraryTypeFilter.allCases, id: \.self) { option in
+                            if option != .any && viewModel.count(for: option) > 0 {
+                                Button {
+                                    viewModel.typeFilter = option
+                                    searchFocused = false
+                                } label: {
+                                    chipBody(option.title + " \(viewModel.count(for: option))",
+                                             filled: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, PalmyTheme.Spacing.md)
+        }
+        .scrollDismissesKeyboard(.never)
+    }
+
+    /// "Files" grid: 3 square columns of thumbnails, PDF badge, one-line
+    /// caption; pinned day headers match the list.
+    @ViewBuilder private var filesGrid: some View {
+        ScrollView {
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                ForEach(fileGroups, id: \.title) { group in
+                    Section {
+                        ForEach(Array(group.rows.indices), id: \.self) { ri in
+                            let row = group.rows[ri]
+                            HStack(spacing: 8) {
+                                ForEach(row, id: \.id) { item in
+                                    gridCell(item)
+                                }
+                                if row.count < 3 {
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 8)
+                        }
+                    } header: {
+                        Text(group.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, PalmyTheme.Spacing.lg)
+                            .padding(.vertical, 6)
+                            .background(PalmyTheme.bg)
+                    }
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await env.syncNow() }
+    }
+
+    /// fileItems grouped by day like the list, chunked into 3-wide rows.
+    private var fileGroups: [(title: String, rows: [[Item]])] {
+        var out: [(String, [[Item]])] = []
+        for g in viewModel.visibleGroups {
+            let files = g.items.filter {
+                viewModel.thumbnails[$0.id] != nil || viewModel.pdfItemIds.contains($0.id)
+            }
+            guard !files.isEmpty else { continue }
+            var rows: [[Item]] = []
+            for chunk in stride(from: 0, to: files.count, by: 3) {
+                rows.append(Array(files[chunk..<Swift.min(chunk + 3, files.count)]))
+            }
+            out.append((g.title, rows))
+        }
+        return out
+    }
+
+    @ViewBuilder private func gridCell(_ item: Item) -> some View {
+        Button { rowTapped(item) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                ZStack(alignment: .topTrailing) {
+                    if let data = viewModel.thumbnails[item.id],
+                       let img = UIImage(data: data) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        PalmyTheme.surfaceRaised
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fill)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .topTrailing) {
+                    if viewModel.pdfItemIds.contains(item.id) {
+                        Text("PDF")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(PalmyTheme.onAccent)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(PalmyTheme.accent, in: Capsule())
+                            .padding(6)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if viewModel.selecting {
+                        Image(systemName: viewModel.selected.contains(item.id)
+                              ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 18))
+                            .foregroundStyle(viewModel.selected.contains(item.id)
+                                             ? PalmyTheme.accent : PalmyTheme.fgMuted)
+                            .padding(6)
+                    }
+                }
+                Text(item.title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Bottom action bar while selecting: Tag / Delete (Undo) / count.
+    @ViewBuilder private var selectBar: some View {
+        HStack {
+            Button { bulkTag = true } label: {
+                Label("Tag", systemImage: "tag")
+                    .font(PalmyFont.body.weight(.medium))
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.selected.isEmpty)
+            Spacer()
+            Text(viewModel.selected.count == 1
+                 ? String(localized: "1 selected")
+                 : String(localized: "\(viewModel.selected.count) selected"))
+                .font(PalmyFont.footnote)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .tabular()
+            Spacer()
+            Button(role: .destructive) { bulkDelete() } label: {
+                Label("Delete", systemImage: "trash")
+                    .font(PalmyFont.body.weight(.medium))
+                    .foregroundStyle(PalmyTheme.danger)
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.selected.isEmpty)
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .frame(height: 52)
+        .background(PalmyTheme.surface)
+        .overlay(alignment: .top) {
+            PalmyTheme.border.frame(height: 0.5)
+        }
+    }
+
+    @State private var bulkTag = false
+
+    private func bulkDelete() {
+        let ids = viewModel.selected
+        guard !ids.isEmpty else { return }
+        viewModel.selecting = false
+        Task {
+            var lastSince = env.now()
+            for id in ids {
+                lastSince = (try? env.repo.softDeleteCascade(id: id, now: env.now())) ?? lastSince
+            }
+            await env.rescheduleNotifications()
+            if let first = ids.first {
+                await MainActor.run { deletedInfo = (id: first, since: lastSince) }
+            }
         }
     }
 

@@ -320,6 +320,13 @@ public final class AppEnvironment {
         if syncEngine != nil { scheduleSync(after: 0.5) }
     }
 
+    /// Pull-to-refresh / explicit sync: kicks a round-trip and awaits it.
+    @MainActor
+    public func syncNow() async {
+        scheduleSync(after: 0)
+        await syncTask?.value
+    }
+
     /// Debounced sync: coalesces bursts of local saves into one round-trip.
     @MainActor
     public func scheduleSync(after delay: TimeInterval) {
