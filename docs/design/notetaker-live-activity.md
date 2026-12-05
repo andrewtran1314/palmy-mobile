@@ -70,3 +70,15 @@ Recording only captures what the iPhone microphone hears — not phone or video 
 - Elapsed time stays accurate for a 60-minute recording; app relaunch restores the activity.
 - Stop produces a meeting item (audio attachment + transcript) even offline.
 - Light/dark island and Lock Screen screenshots reviewed against this doc.
+
+## Audio sources (decided direction)
+
+Sources selectable at record start and switchable while recording: **Microphone**, **This iPhone's audio**, **Both**. A **mute mic** toggle sits next to the stop button and on the Live Activity.
+
+- **iOS — microphone**: AVAudioEngine/AVAudioRecorder, works in the background with `UIBackgroundModes audio`. Covers in-room meetings and calls on speakerphone.
+- **iOS — other apps' audio**: iOS does not let an app tap another app's audio directly. The supported route is a **ReplayKit Broadcast Upload Extension** (`RPBroadcastSampleHandler`), started by the user from an in-app `RPSystemBroadcastPickerView` or Control Center → Screen Recording → Palmy. It receives `.audioApp` (system/app audio) and optionally `.audioMic` sample buffers.
+  - Constraints: the user must start it explicitly each time; iOS shows the red screen-recording indicator; the extension has a tight memory limit (~50 MB), so it streams/encodes audio to the App Group container and drops video frames; DRM-protected audio is silent; phone (cellular) and FaceTime call audio are not delivered; whether third-party VoIP meeting audio (Zoom, Meet, Teams) arrives must be verified per app on device before we promise it.
+  - The extension writes chunks to the App Group; the main app transcribes (Soniox async, or real-time from the chunks) and builds the meeting item. Audio is deleted after transcription — never stored or synced.
+- **macOS (future Palmy for Mac)**: capture system audio with **ScreenCaptureKit** (macOS 13+, `SCStream` with `capturesAudio`) or **Core Audio process taps** (macOS 14.2+), plus the microphone, mixed or as separate speaker channels. This is the robust path for online meetings.
+
+Copy: "Record a meeting from your microphone, from other apps on this iPhone, or both. Ask everyone before you record."
