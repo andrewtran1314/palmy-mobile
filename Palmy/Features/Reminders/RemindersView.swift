@@ -14,11 +14,6 @@ struct RemindersView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: PalmyTheme.Spacing.md) {
-                Button(action: onBack) {
-                    PalmyIcon(.back, size: 24)
-                }
-                .frame(width: 44, height: 44)
-                .accessibilityLabel("Back")
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Reminders")
                         .font(PalmyFont.largeTitle)

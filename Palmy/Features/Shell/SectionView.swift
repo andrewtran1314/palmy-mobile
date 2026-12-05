@@ -6,12 +6,9 @@ struct PushedHeader: View {
     let onBack: () -> Void
 
     var body: some View {
+        // The system navigation bar already provides Back (and the swipe
+        // gesture); a second chevron here duplicated it.
         HStack(spacing: PalmyTheme.Spacing.md) {
-            Button(action: onBack) {
-                PalmyIcon(.back, size: 24)
-            }
-            .frame(width: 44, height: 44)
-            .accessibilityLabel("Back")
             Text(title)
                 .font(PalmyFont.largeTitle)
                 .foregroundStyle(PalmyTheme.fg)
