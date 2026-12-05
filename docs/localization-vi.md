@@ -348,3 +348,13 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Show less` | Thu gọn |
 | `Edit note` | Sửa ghi chú |
 | `Search tags` | Tìm thẻ |
+## Library actions (v9)
+
+| Key | Vietnamese |
+|---|---|
+| `Item deleted` | Đã xoá mục |
+| `Undo delete` | Hoàn tác xoá |
+| `Rename tag` | Đổi tên thẻ |
+| `Tag name` | Tên thẻ |
+| `Remind me…` | Nhắc tôi… |
+| `Share` | Chia sẻ |

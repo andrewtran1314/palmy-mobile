@@ -85,6 +85,8 @@ final class LibraryViewModel {
     private(set) var topTags: [String] = []
     /// Every tag with its use count, for the "All tags" sheet.
     private(set) var allTagCounts: [(name: String, count: Int)] = []
+    /// Tag rows (with ids) for rename/delete management in All tags.
+    private(set) var allTagsDetailed: [(tag: Tag, count: Int)] = []
     /// Items per ItemKind (live), for the Type menu's "only existing types".
     private(set) var kindCounts: [ItemKind: Int] = [:]
     private(set) var allItemsCount = 0
@@ -159,6 +161,9 @@ final class LibraryViewModel {
                 }
                 let sorted = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
                 self.allTagCounts = sorted.map { ($0.key, $0.value) }
+                self.allTagsDetailed = tagById.values
+                    .compactMap { t in counts[t.name].map { (t, $0) } }
+                    .sorted { $0.1 == $1.1 ? $0.0.name < $1.0.name : $0.1 > $1.1 }
                 self.topTags = sorted.prefix(5).map(\.key)
                 var kc: [ItemKind: Int] = [:]
                 for item in items { kc[item.kind, default: 0] += 1 }

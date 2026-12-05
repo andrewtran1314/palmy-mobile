@@ -364,6 +364,28 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    /// Live tags with use counts, ordered by use — for the All-tags manager.
+    public func tagsWithCounts() throws -> [(tag: Tag, count: Int)] {
+        try db.queue.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT tag.id, tag.name, COUNT(itemTag.id) AS uses FROM tag
+                JOIN itemTag ON itemTag.tagId = tag.id
+                WHERE itemTag.deletedAt IS NULL AND tag.deletedAt IS NULL
+                GROUP BY tag.id
+                ORDER BY uses DESC, tag.name
+                """)
+            var out: [(Tag, Int)] = []
+            for r in rows {
+                let id: UUID = r["id"]
+                let count: Int = r["uses"]
+                if let tag = try Tag.fetchOne(db, key: id) {
+                    out.append((tag, count))
+                }
+            }
+            return out
+        }
+    }
+
     /// Tag names ordered by use count (for filter chips).
     public func allTags(limit: Int = 8) throws -> [(name: String, count: Int)] {
         try db.queue.read { db in

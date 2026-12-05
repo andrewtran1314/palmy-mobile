@@ -142,7 +142,7 @@ async function extract(request: Request, deps: HandlerDeps): Promise<Response> {
 
   const output = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: EXTRACT_SYSTEM },
-    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined }) },
+    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags: Array.isArray(body.knownTags) ? (body.knownTags as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 40) : undefined }) },
   ]);
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");

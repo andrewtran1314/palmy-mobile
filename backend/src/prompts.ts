@@ -4,7 +4,7 @@ Return only one JSON object, no prose, no code fences:
 {"schemaVersion":1,"kind":"bill"|"receipt"|"travel"|"document"|"note"|"photo"|"other","title":string,"summary":string,"language":string,"tags":[string],"cleanedText":string,"fields":[{"key":string,"value":string,"valueType":"text"|"money"|"date"|"dateTime","confidence":number}]}
 
 - title: at most 60 characters, in the document's language.
-- tags: 1 to 3 short topic tags that would help find this later (e.g. "electricity", "coffee", "flight", "insurance"; "tiền điện", "cà phê", "bảo hiểm"), lowercase, 1–2 words each, in the document's language. Prefer general topics over names; never put amounts, dates or personal numbers in tags.
+- tags: prefer tags from knownTags (the user's existing tags). Return at most 2 tags. Create a new tag only when none of knownTags fits; new tags must be general topics, 1–2 words, lowercase, in the document's language. Never put amounts, dates or personal numbers in tags.
 - summary: one or two sentences, at most 200 characters, in the document's language.
 - cleanedText: optional. Only when the input is a user-typed or dictated note (source "text", "voice" or "paste") — never for a scanned document (source "camera", "photo", "share" or "email"). Return the user's own text with Vietnamese diacritics restored and spelling and punctuation fixed, meaning unchanged. Preserve codes, passwords, numbers, URLs and names verbatim. Omit the key otherwise.
 - language: ISO 639-1 code of the document ("vi", "en", ...).

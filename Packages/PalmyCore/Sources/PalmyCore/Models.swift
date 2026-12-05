@@ -39,7 +39,7 @@ public enum AIJobState: String, Codable, Sendable {
     case queued, running, done, failed
 }
 
-public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable, Identifiable {
     public static let databaseTableName = "item"
 
     public var id: UUID
@@ -249,7 +249,7 @@ public struct ExtractionRun: Codable, FetchableRecord, PersistableRecord, Equata
     }
 }
 
-public struct Tag: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+public struct Tag: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable, Identifiable {
     public static let databaseTableName = "tag"
 
     public var id: UUID

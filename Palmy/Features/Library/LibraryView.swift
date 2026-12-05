@@ -19,6 +19,12 @@ struct LibraryView: View {
     @State private var showTagsSheet = false
     @State private var tagQuery = ""
     @State private var dateDetent: PresentationDetent = .medium
+    @State private var editingItem: Item?
+    @State private var tagItem: Item?
+    @State private var remindItem: Item?
+    @State private var deletedInfo: (id: UUID, since: Date)?
+    @State private var renameTarget: Tag?
+    @State private var renameText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -61,6 +67,56 @@ struct LibraryView: View {
             allTagsSheet
                 .presentationDetents([.medium, .large])
         } // PROBE-REMOVE
+        .sheet(item: $editingItem) { item in
+            NoteEditSheet(
+                title: item.title,
+                body: item.summary.isEmpty ? item.rawText : item.summary) { title, body in
+                    Task {
+                        let vm = ItemDetailViewModel(item: item, db: env.db,
+                                                     repo: env.repo,
+                                                     filesDir: env.filesDir,
+                                                     now: env.now)
+                        try? await vm.saveEditedContent(title: title, body: body)
+                    }
+                }
+        }
+        .sheet(item: $tagItem) { item in
+            AddTagSheet(
+                allTagNames: viewModel.allTagCounts.map(\.name),
+                onItem: Set((viewModel.tagsByItem[item.id] ?? []).map(\.name))) { name in
+                    Task {
+                        try? env.repo.addTag(itemId: item.id, name: name,
+                                             origin: .user, deviceId: env.deviceId,
+                                             now: env.now())
+                    }
+                }
+        }
+        .sheet(item: $remindItem) { item in
+            RemindMeSheet(initial: env.now(), now: env.now,
+                          onPick: { date in
+                              Task {
+                                  let vm = ItemDetailViewModel(item: item, db: env.db,
+                                                               repo: env.repo,
+                                                               filesDir: env.filesDir,
+                                                               now: env.now)
+                                  try? await vm.setReminder(fireAt: date)
+                                  await env.rescheduleNotifications()
+                              }
+                          },
+                          onRemove: nil)
+        }
+        .alert("Rename tag", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } })) {
+            TextField("Tag name", text: $renameText)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let tag = renameTarget {
+                    try? env.repo.renameTag(tagId: tag.id, to: renameText,
+                                            deviceId: env.deviceId, now: env.now())
+                }
+            }
+        }
     }
 
     // MARK: - header
@@ -360,29 +416,46 @@ struct LibraryView: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(filteredTags, id: \.name) { tag in
+                    ForEach(filteredTagRows, id: \.tag.id) { row in
                         Button {
-                            if viewModel.selectedTags.contains(tag.name) {
-                                viewModel.selectedTags.remove(tag.name)
+                            if viewModel.selectedTags.contains(row.tag.name) {
+                                viewModel.selectedTags.remove(row.tag.name)
                             } else {
-                                viewModel.selectedTags.insert(tag.name)
+                                viewModel.selectedTags.insert(row.tag.name)
                             }
                         } label: {
                             HStack {
-                                Text(tag.name)
+                                Text(row.tag.name)
                                     .foregroundStyle(PalmyTheme.fg)
-                                Text("· \(tag.count)")
+                                Text("· \(row.count)")
                                     .foregroundStyle(PalmyTheme.fgMuted)
                                     .tabular()
                                 Spacer()
-                                if viewModel.selectedTags.contains(tag.name) {
+                                if viewModel.selectedTags.contains(row.tag.name) {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(PalmyTheme.accent)
                                 }
                             }
                         }
-                        .accessibilityLabel("Tag \(tag.name)")
+                        .accessibilityLabel("Tag \(row.tag.name)")
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                Task {
+                                    try? env.repo.deleteTag(tagId: row.tag.id,
+                                                            now: env.now())
+                                }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                            Button {
+                                renameText = row.tag.name
+                                renameTarget = row.tag
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            .tint(PalmyTheme.accent)
+                        }
                     }
                 } footer: {
                     Text("Showing items with all selected tags")
@@ -408,10 +481,10 @@ struct LibraryView: View {
         .presentationBackground(PalmyTheme.bg)
     }
 
-    private var filteredTags: [(name: String, count: Int)] {
+    private var filteredTagRows: [(tag: Tag, count: Int)] {
         let q = tagQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return viewModel.allTagCounts }
-        return viewModel.allTagCounts.filter { $0.name.lowercased().contains(q) }
+        guard !q.isEmpty else { return viewModel.allTagsDetailed }
+        return viewModel.allTagsDetailed.filter { $0.tag.name.contains(q) }
     }
 
     private func presetTitle(_ p: LibraryDateFilter) -> LocalizedStringKey {
@@ -425,6 +498,56 @@ struct LibraryView: View {
         }
     }
 
+    /// Swipe/context-menu delete: soft-delete the item with its reminders and
+    /// attachments, reschedule, and offer Undo.
+    private func delete(_ item: Item) {
+        Task {
+            let since = try? env.repo.softDeleteCascade(id: item.id)
+            await env.rescheduleNotifications()
+            if let since { deletedInfo = (item.id, since) }
+        }
+    }
+
+    private var deleteToast: some View {
+        HStack(spacing: 12) {
+            Text("Item deleted")
+                .font(PalmyFont.body.weight(.semibold))
+                .foregroundStyle(PalmyTheme.fg)
+            Spacer()
+            Button {
+                if let info = deletedInfo {
+                    Task {
+                        try? env.repo.restore(id: info.id, deletedSince: info.since)
+                        await env.rescheduleNotifications()
+                    }
+                }
+                deletedInfo = nil
+            } label: {
+                Text("Undo")
+                    .font(PalmyFont.body.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.accent)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Undo delete")
+        }
+        .padding(.leading, 16).padding(.trailing, 8)
+        .frame(height: 52)
+        .background(PalmyTheme.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .onAppear {
+            Task {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                await MainActor.run {
+                    if deletedInfo != nil { deletedInfo = nil }
+                }
+            }
+        }
+    }
+
     // MARK: - list
 
     @ViewBuilder private var content: some View {
@@ -435,40 +558,83 @@ struct LibraryView: View {
                 Spacer()
             }
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10, pinnedViews: []) {
+            ZStack(alignment: .bottom) {
+                List {
                     if viewModel.items.isEmpty && viewModel.isFiltering {
                         noResults
-                    } else {
-                        ForEach(viewModel.groups, id: \.title) { group in
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets())
+                    }
+                    ForEach(viewModel.groups, id: \.title) { group in
+                        Section {
+                            ForEach(group.items, id: \.id) { item in
+                                Button { onOpenItem(item) } label: { card(item) }
+                                    .buttonStyle(.plain)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            delete(item)
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                        Button { editingItem = item } label: {
+                                            Label("Edit", systemImage: "pencil")
+                                        }
+                                        .tint(PalmyTheme.accent)
+                                    }
+                                    .contextMenu {
+                                        Button { editingItem = item } label: {
+                                            Label("Edit", systemImage: "pencil")
+                                        }
+                                        Button { tagItem = item } label: {
+                                            Label("Add tag…", systemImage: "tag")
+                                        }
+                                        Button { remindItem = item } label: {
+                                            Label("Remind me…", systemImage: "bell")
+                                        }
+                                        ShareLink(item: item.rawText.isEmpty
+                                                  ? item.title : item.rawText) {
+                                            Label("Share", systemImage: "square.and.arrow.up")
+                                        }
+                                        Divider()
+                                        Button(role: .destructive) {
+                                            delete(item)
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                                    .listRowInsets(EdgeInsets(top: 0, leading: 8,
+                                                              bottom: 0, trailing: 8))
+                                    .listRowSeparatorTint(PalmyTheme.border)
+                            }
+                        } header: {
                             Text(group.title)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(PalmyTheme.fgMuted)
-                                .padding(.top, 14)
-                                .padding(.leading, 4)
-                            VStack(spacing: 0) {
-                                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
-                                    if index > 0 {
-                                        Rectangle().fill(PalmyTheme.border)
-                                            .frame(height: 0.5)
-                                            .padding(.leading, 80)
-                                    }
-                                    Button { onOpenItem(item) } label: { card(item) }
-                                        .buttonStyle(.plain)
-                                }
-                            }
-                            .palmyCard()
+                                .textCase(nil)
                         }
                     }
                     if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         askRow
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
+                    Color.clear.frame(height: 80)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
-                .padding(.horizontal, PalmyTheme.Spacing.lg)
-                .padding(.top, 6)
-                .padding(.bottom, 96)
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                if deletedInfo != nil {
+                    deleteToast
+                        .padding(.bottom, 84)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .animation(PalmyTheme.spring, value: deletedInfo != nil)
         }
     }
 

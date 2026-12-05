@@ -138,6 +138,40 @@ describe("POST /v1/extract", () => {
     });
     const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
     expect(res.status).toBe(200);
-    expect((await res.json() as any).tags).toEqual(["ok", "spaced", "fourth-tag-dropped"]);
+    expect((await res.json() as any).tags).toEqual(["ok", "spaced"]);
+  });
+});
+
+describe("POST /v1/extract — knownTags + 2-tag cap", () => {
+  it("forwards knownTags to the LLM user message", async () => {
+    const f = llmFetch(goodExtraction);
+    const h = createHandler({ fetch: f as any, counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "x", locale: "vi", knownTags: ["coffee", "bills"] }));
+    expect(res.status).toBe(200);
+    const call = f.mock.calls[0][1] as any;
+    const sent = JSON.parse((JSON.parse(call.body).messages[1].content));
+    expect(sent.knownTags).toEqual(["coffee", "bills"]);
+  });
+
+  it("non-string knownTags entries are filtered out", async () => {
+    const f = llmFetch(goodExtraction);
+    const h = createHandler({ fetch: f as any, counter: new InMemoryUsageCounter(), now, env });
+    await h.fetch(post("/v1/extract",
+      { text: "x", locale: "vi", knownTags: ["ok", 7, null, "bills"] }));
+    const call = f.mock.calls[0][1] as any;
+    const sent = JSON.parse((JSON.parse(call.body).messages[1].content));
+    expect(sent.knownTags).toEqual(["ok", "bills"]);
+  });
+
+  it("caps returned tags at 2", async () => {
+    const many = { ...goodExtraction, tags: ["one", "two", "three"] };
+    const h = createHandler({
+      fetch: llmFetch(many) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    expect(res.status).toBe(200);
+    expect((await res.json() as any).tags).toEqual(["one", "two"]);
   });
 });
