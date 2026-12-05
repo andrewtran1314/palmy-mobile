@@ -171,6 +171,28 @@ enum DemoData {
             note2.source = .voice
             try env.repo.insert(note1, attachments: [])
             try env.repo.insert(note2, attachments: [])
+            // Long note — exercises the 8-line collapse + formatted blocks.
+            var note3 = item("Weekend market list", .note, .ready, created: now.addingTimeInterval(-45 * 60))
+            note3.source = .voice
+            note3.rawText = """
+            Weekend market run.
+
+            **Fruit and veg**
+            - Mangoes, three ripe ones
+            - Spring onions and coriander
+            - A bag of limes
+            - Baby spinach for salads
+
+            **Pantry**
+            1. Jasmine rice, 2 kg
+            2. Fish sauce
+            3. Palm sugar
+
+            Reminder: the stall near the gate has the good mangoes. Go before 9am or they're gone.
+            """
+            try env.repo.insert(note3, attachments: [])
+            try env.repo.setFields(itemId: note3.id,
+                                   [field(note3.id, "durationSeconds", "42", origin: .user)])
             try env.repo.setFields(itemId: note2.id,
                                    [field(note2.id, "durationSeconds", "18", origin: .user)])
             // Suggested reminder on the electricity bill — Sat 5 Dec 09:00

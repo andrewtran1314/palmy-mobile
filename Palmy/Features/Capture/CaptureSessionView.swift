@@ -191,12 +191,14 @@ struct CaptureSessionView: View {
                 .foregroundStyle(PalmyTheme.fgMuted)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 48)
     }
 
-    private var thread: some View {
-        ScrollView {
-            if showIdle { idlePrompt }
+    @ViewBuilder private var thread: some View {
+        if showIdle {
+            idlePrompt
+                .frame(maxHeight: .infinity)
+        } else {
+            ScrollView {
             VStack(alignment: .trailing, spacing: 8) {
                 ForEach(Array((vm?.turns ?? []).enumerated()), id: \.offset) { _, turn in
                     Text(turn)
@@ -217,8 +219,9 @@ struct CaptureSessionView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.vertical, 8)
+            }
+            .frame(maxHeight: .infinity)
         }
-        .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder private var attachmentStrip: some View {
