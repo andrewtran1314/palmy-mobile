@@ -80,15 +80,28 @@ final class ItemDetailViewModel {
         }
     }
 
-    /// Body text inside the card for notes, and for typed/dictated items that
-    /// produced no extracted money or date fields. The AI-tidied summary wins
-    /// over the raw transcript.
+    /// Body inside the Content card: the AI summary (overview + bullets) for
+    /// scanned/file/long items, the cleaned text for short notes. Falls back
+    /// to rawText before extraction has run. userEdited items carry their own
+    /// body in summary, so they show the user's text unchanged.
     var bodyText: String? {
-        let isNote = item.kind == .note ||
-            ((item.source == .voice || item.source == .text) && !hasMoneyOrDateFields)
-        guard isNote else { return nil }
         let text = item.summary.isEmpty ? item.rawText : item.summary
         return text.isEmpty ? nil : text
+    }
+
+    /// The original OCR/PDF/transcript text behind "Full text" — only when it
+    /// differs meaningfully from what's shown. Tidied notes already expose
+    /// their draft through the "Show original" field.
+    var fullText: String? {
+        let raw = item.rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = (bodyText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, raw != shown else { return nil }
+        if fields.value("originalText")?.value == raw { return nil }
+        // Short near-identical text isn't worth a section.
+        guard raw.count > 280 || raw.count > shown.count + 120
+              || item.source == .camera || item.source == .photo
+              || item.source == .share || item.source == .email else { return nil }
+        return raw
     }
 
     private var hasMoneyOrDateFields: Bool {

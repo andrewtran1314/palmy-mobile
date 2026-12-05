@@ -10,7 +10,8 @@ import {
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
-import { isExtractionResult, isQueryFilter, isReminder, sanitizeCleanedText, sanitizeTags } from "./schema";
+import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
+import { embedTexts, itemVectors } from "./vectors";
 import { EXTRACT_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
@@ -87,7 +88,9 @@ export function createHandler(deps: HandlerDeps) {
             ? "ocr"
             : url.pathname === "/v1/parse"
               ? "parse"
-              : null;
+              : url.pathname === "/v1/embed"
+                ? "embed"
+                : null;
       if (bucket === null) return jsonError(404, "not_found");
 
       const now = deps.now();
@@ -109,6 +112,7 @@ export function createHandler(deps: HandlerDeps) {
 
       try {
         if (url.pathname === "/v1/extract") return await extract(request, deps);
+        if (url.pathname === "/v1/embed") return await embed(request, deps);
         if (url.pathname === "/v1/parse") return await parse(request, deps);
         return await ocr(request, deps);
       } catch (e) {
@@ -147,12 +151,42 @@ async function extract(request: Request, deps: HandlerDeps): Promise<Response> {
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }
-  (output as Record<string, unknown>).tags =
-    sanitizeTags((output as Record<string, unknown>).tags);
-  const cleaned = sanitizeCleanedText((output as Record<string, unknown>).cleanedText);
-  if (cleaned === null) delete (output as Record<string, unknown>).cleanedText;
-  else (output as Record<string, unknown>).cleanedText = cleaned;
-  return Response.json(output);
+  const o = output as Record<string, unknown>;
+  const title = sanitizeTitle(o.title);
+  if (title !== null) o.title = title;
+  const summary = sanitizeSummary(o.summary);
+  if (summary !== null) o.summary = summary;
+  o.tags = sanitizeTags(o.tags);
+  const cleaned = sanitizeCleanedText(o.cleanedText);
+  if (cleaned === null) delete o.cleanedText;
+  else o.cleanedText = cleaned;
+  if (!isRecurring(o.recurring)) delete o.recurring;
+
+  // bge-m3 vectors are best-effort: never let them fail the extract.
+  const vectors = await itemVectors(
+    deps.env,
+    String(o.title),
+    String(o.summary),
+    o.tags as string[],
+    typeof body.text === "string" ? body.text : ""
+  ).catch(() => []);
+  if (vectors.length > 0) o.vectors = vectors;
+  return Response.json(o);
+}
+
+async function embed(request: Request, deps: HandlerDeps): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (!Array.isArray(body.texts) || body.texts.length === 0 || body.texts.length > 16) {
+    return jsonError(400, "invalid_texts");
+  }
+  const texts = (body.texts as unknown[]).map((t) => (typeof t === "string" ? t.trim() : ""));
+  if (texts.some((t) => t.length === 0 || t.length > 2000)) {
+    return jsonError(400, "invalid_texts");
+  }
+  const vectors = await embedTexts(deps.env, texts);
+  if (!vectors) return jsonError(503, "embed_not_configured");
+  return Response.json({ vectors });
 }
 
 async function parse(request: Request, deps: HandlerDeps): Promise<Response> {

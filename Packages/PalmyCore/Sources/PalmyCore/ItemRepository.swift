@@ -73,6 +73,55 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    /// Replace an item's vector set (bge-m3, float16-packed). An empty list
+    /// clears existing rows — used when an extract returned no vectors.
+    public func setItemVectors(itemId: UUID, vectors: [ExtractionVector],
+                             model: String, deviceId: String, now: Date) throws {
+        try db.queue.write { d in
+            try ItemVector
+                .filter(Column("itemId") == itemId)
+                .deleteAll(d)
+            for v in vectors {
+                let row = ItemVector(
+                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                    deviceId: deviceId, itemId: itemId, idx: v.index,
+                    kind: v.kind, model: model, vec: ItemVector.pack(v.values))
+                try row.insert(d)
+            }
+        }
+    }
+
+    public func itemVectors(itemId: UUID) throws -> [ItemVector] {
+        try db.queue.read { d in
+            try ItemVector
+                .filter(Column("itemId") == itemId && Column("deletedAt") == nil)
+                .order(Column("idx"))
+                .fetchAll(d)
+        }
+    }
+
+    /// Items needing an extract backfill: no stored vectors, or an old-format
+    /// summary. Skips user-edited text bodies — the 20/day cap is applied by
+    /// the caller.
+    public func itemsNeedingBackfill(limit: Int) throws -> [Item] {
+        try db.queue.read { d in
+            let userEditedIds = Set(try ExtractedField
+                .filter(Column("key") == "userEdited" && Column("deletedAt") == nil)
+                .fetchAll(d).map(\.itemId))
+            let vectoredIds = Set(try ItemVector
+                .filter(Column("deletedAt") == nil)
+                .fetchAll(d).map(\.itemId))
+            return try Item
+                .filter(Column("deletedAt") == nil)
+                .filter(Column("status") == ItemStatus.ready.rawValue
+                        || Column("status") == ItemStatus.needsReview.rawValue)
+                .fetchAll(d)
+                .filter { !userEditedIds.contains($0.id) && !vectoredIds.contains($0.id) && !$0.rawText.isEmpty }
+                .prefix(limit)
+                .map { $0 }
+        }
+    }
+
     public func attachments(itemId: UUID) throws -> [Attachment] {
         try db.queue.read { db in
             try Attachment

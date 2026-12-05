@@ -1117,6 +1117,26 @@
         }
       }
     },
+    "Full text": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toàn văn"
+          }
+        }
+      }
+    },
+    "Full text · Hide": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toàn văn · Ẩn"
+          }
+        }
+      }
+    },
     "Due date": {
       "localizations": {
         "vi": {

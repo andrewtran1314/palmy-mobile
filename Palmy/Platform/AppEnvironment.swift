@@ -338,6 +338,34 @@ public final class AppEnvironment {
     }
 
     /// Fires a debounced sync 2 s after local writes land on syncable tables.
+    /// Re-extract items that predate the summary/vector format — at most 20
+    /// per calendar day, always in the background. The counter lives in
+    /// UserDefaults so reinstalls reset it (cheap for a cap).
+    public func backfillExtracts() {
+        let dayKey = "palmy.backfill.day"
+        let countKey = "palmy.backfill.count"
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: Date())
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: dayKey) != today {
+            defaults.set(today, forKey: dayKey)
+            defaults.set(0, forKey: countKey)
+        }
+        let done = defaults.integer(forKey: countKey)
+        let remaining = 20 - done
+        guard remaining > 0 else { return }
+        Task { [repo, queue] in
+            guard let items = try? repo.itemsNeedingBackfill(limit: remaining),
+                  !items.isEmpty else { return }
+            for item in items {
+                try? await queue.enqueueExtract(itemId: item.id)
+            }
+            defaults.set(done + items.count, forKey: countKey)
+            await queue.drain()
+        }
+    }
+
     private func startDirtyObserver() {
         guard dirtyObserver == nil else { return }
         let observer = SyncDirtyObserver { [weak self] in

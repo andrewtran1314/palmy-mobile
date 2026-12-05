@@ -33,6 +33,7 @@ struct PalmyApp: App {
                 .onAppear {
                     ingestInbox()
                     Task { await env.startCloud() }
+                    env.backfillExtracts()
                 }
         }
     }

@@ -9,6 +9,8 @@ interface Env {
   GLOBAL_EXTRACT_CAP?: string;
   GLOBAL_OCR_CAP?: string;
   GLOBAL_PARSE_CAP?: string;
+  GLOBAL_EMBED_CAP?: string;
+  SONIOX_API_KEY?: string;
   GOOGLE_CLIENT_IDS?: string;
   USAGE_COUNTER: DurableObjectNamespace;
   DB: D1Database;

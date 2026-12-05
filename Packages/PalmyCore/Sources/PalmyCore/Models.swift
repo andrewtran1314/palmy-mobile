@@ -294,3 +294,54 @@ public struct ItemTag: Codable, FetchableRecord, PersistableRecord, Equatable, S
         self.origin = origin
     }
 }
+
+/// One bge-m3 embedding for an item — "summary" or a rawText chunk.
+/// `vec` is a little-endian float16 blob (`dim` entries, 2 bytes each).
+public struct ItemVector: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable {
+    public static let databaseTableName = "itemVector"
+
+    public var id: UUID
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var deviceId: String
+    public var itemId: UUID
+    public var idx: Int
+    public var kind: String
+    public var model: String
+    public var dim: Int
+    public var vec: Data
+
+    public init(id: UUID, createdAt: Date, updatedAt: Date, deletedAt: Date?, deviceId: String,
+                itemId: UUID, idx: Int, kind: String, model: String, vec: Data) {
+        self.id = id
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.deviceId = deviceId
+        self.itemId = itemId
+        self.idx = idx
+        self.kind = kind
+        self.model = model
+        self.vec = vec
+        self.dim = vec.count / 2
+    }
+
+    /// float32 array decoded from the float16 blob.
+    public func floats() -> [Float] {
+        vec.withUnsafeBytes { raw in
+            let u16 = raw.bindMemory(to: UInt16.self)
+            return u16.map { Float(Float16(bitPattern: $0)) }
+        }
+    }
+
+    /// float16 blob from float32/float64 values.
+    public static func pack(_ values: some Sequence<Double>) -> Data {
+        var bytes = Data()
+        for v in values {
+            var bits = Float16(v).bitPattern
+            withUnsafeBytes(of: &bits) { bytes.append(contentsOf: $0) }
+        }
+        return bytes
+    }
+}

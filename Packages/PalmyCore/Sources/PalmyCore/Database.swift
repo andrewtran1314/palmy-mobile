@@ -196,6 +196,22 @@ public final class PalmyDatabase: Sendable {
                 t.column("value", .text).notNull()
             }
         }
+        migrator.registerMigration("v5") { db in
+            try db.create(table: "itemVector") { t in
+                t.primaryKey("id", .text)
+                t.column("createdAt", .datetime).notNull()
+                t.column("updatedAt", .datetime).notNull()
+                t.column("deletedAt", .datetime)
+                t.column("deviceId", .text).notNull()
+                t.column("itemId", .text).notNull().indexed()
+                t.column("idx", .integer).notNull()
+                t.column("kind", .text).notNull()
+                t.column("model", .text).notNull()
+                t.column("dim", .integer).notNull()
+                t.column("vec", .blob).notNull()
+                t.uniqueKey(["itemId", "kind", "idx"])
+            }
+        }
         return migrator
     }
 }

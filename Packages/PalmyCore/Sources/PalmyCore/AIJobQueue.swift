@@ -121,6 +121,11 @@ public actor AIJobQueue {
                 }
             }
             try await repo.setFields(itemId: item.id, merged)
+            if let vectors = result.vectors, !vectors.isEmpty {
+                try? await repo.setItemVectors(itemId: item.id, vectors: vectors,
+                                               model: "bge-m3", deviceId: item.deviceId,
+                                               now: now)
+            }
             // Tags the user dismissed never come back.
             let dismissed = Set((prior.first { $0.key == "dismissedTags" }?.value ?? "")
                 .split(separator: ",")

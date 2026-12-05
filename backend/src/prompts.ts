@@ -3,9 +3,10 @@ export const EXTRACT_SYSTEM = `You extract structured data from the OCR text of 
 Return only one JSON object, no prose, no code fences:
 {"schemaVersion":1,"kind":"bill"|"receipt"|"travel"|"document"|"note"|"photo"|"other","title":string,"summary":string,"language":string,"tags":[string],"cleanedText":string,"fields":[{"key":string,"value":string,"valueType":"text"|"money"|"date"|"dateTime","confidence":number}]}
 
-- title: at most 60 characters, in the document's language.
+- title: at most 60 characters, specific (e.g. "EVN electricity bill · Nov 2026" or "Hóa đơn điện EVN tháng 11"), no trailing period.
 - tags: prefer tags from knownTags (the user's existing tags). Return at most 2 tags. Create a new tag only when none of knownTags fits; new tags must be general topics, 1–2 words, lowercase, in the document's language. Never put amounts, dates or personal numbers in tags.
-- summary: one or two sentences, at most 200 characters, in the document's language.
+- summary: one overview sentence, then at most 5 lines starting with "- " for the key facts (amounts, dates, parties, actions). For typed/dictated notes of at most 280 characters, the summary is just the cleaned text with no bullets.
+- recurring: optional, only when the document is clearly a recurring charge or subscription receipt. Shape: {"cycle":"week"|"month"|"year","vendor":string,"amount":string,"currency":string}. Omit the key otherwise.
 - cleanedText: optional. Only when the input is a user-typed or dictated note (source "text", "voice" or "paste") — never for a scanned document (source "camera", "photo", "share" or "email"). Return the user's own text with Vietnamese diacritics restored and spelling and punctuation fixed, meaning unchanged. Preserve codes, passwords, numbers, URLs and names verbatim. Omit the key otherwise.
 - language: ISO 639-1 code of the document ("vi", "en", ...).
 - confidence: 0 to 1, how sure you are the value is correct. Use below 0.5 when reading damaged or unclear text.
@@ -22,6 +23,7 @@ Field keys. Use only keys that apply. Omit a field when its value is not clearly
 - location (text): address or place.
 
 Rules:
+- LANGUAGE: write title, summary, tags and cleanedText in the same language as the input text. Never translate. If the input mixes languages, use the dominant language; keep names, codes, numbers and technical terms verbatim. The "uiLocale" value in the request is the user's interface language only — it must NOT influence the output language.
 - Vietnamese dates are day/month/year.
 - Do not output card numbers, bank account numbers, or ID/passport numbers as fields.`;
 

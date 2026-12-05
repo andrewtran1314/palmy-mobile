@@ -371,6 +371,9 @@ struct ItemDetailView: View {
                     .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fgMuted)
             }
+            if let full = viewModel.fullText {
+                fullTextToggle(full)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -379,6 +382,37 @@ struct ItemDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
             .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         }
+    }
+
+    /// Collapsed "Full text" disclosure for the raw OCR/PDF/transcript source.
+    @State private var showFullText = false
+    @ViewBuilder private func fullTextToggle(_ raw: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(PalmyTheme.spring) { showFullText.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(showFullText
+                         ? String(localized: "Full text · Hide")
+                         : String(localized: "Full text"))
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.accent)
+                    Image(systemName: showFullText ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showFullText {
+                Text(raw)
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.top, 8)
     }
 
     /// "Files" — attachment pages + PDF tile in their own section.

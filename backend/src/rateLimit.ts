@@ -8,6 +8,7 @@ export const LIMITS: Record<string, number> = {
   extract: 50,
   ocr: 50,
   parse: 200,
+  embed: 300,
 };
 
 export function utcDay(now: Date): string {
@@ -71,12 +72,14 @@ export const GLOBAL_LIMITS: Record<string, number> = {
   extract: 300,
   ocr: 300,
   parse: 1000,
+  embed: 3000,
 };
 
 export function globalLimit(bucket: string, env: Env): number {
   const raw =
     bucket === "extract" ? env.GLOBAL_EXTRACT_CAP
     : bucket === "ocr" ? env.GLOBAL_OCR_CAP
+    : bucket === "embed" ? env.GLOBAL_EMBED_CAP
     : env.GLOBAL_PARSE_CAP;
   const n = raw === undefined ? NaN : Number(raw);
   return Number.isFinite(n) && n > 0 ? n : GLOBAL_LIMITS[bucket];

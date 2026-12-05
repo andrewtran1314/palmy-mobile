@@ -12,6 +12,10 @@ public struct ExtractionResult: Codable, Sendable {
     /// Optional: the user's own text tidied (diacritics/spelling fixed) —
     /// only returned for typed/dictated notes, never for scanned documents.
     public var cleanedText: String?
+    /// Optional bge-m3 vectors computed by the proxy ("summary" + rawText chunks).
+    public var vectors: [ExtractionVector]?
+    /// Optional recurring-charge hint — feeds "Track as subscription".
+    public var recurring: RecurringInfo?
 
     public init(schemaVersion: Int, kind: ItemKind, title: String, summary: String,
                 language: String, fields: [FieldDraft], tags: [String] = [],
@@ -36,6 +40,50 @@ public struct ExtractionResult: Codable, Sendable {
         fields = try c.decode([FieldDraft].self, forKey: .fields)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         cleanedText = try c.decodeIfPresent(String.self, forKey: .cleanedText)
+        vectors = try c.decodeIfPresent([ExtractionVector].self, forKey: .vectors)
+        recurring = try c.decodeIfPresent(RecurringInfo.self, forKey: .recurring)
+    }
+}
+
+public struct ExtractionVector: Codable, Sendable {
+    public var kind: String
+    public var index: Int
+    public var values: [Double]
+
+    public init(kind: String, index: Int, values: [Double]) {
+        self.kind = kind
+        self.index = index
+        self.values = values
+    }
+}
+
+/// {"cycle":"week"|"month"|"year","vendor","amount","currency"} from the proxy.
+public struct RecurringInfo: Codable, Sendable, Equatable {
+    public var cycle: String
+    public var vendor: String
+    public var amount: String
+    public var currency: String
+
+    public init(cycle: String, vendor: String, amount: String, currency: String) {
+        self.cycle = cycle
+        self.vendor = vendor
+        self.amount = amount
+        self.currency = currency
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cycle = try c.decode(String.self, forKey: .cycle)
+        vendor = try c.decode(String.self, forKey: .vendor)
+        currency = try c.decode(String.self, forKey: .currency)
+        if let s = try? c.decode(String.self, forKey: .amount) {
+            amount = s
+        } else if let n = try? c.decode(Double.self, forKey: .amount) {
+            amount = n.truncatingRemainder(dividingBy: 1) == 0
+                ? String(Int(n)) : String(n)
+        } else {
+            amount = ""
+        }
     }
 }
 
