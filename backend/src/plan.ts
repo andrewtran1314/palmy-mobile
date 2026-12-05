@@ -129,7 +129,8 @@ interface RcEvent {
 
 export async function revenuecatWebhook(request: Request, env: Env): Promise<Response> {
   if (!env.RC_WEBHOOK_SECRET) return jsonError(503, "webhook_not_configured");
-  if (request.headers.get("Authorization") !== env.RC_WEBHOOK_SECRET) {
+  const auth = (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (auth !== env.RC_WEBHOOK_SECRET.trim()) {
     return jsonError(401, "webhook_unauthorized");
   }
   let body: { event?: RcEvent };

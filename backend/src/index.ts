@@ -46,19 +46,22 @@ export function createHandler(deps: HandlerDeps) {
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url);
 
+      const path = url.pathname;
+      // RevenueCat calls this server-to-server: it carries its own
+      // Authorization secret, not the app's client key.
+      if (path === "/v1/revenuecat/webhook" && request.method === "POST") {
+        return revenuecatWebhook(request, deps.env);
+      }
+
       const keyCheck = await checkClientKey(request, deps.env);
       if (keyCheck) return keyCheck;
 
       // ---- account + sync + files (session auth) ----
-      const path = url.pathname;
       if (path === "/v1/auth/google" && request.method === "POST") {
         return authGoogle(request, userDeps);
       }
       if (path === "/v1/plan/refresh" && request.method === "POST") {
         return planRefresh(request, deps.env);
-      }
-      if (path === "/v1/revenuecat/webhook" && request.method === "POST") {
-        return revenuecatWebhook(request, deps.env);
       }
       if (path === "/v1/usage" && request.method === "GET") {
         return usageGet(request, deps.env, deps.now);
