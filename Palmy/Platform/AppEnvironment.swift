@@ -26,17 +26,41 @@ public final class AppEnvironment {
         else { return }
         let fm = FileManager.default
         try? fm.createDirectory(at: base, withIntermediateDirectories: true)
+        // On a group-entitled build, `urls(for:)` can resolve inside the
+        // group container — also check the app's private container via
+        // NSHomeDirectory so the pre-entitlement store is found either way.
+        var legacies = [legacy]
+        let homeSupport = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+        if homeSupport != legacy { legacies.append(homeSupport) }
         for name in ["Palmy.sqlite", "Palmy.sqlite-wal", "Palmy.sqlite-shm", "files"] {
-            let src = legacy.appendingPathComponent(name)
             let dst = base.appendingPathComponent(name)
-            guard fm.fileExists(atPath: src.path),
-                  !fm.fileExists(atPath: dst.path) else { continue }
+            guard let src = legacies.map({ $0.appendingPathComponent(name) })
+                .first(where: { fm.fileExists(atPath: $0.path) }) else { continue }
+            if fm.fileExists(atPath: dst.path) {
+                // A fresh run may already have created an empty store at dst;
+                // replace it only when it holds no items and the legacy one
+                // does — never clobber real data.
+                guard name == "Palmy.sqlite", Self.isEmptyStore(dst),
+                      !Self.isEmptyStore(src) else { continue }
+                try? fm.removeItem(at: dst)
+            }
             if name == "files" {
                 try? fm.copyItem(at: src, to: dst)
             } else {
                 try? fm.moveItem(at: src, to: dst)
             }
         }
+    }
+
+    /// True when the sqlite file at `url` has an `item` table with zero rows —
+    /// i.e. a store GRDB just migrated but the user never wrote to.
+    private static func isEmptyStore(_ url: URL) -> Bool {
+        guard let q = try? DatabaseQueue(path: url.path) else { return true }
+        let count = try? q.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM item")
+        }
+        return (count ?? 0) == 0
     }
 
     /// App Group ID — from Info.plist so PALMY_BUNDLE_PREFIX drives it.

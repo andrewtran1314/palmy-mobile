@@ -325,9 +325,10 @@ struct RootView: View {
     }
 
     #if DEBUG
-    /// Screenshot/debug launch args: -PalmyOpenItem <title>, -PalmyOpenType, -PalmyOpenVoice.
+    /// Screenshot/debug launch args: -PalmyOpenItem <title>, -PalmyOpenCapture, -PalmyOpenType, -PalmyOpenVoice.
     private func applyDebugArgs() {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("-PalmyOpenCapture") { sessionEntry = .idle }
         if args.contains("-PalmyOpenType") { sessionEntry = .type }
         if args.contains("-PalmyShareTest") { showShareSheet = true }
         if args.contains("-PalmyOpenVoice") { sessionEntry = .listen }

@@ -1,6 +1,7 @@
 import XCTest
 
-/// v8 bottom row: tab capsule + in-row mic action + account drawer — shots.
+/// v9 bottom row: symmetric tab capsule (Home · Library · Capture · Notetaker)
+/// + account drawer — shots.
 final class DockUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -29,22 +30,22 @@ final class DockUITests: XCTestCase {
         return app
     }
 
-    /// Tab capsule: Home · Library · Notetaker; mic action at the row's right
-    /// end; home header: avatar, date, bell.
+    /// Tab capsule: Home · Library · Capture · Notetaker; home header:
+    /// avatar, date, bell.
     func testBarLightAndDark() throws {
         var app = launch(style: "Light")
-        for tab in ["Home", "Library", "Notetaker"] {
+        for tab in ["Home", "Library", "Capture", "Notetaker"] {
             XCTAssertTrue(app.buttons[tab].waitForExistence(timeout: 15),
                           "missing tab \(tab)")
         }
-        XCTAssertTrue(app.buttons["Talk to Palmy"].exists)
+        XCTAssertTrue(app.buttons["Capture"].exists)
         XCTAssertTrue(app.buttons["homeBell"].exists)
         sleep(1)
         shoot("home-light.png")
         app.terminate()
 
         app = launch(style: "Dark")
-        XCTAssertTrue(app.buttons["Talk to Palmy"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Capture"].waitForExistence(timeout: 15))
         sleep(1)
         shoot("home-dark.png")
         app.terminate()
@@ -66,7 +67,7 @@ final class DockUITests: XCTestCase {
         let search = app.textFields["Search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Library"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["Talk to Palmy"].exists)
+        XCTAssertTrue(app.buttons["Capture"].exists)
         sleep(1)
         shoot("library-light.png")
 
@@ -78,11 +79,11 @@ final class DockUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.staticTexts["Library"].firstMatch.waitForExistence(timeout: 5))
 
-        // Notetaker: placeholder copy, mic still present (opens a capture).
+        // Notetaker: placeholder copy, Capture still present (opens a session).
         app.buttons["Notetaker"].tap()
         XCTAssertTrue(app.staticTexts["Meeting notes are coming"]
             .waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Talk to Palmy"].exists)
+        XCTAssertTrue(app.buttons["Capture"].exists)
         sleep(1)
         shoot("notetaker-light.png")
 
@@ -214,27 +215,22 @@ final class DockUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Forced listening state (-PalmyMicListening): accentFoot fill + pressed
-    /// scale, no session opens.
-    func testMicPressedShot() throws {
-        let app = launch(style: "Light", extra: ["-PalmyMicListening"])
-        XCTAssertTrue(app.buttons["Talk to Palmy"].waitForExistence(timeout: 15))
-        sleep(1)
-        shoot("mic-pressed-light.png")
-        app.terminate()
-    }
-
-    /// Floating mic tap → the capture session opens (listening, fake stream).
-    func testMicOpensSession() throws {
+    /// Capture tap → the session opens idle: prompt + "Tap to talk" starts
+    /// listening.
+    func testCaptureOpensSessionIdle() throws {
         let app = launch(style: "Light", extra: [
             "-PalmyFakeTranscript", "Pay internet tomorrow",
         ])
-        let mic = app.buttons["Talk to Palmy"]
-        XCTAssertTrue(mic.waitForExistence(timeout: 15))
-        mic.tap()
+        let capture = app.buttons["Capture"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 15))
+        capture.tap()
+        XCTAssertTrue(app.staticTexts["Talk or type — I'll keep it."]
+            .waitForExistence(timeout: 8))
+        shoot("capture-idle-light.png")
+        app.buttons["Tap to talk"].tap()
         XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 8))
         sleep(2)
-        shoot("session-from-mic-light.png")
+        shoot("session-from-capture-light.png")
         app.terminate()
     }
 
@@ -254,20 +250,6 @@ final class DockUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Clipboard content → chip above the mic; tapping Paste opens a session.
-    func testPasteChipOpensSession() throws {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-            "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyForceLight",
-        ]
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Text on your clipboard"]
-            .waitForExistence(timeout: 15))
-        sleep(1)
-        shoot("pastechip-light.png")
-        app.terminate()
-    }
 }
 
 extension DockUITests {
@@ -280,14 +262,17 @@ extension DockUITests {
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         // Interactive keyboard dismissal: pull down on the results list.
-        let list = app.scrollViews.element(boundBy: 1)
+        let list = app.collectionViews.firstMatch.exists
+            ? app.collectionViews.firstMatch
+            : app.scrollViews.element(boundBy: 0)
         list.swipeDown(velocity: .slow)
         list.swipeDown(velocity: .slow)
         let home = app.buttons["Home"]
         XCTAssertTrue(home.waitForExistence(timeout: 5), "tab bar must stay visible")
         XCTAssertTrue(home.isHittable)
         home.tap()
-        XCTAssertTrue(app.staticTexts["This week"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Recent"].waitForExistence(timeout: 5)
+                      || app.staticTexts["Up next"].waitForExistence(timeout: 5))
         app.terminate()
     }
 }

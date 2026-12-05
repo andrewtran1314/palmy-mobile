@@ -48,12 +48,15 @@ final class CaptureUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Undo"].waitForExistence(timeout: 3))
     }
 
-    /// Mic tap + fake transcript → reminder bubble → Save → item + reminder.
+    /// Capture → Tap to talk + fake transcript → reminder bubble → Save.
     func testMicSessionParsesReminderAndSaves() throws {
         let app = launchApp(extra: ["-PalmyFakeTranscript", "Pay internet tomorrow"])
-        let mic = app.buttons["Talk to Palmy"]
-        XCTAssertTrue(mic.waitForExistence(timeout: 10))
-        mic.tap()
+        let capture = app.buttons["Capture"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 10))
+        capture.tap()
+        // Idle session → choose talk.
+        XCTAssertTrue(app.buttons["Tap to talk"].waitForExistence(timeout: 8))
+        app.buttons["Tap to talk"].tap()
 
         // The fake stream ends on its own; the Palmy bubble shows the reminder.
         let bubble = app.staticTexts
