@@ -25,7 +25,6 @@ struct RootView: View {
     /// The open capture session (nil = sheet closed).
     @State private var sessionEntry: CaptureSessionView.Entry?
     /// Hold-to-talk: the live take owned here so the sheet can never kill it.
-    @State private var sessionTranscriber: SpeechTranscriber?
     /// Post-save toast state.
     @State private var savedToast: CaptureCoordinator.SavedResult?
     @State private var showAsk = false
@@ -141,17 +140,16 @@ struct RootView: View {
         }
         .sheet(isPresented: Binding(
             get: { sessionEntry != nil },
-            set: { if !$0 { sessionEntry = nil; sessionTranscriber = nil } })) {
+            set: { if !$0 { sessionEntry = nil } })) {
             if let entry = sessionEntry {
                 CaptureSessionView(
                     entry: entry,
                     coordinator: coordinator,
-                    sharedTranscriber: sessionTranscriber,
                     onSaved: { result in
                         savedToast = result
                         sessionEntry = nil
                     },
-                    onDismiss: { sessionTranscriber = nil })
+                    onDismiss: {})
                 .presentationDetents([.medium, .large])
                 .presentationBackground(PalmyTheme.bg)
                 .presentationDragIndicator(.visible)
@@ -229,47 +227,13 @@ struct RootView: View {
     /// tabs). The whole row animates out with the keyboard (dockHidden).
     private var bottomChrome: some View {
         PalmyTabBar(tab: Binding(get: { tab }, set: { tab = $0 })) {
-            FloatingMicButton(
-                listening: Self.micListeningArg,
-                onMic: { sessionEntry = .listen },
-                onVoiceHoldStart: {
-                    let t = SpeechTranscriber()
-                    if env.speechPermissionsGranted || t.isFake { t.start() }
-                    sessionTranscriber = t
-                    todayVM?.sessionListening = true
-                    sessionEntry = .hold
-                },
-                onVoiceHoldMove: { _ in },
-                onVoiceHoldEnd: { cancelled in
-                    // Presenting the sheet cancels the touch, so this
-                    // fires on release *or* on the modal covering it —
-                    // either way the take ends and the sheet stays open.
-                    let t = sessionTranscriber
-                    sessionTranscriber = nil
-                    todayVM?.sessionListening = false
-                    t?.stop()
-                    if cancelled {
-                        // Slid left: discard the take and the session.
-                        sessionEntry = nil
-                    }
-                }
-            )
+            sessionEntry = .idle
         }
         .padding(.horizontal, PalmyTheme.Spacing.md)
         .padding(.bottom, 8)
         .opacity(dockHidden ? 0 : 1)
         .offset(y: dockHidden ? 20 : 0)
         .allowsHitTesting(!dockHidden)
-    }
-
-    /// DEBUG: `-PalmyMicListening` forces the mic's pressed/listening state
-    /// so it can be screenshotted without opening a session.
-    private static var micListeningArg: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-PalmyMicListening")
-        #else
-        false
-        #endif
     }
 
     /// The paste chip and the save toast sit centered 8pt above the row.

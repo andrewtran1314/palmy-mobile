@@ -13,13 +13,12 @@ struct CaptureSessionView: View {
 
     /// How the session was opened — decides the item's source and the initial UI.
     enum Entry {
+        /// Capture tab: nothing started — the user picks talk or type.
+        case idle
         /// Field tapped: keyboard up, empty session.
         case type
         /// Mic tapped: start listening now.
         case listen
-        /// Mic held: the shared transcriber is already running; the sheet
-        /// opens while held and release stops listening (handled by RootView).
-        case hold
         /// Scan finished: pages already attached.
         case scanned([Data])
         /// Paste chip: payload attached or prefilled.
@@ -31,9 +30,6 @@ struct CaptureSessionView: View {
     let entry: Entry
     /// RootView's coordinator — carries reschedule/celebrate/dropped-in wiring.
     var coordinator: CaptureCoordinator?
-    /// Hold entry shares RootView's transcriber so presenting the sheet can't
-    /// kill the take.
-    var sharedTranscriber: SpeechTranscriber?
     var onSaved: (CaptureCoordinator.SavedResult) -> Void = { _ in }
     var onDismiss: () -> Void = {}
 
@@ -143,9 +139,7 @@ struct CaptureSessionView: View {
         .onDisappear { liveTranscriber.stop() }
     }
 
-    private var liveTranscriber: SpeechTranscriber {
-        sharedTranscriber ?? transcriber
-    }
+    private var liveTranscriber: SpeechTranscriber { transcriber }
 
     // MARK: header
 
@@ -167,8 +161,42 @@ struct CaptureSessionView: View {
 
     // MARK: thread
 
+    /// The Capture-tab open: nothing started — mascot prompt and a big
+    /// "Tap to talk" mic until the user picks talk or type.
+    private var showIdle: Bool {
+        guard case .idle = entry, let vm else { return false }
+        return !vm.hasContent && !vm.listening && !fieldFocused
+            && vm.images.isEmpty && vm.pdfs.isEmpty
+    }
+
+    private var idlePrompt: some View {
+        VStack(spacing: 14) {
+            PalmyMascot(state: .idle, size: 72)
+            Text("Talk or type — I'll keep it.")
+                .font(PalmyFont.speech)
+                .foregroundStyle(PalmyTheme.fg)
+                .multilineTextAlignment(.center)
+            Button { micTapped() } label: {
+                PalmyIcon(.mic, size: 28)
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .frame(width: 64, height: 64)
+                    .background(PalmyTheme.accent, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
+            .accessibilityLabel("Tap to talk")
+            Text("Tap to talk")
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 48)
+    }
+
     private var thread: some View {
         ScrollView {
+            if showIdle { idlePrompt }
             VStack(alignment: .trailing, spacing: 8) {
                 ForEach(Array((vm?.turns ?? []).enumerated()), id: \.offset) { _, turn in
                     Text(turn)
@@ -258,7 +286,7 @@ struct CaptureSessionView: View {
     // MARK: Palmy bubble
 
     @ViewBuilder private var palmyBubble: some View {
-        if let vm {
+        if let vm, !showIdle {
             HStack(alignment: .top, spacing: 8) {
                 PalmyMascot(state: vm.listening ? .listening : .idle, size: 24)
                 VStack(alignment: .leading, spacing: 8) {
@@ -406,7 +434,7 @@ struct CaptureSessionView: View {
                 }
                 .accessibilityLabel("Transcript. Tap to type instead")
             } else {
-                TextField("Say or type more…", text: Binding(
+                TextField(idleComposerPrompt, text: Binding(
                             get: { vm?.composer ?? "" },
                             set: { vm?.composer = $0 }),
                           axis: .vertical)
@@ -476,6 +504,11 @@ struct CaptureSessionView: View {
         .padding(.bottom, 4)
     }
 
+    private var idleComposerPrompt: LocalizedStringKey {
+        if case .idle = entry { return "Or type here…" }
+        return "Say or type more…"
+    }
+
     private var waveform: some View {
         HStack(spacing: 2.5) {
             ForEach(0..<3, id: \.self) { i in
@@ -531,13 +564,12 @@ struct CaptureSessionView: View {
         if vm == nil {
             let v = SessionVM(env: env, entrySource: entrySource())
             switch entry {
+            case .idle:
+                break // the idle prompt waits for a choice
             case .type:
                 fieldFocused = true
             case .listen:
                 break // micTapped() below flips listening on
-            case .hold:
-                v.listening = liveTranscriber.isRunning || liveTranscriber.isFake
-                    || env.speechPermissionsGranted
             case .scanned(let data):
                 v.images = data
             case .pasted(let payload):
@@ -554,35 +586,13 @@ struct CaptureSessionView: View {
             vm = v
             v.reparse()
         }
-        switch entry {
-        case .listen:
-            micTapped()
-        case .hold:
-            // The shared transcriber is already running (RootView started it).
-            // Without mic permission nothing started — ask inside the sheet.
-            if !liveTranscriber.isRunning, !liveTranscriber.isFake {
-                Task {
-                    let ok = await SpeechTranscriber.requestPermissions()
-                    env.speechPermissionsGranted = ok
-                    await MainActor.run {
-                        if ok {
-                            startListening()
-                        } else {
-                            micDenied = true
-                            fieldFocused = true
-                        }
-                    }
-                }
-            }
-        default:
-            break
-        }
+        if case .listen = entry { micTapped() }
     }
 
     private func entrySource() -> ItemSource {
         switch entry {
-        case .type: return .text
-        case .listen, .hold: return .voice
+        case .idle, .type: return .text
+        case .listen: return .voice
         case .scanned: return .camera
         case .pasted: return .paste
         case .attached(_, _, let source): return source
@@ -624,6 +634,7 @@ struct CaptureSessionView: View {
 
     private func startListening() {
         vm?.listening = true
+        vm?.entrySource = .voice
         listenStart = Date()
         let t = liveTranscriber
         let vi = Locale.current.identifier.hasPrefix("vi")
@@ -680,7 +691,7 @@ final class SessionVM {
     }
 
     private let env: AppEnvironment
-    let entrySource: ItemSource
+    var entrySource: ItemSource
 
     var turns: [String] = []
     var images: [Data] = []

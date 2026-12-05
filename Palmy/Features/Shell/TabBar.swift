@@ -22,35 +22,18 @@ enum PalmyTab: String, CaseIterable {
     }
 }
 
-/// Floating capsule: surface fill, hairline, subtle shadow, equal thirds.
-struct PalmyTabBar<Center: View>: View {
+/// Floating capsule: surface fill, hairline, subtle shadow, four equal cells —
+/// Home, Library, Capture (an action, never selected), Notetaker.
+struct PalmyTabBar: View {
     @Binding var tab: PalmyTab
-    /// Sits between Library and Notetaker (the mic).
-    @ViewBuilder var center: Center
+    var onCapture: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(PalmyTab.allCases, id: \.self) { t in
-                if t == .notetaker {
-                    center.frame(maxWidth: .infinity)
-                }
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) { tab = t }
-                } label: {
-                    VStack(spacing: 2) {
-                        PalmyIcon(t.icon, selected: tab == t, size: 24)
-                        Text(t.title)
-                            .font(.system(size: 11,
-                                          weight: tab == t ? .semibold : .regular))
-                            .foregroundStyle(tab == t ? PalmyTheme.fg : PalmyTheme.fgMuted)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t.title)
-                .accessibilityAddTraits(tab == t ? .isSelected : [])
-            }
+            cell(.home)
+            cell(.library)
+            captureCell
+            cell(.notetaker)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 8)
@@ -58,71 +41,39 @@ struct PalmyTabBar<Center: View>: View {
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .shadow(color: PalmyTheme.fg.opacity(0.06), radius: 1, x: 0, y: 1)
     }
-}
 
-/// Round accent action button at the right end of the bottom row, matching
-/// the capsule's height: tap → listening session, hold → hold-to-talk (same
-/// DragGesture as the old dock mic — a Button can't carry the hold). While
-/// listening or held the fill shifts to accentFoot and it scales down a touch.
-struct FloatingMicButton: View {
-    /// Driven by the caller while a hold is in progress.
-    var listening = false
-    var onMic: () -> Void = {}
-    var onVoiceHoldStart: () -> Void = {}
-    var onVoiceHoldMove: (CGFloat) -> Void = { _ in }
-    var onVoiceHoldEnd: (Bool) -> Void = { _ in }
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pressStart: Date?
-    @State private var holding = false
-    @State private var holdTask: Task<Void, Never>?
-
-    private var pressed: Bool { holding || listening }
-
-    var body: some View {
-        PalmyIcon(.mic, size: 24)
-            .foregroundStyle(PalmyTheme.onAccent)
-            .frame(width: 48, height: 48)
-            .background(pressed ? PalmyTheme.accentFoot : PalmyTheme.accent,
-                        in: Circle())
-            .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
-            .animation(.easeOut(duration: 0.15), value: pressed)
-            .contentShape(Circle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Talk to Palmy")
-            .accessibilityHint("Opens a capture. Add photos or files inside.")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default) { onMic() }
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        if pressStart == nil {
-                            pressStart = Date()
-                            holdTask = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 300_000_000)
-                                guard !Task.isCancelled, pressStart != nil, !holding
-                                else { return }
-                                holding = true
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                onVoiceHoldStart()
-                            }
-                        }
-                        if holding { onVoiceHoldMove(v.translation.width) }
-                    }
-                    .onEnded { v in
-                        holdTask?.cancel()
-                        holdTask = nil
-                        pressStart = nil
-                        if holding {
-                            holding = false
-                            onVoiceHoldEnd(v.translation.width < -80)
-                        } else {
-                            onMic()
-                        }
-                    }
-            )
+    private func cell(_ t: PalmyTab) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { tab = t }
+        } label: {
+            cellContent(icon: t.icon, title: t.title, selected: tab == t)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(t.title)
+        .accessibilityAddTraits(tab == t ? .isSelected : [])
     }
 
+    /// Same Solar treatment as the tabs, always unselected — it opens the
+    /// capture session instead of switching tabs.
+    private var captureCell: some View {
+        Button(action: onCapture) {
+            cellContent(icon: .mic, title: "Capture", selected: false)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Capture")
+    }
+
+    private func cellContent(icon: PalmyIconName, title: LocalizedStringKey,
+                             selected: Bool) -> some View {
+        VStack(spacing: 2) {
+            PalmyIcon(icon, selected: selected, size: 24)
+            Text(title)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? PalmyTheme.fg : PalmyTheme.fgMuted)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+    }
 }
 
 /// Shared top header for the three tabs: Palmy avatar → drawer, a center

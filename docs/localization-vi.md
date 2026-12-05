@@ -358,3 +358,11 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Tag name` | Tên thẻ |
 | `Remind me…` | Nhắc tôi… |
 | `Share` | Chia sẻ |
+## Capture tab (v9)
+
+| Key | Vietnamese |
+|---|---|
+| `Capture` | Ghi lại |
+| `Talk or type — I'll keep it.` | Nói hoặc gõ — mình giữ giúp. |
+| `Tap to talk` | Chạm để nói |
+| `Or type here…` | Hoặc gõ ở đây… |
