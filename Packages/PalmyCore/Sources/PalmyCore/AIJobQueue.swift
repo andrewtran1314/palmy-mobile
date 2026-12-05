@@ -76,8 +76,10 @@ public actor AIJobQueue {
 
         do {
             let locale = Locale(identifier: item.language ?? "vi")
+            let knownTags = ((try? repo.allTags(limit: 40)) ?? []).map(\.name)
             let result = try await provider.extract(text: item.rawText, locale: locale,
-                                                    source: item.source)
+                                                    source: item.source,
+                                                    knownTags: knownTags)
             let (fields, status) = validator.validate(result, now: now)
 
             let run = ExtractionRun(id: UUID(), createdAt: now, updatedAt: now,
@@ -93,15 +95,20 @@ public actor AIJobQueue {
                                confidence: $0.confidence, origin: .ai)
             }
             // setFields replaces all fields — keep user-origin ones
-            // (durationSeconds, originalText) written at capture.
+            // (durationSeconds, originalText, userEdited) written at capture/edit.
             var merged = extracted
-            let kept = ((try? repo.fields(itemId: item.id)) ?? [])
+            let prior = (try? repo.fields(itemId: item.id)) ?? []
+            let kept = prior
                 .filter { $0.origin == .user }
                 .filter { k in !extracted.contains { $0.key == k.key } }
             merged.append(contentsOf: kept)
+            // A user-edited item keeps its title/summary/text; AI may still
+            // add fields and tags.
+            let userEdited = prior.contains { $0.key == "userEdited" }
             // Tidied text only applies to typed/dictated notes.
             var cleaned: String?
-            if let c = result.cleanedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+            if !userEdited,
+               let c = result.cleanedText?.trimmingCharacters(in: .whitespacesAndNewlines),
                !c.isEmpty, c != item.rawText,
                item.source == .text || item.source == .voice {
                 cleaned = c
@@ -114,11 +121,20 @@ public actor AIJobQueue {
                 }
             }
             try await repo.setFields(itemId: item.id, merged)
-            try await repo.setAITags(itemId: item.id, names: result.tags,
+            // Tags the user dismissed never come back.
+            let dismissed = Set((prior.first { $0.key == "dismissedTags" }?.value ?? "")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+            let tagNames = result.tags.filter {
+                !dismissed.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            }
+            try await repo.setAITags(itemId: item.id, names: tagNames,
                                      deviceId: item.deviceId, now: now)
             item.kind = result.kind
-            item.title = result.title
-            item.summary = cleaned ?? result.summary
+            if !userEdited {
+                item.title = result.title
+                item.summary = cleaned ?? result.summary
+            }
             item.language = result.language
             item.status = status
             item.updatedAt = now

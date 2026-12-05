@@ -100,6 +100,60 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    /// Soft-delete an item together with its reminders and attachments.
+    /// Returns the tombstone timestamp — pass it to `restore` to undo.
+    @discardableResult
+    public func softDeleteCascade(id: UUID, now: Date = Date()) throws -> Date {
+        try db.queue.write { db in
+            if var item = try Item.fetchOne(db, key: id) {
+                item.deletedAt = now
+                try item.update(db)
+            }
+            var reminders = try Reminder
+                .filter(Column("itemId") == id && Column("deletedAt") == nil)
+                .fetchAll(db)
+            for i in reminders.indices {
+                reminders[i].deletedAt = now
+                try reminders[i].update(db)
+            }
+            var attachments = try Attachment
+                .filter(Column("itemId") == id && Column("deletedAt") == nil)
+                .fetchAll(db)
+            for i in attachments.indices {
+                attachments[i].deletedAt = now
+                try attachments[i].update(db)
+            }
+            try db.execute(sql: "DELETE FROM itemSearch WHERE itemId = ?", arguments: [id])
+            return now
+        }
+    }
+
+    /// Undo of `softDeleteCascade` — restores the item and the rows it
+    /// tombstoned at `deletedSince`.
+    public func restore(id: UUID, deletedSince: Date) throws {
+        try db.queue.write { db in
+            if var item = try Item.fetchOne(db, key: id) {
+                item.deletedAt = nil
+                try item.update(db)
+            }
+            var reminders = try Reminder
+                .filter(Column("itemId") == id && Column("deletedAt") != nil)
+                .fetchAll(db)
+            for i in reminders.indices where reminders[i].deletedAt! >= deletedSince {
+                reminders[i].deletedAt = nil
+                try reminders[i].update(db)
+            }
+            var attachments = try Attachment
+                .filter(Column("itemId") == id && Column("deletedAt") != nil)
+                .fetchAll(db)
+            for i in attachments.indices where attachments[i].deletedAt! >= deletedSince {
+                attachments[i].deletedAt = nil
+                try attachments[i].update(db)
+            }
+            try updateSearchIndex(itemId: id, db: db)
+        }
+    }
+
     public func deleteAllData() throws -> [String] {
         try db.queue.write { db in
             let paths = try String.fetchAll(db, sql: "SELECT localPath FROM attachment")
@@ -183,6 +237,130 @@ public struct ItemRepository: Sendable {
                 try link.update(db)
             }
             try updateSearchIndex(itemId: itemId, db: db)
+        }
+    }
+
+    /// Item's live tag links with the tag — for the detail Tags row (origin
+    /// matters: AI suggestions vs user tags).
+    public func itemTagLinks(itemId: UUID) throws -> [(link: ItemTag, tag: Tag)] {
+        try db.queue.read { db in
+            let links = try ItemTag
+                .filter(Column("itemId") == itemId && Column("deletedAt") == nil)
+                .fetchAll(db)
+            var out: [(ItemTag, Tag)] = []
+            for link in links {
+                if let tag = try Tag.fetchOne(db, key: link.tagId), tag.deletedAt == nil {
+                    out.append((link, tag))
+                }
+            }
+            return out.sorted { $0.1.name < $1.1.name }
+        }
+    }
+
+    /// User accepted an AI-suggested tag — it becomes a user tag.
+    public func keepTag(itemId: UUID, tagId: UUID, now: Date = Date()) throws {
+        try db.queue.write { db in
+            if var link = try ItemTag
+                .filter(Column("itemId") == itemId && Column("tagId") == tagId
+                        && Column("deletedAt") == nil)
+                .fetchOne(db) {
+                link.origin = .user
+                link.updatedAt = now
+                try link.update(db)
+            }
+        }
+    }
+
+    /// User dismissed an AI suggestion — the link is soft-deleted and the tag
+    /// name is remembered in the item's `dismissedTags` field so re-extraction
+    /// won't bring it back.
+    public func dismissTag(itemId: UUID, tagId: UUID, name: String,
+                           deviceId: String, now: Date = Date()) throws {
+        try removeTag(itemId: itemId, tagId: tagId, now: now)
+        let existing = (try fields(itemId: itemId))
+            .first { $0.key == "dismissedTags" }
+        var names = Set((existing?.value ?? "")
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        names.insert(name.lowercased())
+        var f = existing ?? ExtractedField(
+            id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+            deviceId: deviceId, itemId: itemId, key: "dismissedTags",
+            value: "", valueType: .text, confidence: 1, origin: .user)
+        f.value = names.sorted().joined(separator: ",")
+        f.updatedAt = now
+        if existing != nil {
+            var all = try fields(itemId: itemId)
+            if let i = all.firstIndex(where: { $0.id == f.id }) { all[i] = f }
+            try setFields(itemId: itemId, all)
+        } else {
+            try setFields(itemId: itemId, fields(itemId: itemId) + [f])
+        }
+    }
+
+    /// Rename a tag; if a tag with the new name exists, merge all links into
+    /// it and retire the old tag.
+    public func renameTag(tagId: UUID, to newName: String,
+                          deviceId: String, now: Date = Date()) throws {
+        let normalized = newName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+        try db.queue.write { db in
+            guard var tag = try Tag.fetchOne(db, key: tagId) else { return }
+            if var existing = try Tag
+                .filter(Column("name") == normalized && Column("deletedAt") == nil)
+                .fetchOne(db), existing.id != tagId {
+                // Merge: move live links to the existing tag.
+                var links = try ItemTag
+                    .filter(Column("tagId") == tagId && Column("deletedAt") == nil)
+                    .fetchAll(db)
+                for i in links.indices {
+                    let dup = try ItemTag
+                        .filter(Column("itemId") == links[i].itemId
+                                && Column("tagId") == existing.id
+                                && Column("deletedAt") == nil)
+                        .fetchOne(db) != nil
+                    if dup {
+                        links[i].deletedAt = now
+                    } else {
+                        links[i].tagId = existing.id
+                    }
+                    links[i].updatedAt = now
+                    try links[i].update(db)
+                    try updateSearchIndex(itemId: links[i].itemId, db: db)
+                }
+                existing.updatedAt = now
+                try existing.update(db)
+                tag.deletedAt = now
+                tag.updatedAt = now
+                try tag.update(db)
+            } else {
+                tag.name = normalized
+                tag.updatedAt = now
+                try tag.update(db)
+                let ids = try UUID.fetchAll(db, sql: """
+                    SELECT itemId FROM itemTag WHERE tagId = ? AND deletedAt IS NULL
+                    """, arguments: [tagId])
+                for id in ids { try updateSearchIndex(itemId: id, db: db) }
+            }
+        }
+    }
+
+    /// Remove a tag from every item and retire it.
+    public func deleteTag(tagId: UUID, now: Date = Date()) throws {
+        try db.queue.write { db in
+            var links = try ItemTag
+                .filter(Column("tagId") == tagId && Column("deletedAt") == nil)
+                .fetchAll(db)
+            for i in links.indices {
+                links[i].deletedAt = now
+                links[i].updatedAt = now
+                try links[i].update(db)
+                try updateSearchIndex(itemId: links[i].itemId, db: db)
+            }
+            if var tag = try Tag.fetchOne(db, key: tagId) {
+                tag.deletedAt = now
+                tag.updatedAt = now
+                try tag.update(db)
+            }
         }
     }
 

@@ -11,7 +11,7 @@ final class StubExtractionProvider: ExtractionProvider, @unchecked Sendable {
     var results: [Result<ExtractionResult, Error>] = []
     var calls = 0
 
-    func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
         calls += 1
         let r = results.isEmpty ? .failure(ProviderError.server(status: 500)) : results.removeFirst()
         return try r.get()
@@ -180,6 +180,58 @@ final class QueueTests: XCTestCase {
         await queue.drain()
         let fields = try await repo.fields(itemId: item.id)
         XCTAssertEqual(fields.first { $0.key == "durationSeconds" }?.value, "12")
+    }
+
+    func testUserEditedKeepsTitleSummaryButGetsTagsAndFields() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(ExtractionResult(
+            schemaVersion: 1, kind: .note, title: "AI title",
+            summary: "ai summary", language: "vi",
+            fields: [FieldDraft(key: "dueDate", value: "2030-01-01",
+                                valueType: .date, confidence: 0.95)],
+            tags: ["bills"], cleanedText: "rewritten"))]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        var item = makeItem(rawText: "my edited body")
+        item.source = .text
+        item.title = "My title"
+        item.summary = "my edited body"
+        try await repo.insert(item, attachments: [])
+        try await repo.setFields(itemId: item.id, [
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: "dev", itemId: item.id, key: "userEdited",
+                           value: "1", valueType: .text, confidence: 1, origin: .user)
+        ])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.title, "My title")
+        XCTAssertEqual(saved?.summary, "my edited body")
+        let fields = try await repo.fields(itemId: item.id)
+        XCTAssertNotNil(fields.first { $0.key == "dueDate" })
+        XCTAssertNotNil(fields.first { $0.key == "userEdited" })
+        let tags = try await repo.tags(itemId: item.id)
+        XCTAssertEqual(tags.map(\.name), ["bills"])
+    }
+
+    func testDismissedTagNotReaddedByExtraction() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(ExtractionResult(
+            schemaVersion: 1, kind: .note, title: "t", summary: "s",
+            language: "vi", fields: [], tags: ["oldtag", "newtag"]))]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeItem()
+        try await repo.insert(item, attachments: [])
+        try await repo.setFields(itemId: item.id, [
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: "dev", itemId: item.id, key: "dismissedTags",
+                           value: "oldtag", valueType: .text, confidence: 1, origin: .user)
+        ])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let tags = try await repo.tags(itemId: item.id)
+        XCTAssertEqual(tags.map(\.name), ["newtag"])
     }
 
     private func jobFor(itemId: UUID, repo: ItemRepository) async throws -> AIJob {

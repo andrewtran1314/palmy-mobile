@@ -11,6 +11,8 @@ final class ItemDetailViewModel {
     private(set) var fields: [ExtractedField] = []
     private(set) var attachments: [Attachment] = []
     private(set) var reminders: [Reminder] = []
+    /// Live tag links with their tag — AI-origin ones render as suggestions.
+    private(set) var tagLinks: [(link: ItemTag, tag: Tag)] = []
 
     private let db: PalmyDatabase
     private let repo: ItemRepository
@@ -31,23 +33,34 @@ final class ItemDetailViewModel {
 
     func start() {
         let itemId = item.id
-        let observation = ValueObservation.tracking { d -> (Item?, [ExtractedField], [Attachment], [Reminder]) in
+        let observation = ValueObservation.tracking { d -> (Item?, [ExtractedField], [Attachment], [Reminder], [(ItemTag, Tag)]) in
             let item = try Item.fetchOne(d, key: itemId)
             let fields = try ExtractedField.filter(Column("itemId") == itemId && Column("deletedAt") == nil)
                 .order(Column("createdAt")).fetchAll(d)
             let attachments = try Attachment.filter(Column("itemId") == itemId && Column("deletedAt") == nil).fetchAll(d)
             let reminders = try Reminder.filter(Column("itemId") == itemId && Column("deletedAt") == nil).fetchAll(d)
-            return (item, fields, attachments, reminders)
+            let links = try ItemTag
+                .filter(Column("itemId") == itemId && Column("deletedAt") == nil)
+                .fetchAll(d)
+            var tagLinks: [(ItemTag, Tag)] = []
+            for link in links {
+                if let tag = try Tag.fetchOne(d, key: link.tagId), tag.deletedAt == nil {
+                    tagLinks.append((link, tag))
+                }
+            }
+            return (item, fields, attachments, reminders,
+                    tagLinks.sorted { $0.1.name < $1.1.name })
         }
         cancellable = observation.start(in: db.queue, scheduling: .async(onQueue: .main),
                                         onError: { NSLog("ItemDetailViewModel observation error: \($0)") },
                                         onChange: { [weak self] snapshot in
             guard let self else { return }
-            let (item, fields, attachments, reminders) = snapshot
+            let (item, fields, attachments, reminders, tagLinks) = snapshot
             if let item { self.item = item }
             self.fields = fields
             self.attachments = attachments
             self.reminders = reminders
+            self.tagLinks = tagLinks
         })
     }
 
@@ -56,7 +69,8 @@ final class ItemDetailViewModel {
     }
 
     /// Keys the app writes for its own bookkeeping — never rendered as rows.
-    static let internalKeys: Set<String> = ["durationSeconds", "originalText"]
+    static let internalKeys: Set<String> = ["durationSeconds", "originalText",
+                                           "userEdited", "dismissedTags"]
 
     /// Rows shown in the card — the amount and vendor already appear in the header.
     var displayRows: [(field: ExtractedField, needsCheck: Bool)] {
@@ -267,7 +281,54 @@ final class ItemDetailViewModel {
     }
 
     func delete() async throws {
-        try repo.softDelete(id: item.id)
+        try repo.softDeleteCascade(id: item.id)
+    }
+
+    // MARK: - editing
+
+    var userEdited: Bool { fields.contains { $0.key == "userEdited" } }
+
+    /// Save the editor sheet: title + body become the item's content, and the
+    /// `userEdited` flag stops the AI queue from overwriting them.
+    func saveEditedContent(title: String, body: String) async throws {
+        var patched = item
+        patched.title = NoteFormatter.title(title)
+        patched.rawText = body
+        patched.summary = body
+        patched.updatedAt = now()
+        var f = fields.filter { $0.key != "userEdited" }
+        f.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(),
+                                deletedAt: nil, deviceId: item.deviceId,
+                                itemId: item.id, key: "userEdited", value: "1",
+                                valueType: .text, confidence: 1, origin: .user))
+        try repo.setFields(itemId: item.id, f)
+        try repo.update(patched)
+        try await repo.reindex(itemId: item.id)
+        item = patched
+    }
+
+    // MARK: - tags
+
+    func addTag(name: String) async throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard trimmed.count >= 1, trimmed.count <= 24 else { return }
+        try repo.addTag(itemId: item.id, name: trimmed, origin: .user,
+                        deviceId: item.deviceId, now: now())
+    }
+
+    func removeTag(tagId: UUID) async throws {
+        try repo.removeTag(itemId: item.id, tagId: tagId, now: now())
+    }
+
+    /// ✓ on a suggested (AI) tag — it becomes a user tag.
+    func keepTag(tagId: UUID) async throws {
+        try repo.keepTag(itemId: item.id, tagId: tagId, now: now())
+    }
+
+    /// × on a suggested tag — soft-delete the link and remember the name.
+    func dismissTag(_ link: ItemTag, name: String) async throws {
+        try repo.dismissTag(itemId: item.id, tagId: link.tagId, name: name,
+                            deviceId: item.deviceId, now: now())
     }
 
     func retry() async throws { /* wired by caller to AIJobQueue */ }

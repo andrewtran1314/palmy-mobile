@@ -23,7 +23,9 @@ public enum ProviderError: Error, Sendable {
 }
 
 public protocol ExtractionProvider: Sendable {
-    func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult
+    /// `knownTags` biases the model toward the user's existing tags.
+    func extract(text: String, locale: Locale, source: ItemSource?,
+                 knownTags: [String]) async throws -> ExtractionResult
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery
     func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft
 }
@@ -34,6 +36,12 @@ public struct OCRResult: Sendable, Equatable {
     public init(text: String, confidence: Double) {
         self.text = text
         self.confidence = confidence
+    }
+}
+
+public extension ExtractionProvider {
+    func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
+        try await extract(text: text, locale: locale, source: source, knownTags: [])
     }
 }
 
@@ -79,9 +87,11 @@ public struct ProxyExtractionProvider: ExtractionProvider {
         self.session = session
     }
 
-    public func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
+    public func extract(text: String, locale: Locale, source: ItemSource?,
+                        knownTags: [String] = []) async throws -> ExtractionResult {
         var body: [String: Any] = ["text": text, "locale": locale.identifier]
         if let source { body["source"] = source.rawValue }
+        if !knownTags.isEmpty { body["knownTags"] = knownTags }
         let data = try await post("/v1/extract", body: body)
         do {
             return try JSONDecoder().decode(ExtractionResult.self, from: data)

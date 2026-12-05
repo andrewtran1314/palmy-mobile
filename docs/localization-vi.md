@@ -333,3 +333,18 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Back up your items and restore them on a new iPhone.` | Sao lưu các mục của bạn và khôi phục trên iPhone mới. |
 | `When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.` | Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục. |
 | `Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.` | Xóa mọi thứ trên iPhone này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản. |
+## Note editing & tags (v9)
+
+| Key | Vietnamese |
+|---|---|
+| `Edit` | Sửa |
+| `Add tag…` | Thêm thẻ… |
+| `Add tag` | Thêm thẻ |
+| `Title` | Tiêu đề |
+| `Create “%@”` | Tạo “%@” |
+| `Remove tag?` | Xoá thẻ? |
+| `Remove “%@”` | Xoá “%@” |
+| `Show more` | Xem thêm |
+| `Show less` | Thu gọn |
+| `Edit note` | Sửa ghi chú |
+| `Search tags` | Tìm thẻ |

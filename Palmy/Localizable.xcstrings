@@ -167,6 +167,38 @@
         }
       }
     },
+    "Add tag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add tag"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm thẻ"
+          }
+        }
+      }
+    },
+    "Add tag…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add tag…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm thẻ…"
+          }
+        }
+      }
+    },
     "Added %@": {
       "localizations": {
         "en": {
@@ -333,6 +365,57 @@
         }
       }
     },
+    "Back up your items and restore them on a new iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up your items and restore them on a new iPhone."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao lưu các mục của bạn và khôi phục trên iPhone mới."
+          }
+        }
+      }
+    },
+    "Backed up to Palmy Cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backed up to Palmy Cloud"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao lưu lên Palmy Cloud"
+          }
+        }
+      }
+    },
+    "Backed up to Palmy Cloud · synced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backed up to Palmy Cloud · synced"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao lưu lên Palmy Cloud · đồng bộ"
+          }
+        }
+      }
+    },
     "Bill": {
       "localizations": {
         "vi": {
@@ -399,6 +482,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Huỷ"
+          }
+        }
+      }
+    },
+    "Capture": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi lại"
           }
         }
       }
@@ -573,6 +672,23 @@
         }
       }
     },
+    "Continue with Google": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue with Google"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục với Google"
+          }
+        }
+      }
+    },
     "Copy text": {
       "localizations": {
         "vi": {
@@ -613,6 +729,22 @@
         }
       }
     },
+    "Create “%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create “%@”"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo “%@”"
+          }
+        }
+      }
+    },
     "Custom range…": {
       "localizations": {
         "vi": {
@@ -639,6 +771,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xoá"
+          }
+        }
+      }
+    },
+    "Delete account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete account"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản"
           }
         }
       }
@@ -689,6 +838,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xoá mục này?"
+          }
+        }
+      }
+    },
+    "Delete your account?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete your account?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa tài khoản của bạn?"
+          }
+        }
+      }
+    },
+    "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa mọi thứ trên iPhone này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản."
+          }
+        }
+      }
+    },
+    "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên iPhone này vẫn giữ nguyên."
           }
         }
       }
@@ -853,6 +1053,22 @@
         }
       }
     },
+    "Edit note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit note"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa ghi chú"
+          }
+        }
+      }
+    },
     "Edit reminder": {
       "localizations": {
         "vi": {
@@ -939,6 +1155,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Từ"
+          }
+        }
+      }
+    },
+    "Ghi lại": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi lại"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi lại"
           }
         }
       }
@@ -1499,6 +1731,23 @@
         }
       }
     },
+    "Offline — will sync later": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline — will sync later"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngoại tuyến — sẽ đồng bộ sau"
+          }
+        }
+      }
+    },
     "Open": {
       "localizations": {
         "vi": {
@@ -1545,6 +1794,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mở phần ghi chú. Thêm ảnh hoặc tệp bên trong."
+          }
+        }
+      }
+    },
+    "Or type here…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Or type here…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoặc gõ ở đây…"
           }
         }
       }
@@ -2003,6 +2268,38 @@
         }
       }
     },
+    "Remove tag?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove tag?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá thẻ?"
+          }
+        }
+      }
+    },
+    "Remove “%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@”"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xoá “%@”"
+          }
+        }
+      }
+    },
     "Results": {
       "localizations": {
         "vi": {
@@ -2243,6 +2540,38 @@
         }
       }
     },
+    "Show less": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show less"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thu gọn"
+          }
+        }
+      }
+    },
+    "Show more": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem thêm"
+          }
+        }
+      }
+    },
     "Show original text": {
       "localizations": {
         "vi": {
@@ -2259,6 +2588,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chỉ hiện mục có đủ các thẻ đã chọn"
+          }
+        }
+      }
+    },
+    "Sign out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng xuất"
+          }
+        }
+      }
+    },
+    "Sign out locally": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out locally"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng xuất"
+          }
+        }
+      }
+    },
+    "Signing in…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing in…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đăng nhập…"
           }
         }
       }
@@ -2323,12 +2703,45 @@
         }
       }
     },
+    "Syncing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đồng bộ…"
+          }
+        }
+      }
+    },
     "Tag %@": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Thẻ %@"
+          }
+        }
+      }
+    },
+    "Talk or type — I'll keep it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk or type — I'll keep it."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nói hoặc gõ — mình giữ giúp."
           }
         }
       }
@@ -2349,6 +2762,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chạm để đọc, giữ để nói"
+          }
+        }
+      }
+    },
+    "Tap to talk": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to talk"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để nói"
+          }
+        }
+      }
+    },
+    "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Bản gốc luôn nằm trên iPhone này. Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
           }
         }
       }
@@ -2409,6 +2855,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giờ"
+          }
+        }
+      }
+    },
+    "Title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiêu đề"
           }
         }
       }
@@ -2685,6 +3147,23 @@
         }
       }
     },
+    "When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
+          }
+        }
+      }
+    },
     "Yes": {
       "localizations": {
         "vi": {
@@ -2861,261 +3340,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "chuyến đi"
-          }
-        }
-      }
-    },
-    "Continue with Google": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue with Google"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tiếp tục với Google"
-          }
-        }
-      }
-    },
-    "Signing in…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signing in…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang đăng nhập…"
-          }
-        }
-      }
-    },
-    "Syncing…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Syncing…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang đồng bộ…"
-          }
-        }
-      }
-    },
-    "Offline — will sync later": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Offline — will sync later"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ngoại tuyến — sẽ đồng bộ sau"
-          }
-        }
-      }
-    },
-    "Backed up to Palmy Cloud": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backed up to Palmy Cloud"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã sao lưu lên Palmy Cloud"
-          }
-        }
-      }
-    },
-    "Backed up to Palmy Cloud · synced": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backed up to Palmy Cloud · synced"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã sao lưu lên Palmy Cloud · đồng bộ"
-          }
-        }
-      }
-    },
-    "Sign out": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign out"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đăng xuất"
-          }
-        }
-      }
-    },
-    "Delete account": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete account"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa tài khoản"
-          }
-        }
-      }
-    },
-    "Delete your account?": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete your account?"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa tài khoản của bạn?"
-          }
-        }
-      }
-    },
-    "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên iPhone này vẫn giữ nguyên."
-          }
-        }
-      }
-    },
-    "Back up your items and restore them on a new iPhone.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back up your items and restore them on a new iPhone."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sao lưu các mục của bạn và khôi phục trên iPhone mới."
-          }
-        }
-      }
-    },
-    "When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
-          }
-        }
-      }
-    },
-    "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa mọi thứ trên iPhone này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản."
-          }
-        }
-      }
-    },
-    "Sign out locally": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign out locally"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đăng xuất"
-          }
-        }
-      }
-    },
-    "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Bản gốc luôn nằm trên iPhone này. Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
           }
         }
       }

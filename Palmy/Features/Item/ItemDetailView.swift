@@ -20,6 +20,9 @@ struct ItemDetailView: View {
     @State private var confirmDelete = false
     @State private var remindSheet = false
     @State private var showAddDate = false
+    @State private var showEdit = false
+    @State private var showAddTag = false
+    @State private var tagPendingRemove: Tag?
 
     var body: some View {
         ScrollView {
@@ -50,6 +53,8 @@ struct ItemDetailView: View {
                         }
                     }
                     Menu {
+                        Button("Edit") { showEdit = true }
+                        Button("Add tag…") { showAddTag = true }
                         Button("Copy text") {
                             UIPasteboard.general.string = viewModel.item.rawText.isEmpty
                                 ? viewModel.item.title : viewModel.item.rawText
@@ -57,6 +62,8 @@ struct ItemDetailView: View {
                         Button("Retry reading") {
                             Task { try? await env.queue.enqueueExtract(itemId: viewModel.item.id); await env.queue.drain() }
                         }
+                        Divider()
+                        Button("Delete", role: .destructive) { confirmDelete = true }
                     } label: {
                         Image(systemName: "ellipsis.circle").font(.system(size: 16, weight: .medium))
                     }
@@ -105,6 +112,29 @@ struct ItemDetailView: View {
                 }
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showEdit) {
+            NoteEditSheet(
+                title: viewModel.item.title,
+                body: viewModel.bodyText ?? viewModel.item.rawText) { title, body in
+                    Task { try? await viewModel.saveEditedContent(title: title, body: body) }
+                }
+        }
+        .sheet(isPresented: $showAddTag) {
+            AddTagSheet(
+                allTagNames: (try? env.repo.allTags(limit: 200).map(\.name)) ?? [],
+                onItem: Set(viewModel.tagLinks.map { $0.tag.name })) { name in
+                    Task { try? await viewModel.addTag(name: name) }
+                }
+        }
+        .confirmationDialog("Remove tag?", isPresented: Binding(
+            get: { tagPendingRemove != nil },
+            set: { if !$0 { tagPendingRemove = nil } }), titleVisibility: .visible) {
+            if let tag = tagPendingRemove {
+                Button("Remove “\(tag.name)”", role: .destructive) {
+                    Task { try? await viewModel.removeTag(tagId: tag.id) }
+                }
+            }
         }
         .confirmationDialog("Delete this item?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -179,7 +209,7 @@ struct ItemDetailView: View {
                     Text(viewModel.item.summary.isEmpty ? kindTitle : viewModel.item.summary)
                         .font(PalmyFont.footnote)
                         .foregroundStyle(PalmyTheme.fgMuted)
-                    Text(viewModel.item.title)
+                    Text(NoteFormatter.title(viewModel.item.title))
                         .font(PalmyFont.headline)
                         .foregroundStyle(PalmyTheme.fg)
                     HStack(spacing: 6) {
@@ -206,13 +236,21 @@ struct ItemDetailView: View {
             Perforation()
                 .padding(.vertical, 14)
             if let body = viewModel.bodyText {
-                Text(body)
-                    .font(PalmyFont.body)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 10)
+                HStack(alignment: .top, spacing: 0) {
+                    FormattedBody(text: body)
+                    Button { showEdit = true } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 14))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit note")
+                }
+                .padding(.bottom, 10)
             }
+            tagsRow
             tidiedBlock
             ForEach(viewModel.displayRows, id: \.field.id) { row in
                 Button { editingField = row.field } label: {
@@ -355,6 +393,44 @@ struct ItemDetailView: View {
         case .note: return String(localized: "Note")
         case .photo: return String(localized: "Photo")
         case .other: return String(localized: "Item")
+        }
+    }
+
+    /// Chips for the item's tags; AI suggestions dashed with ✓/×, "+ Add tag"
+    /// opens the search sheet. Tapping a user tag offers Remove.
+    @ViewBuilder private var tagsRow: some View {
+        if !viewModel.tagLinks.isEmpty || true {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(viewModel.tagLinks, id: \.link.id) { link, tag in
+                        if link.origin == .ai {
+                            TagChip(name: tag.name, suggested: true,
+                                    onKeep: { Task { try? await viewModel.keepTag(tagId: tag.id) } },
+                                    onDismiss: {
+                                        Task { try? await viewModel.dismissTag(link, name: tag.name) }
+                                    })
+                        } else {
+                            TagChip(name: tag.name, suggested: false,
+                                    onTap: { tagPendingRemove = tag })
+                        }
+                    }
+                    Button { showAddTag = true } label: {
+                        HStack(spacing: 4) {
+                            PalmyIcon(.add, size: 12)
+                            Text("Add tag")
+                                .font(.system(size: 12))
+                        }
+                        .foregroundStyle(PalmyTheme.accent)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .overlay(Capsule().strokeBorder(PalmyTheme.accent.opacity(0.5),
+                                                        lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add tag")
+                }
+                .padding(.vertical, 4)
+            }
+            .padding(.bottom, 6)
         }
     }
 

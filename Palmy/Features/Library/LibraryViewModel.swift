@@ -126,7 +126,7 @@ final class LibraryViewModel {
     func start() {
         let observation = ValueObservation.tracking { d -> ([Item], [ExtractedField], [Attachment], [ItemTag], [Tag]) in
             let items = try Item
-                .filter(Column("deletedAt") == nil)
+                .filter(Column("deletedAt") == nil && Column("duplicateOf") == nil)
                 .order(Column("createdAt").desc).fetchAll(d)
             let fields = try ExtractedField.filter(Column("deletedAt") == nil).fetchAll(d)
             let attachments = try Attachment
@@ -159,7 +159,7 @@ final class LibraryViewModel {
                 }
                 let sorted = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
                 self.allTagCounts = sorted.map { ($0.key, $0.value) }
-                self.topTags = sorted.prefix(8).map(\.key)
+                self.topTags = sorted.prefix(5).map(\.key)
                 var kc: [ItemKind: Int] = [:]
                 for item in items { kc[item.kind, default: 0] += 1 }
                 self.kindCounts = kc
@@ -263,6 +263,16 @@ final class LibraryViewModel {
             if let d = fields.value(key)?.parsedDate { return d }
         }
         return item.createdAt
+    }
+
+    /// 2-line plain preview for rows: formatter output, or the raw snippet
+    /// while searching.
+    func preview(_ item: Item) -> String? {
+        if let s = snippet(item) { return s }
+        let text = item.summary.isEmpty ? item.rawText : item.summary
+        guard !text.isEmpty else { return nil }
+        let p = NoteFormatter.previewWithMarkers(from: text)
+        return p.isEmpty ? nil : p
     }
 
     /// Snippet from rawText around the first query-term match.

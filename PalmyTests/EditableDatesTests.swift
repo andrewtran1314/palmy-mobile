@@ -6,7 +6,7 @@ import PalmyCore
 
 private struct DraftProvider: ExtractionProvider {
     let draft: ReminderDraft
-    func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
         throw ProviderError.offline
     }
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {

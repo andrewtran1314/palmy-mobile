@@ -528,16 +528,21 @@ struct LibraryView: View {
                 let tags = viewModel.tagsByItem[item.id] ?? []
                 if !tags.isEmpty {
                     HStack(spacing: 6) {
-                        ForEach(tags.prefix(3), id: \.id) { tag in
+                        ForEach(tags.prefix(2), id: \.id) { tag in
                             Text(tag.name)
                                 .font(.system(size: 12))
                                 .foregroundStyle(PalmyTheme.fg)
                                 .padding(.horizontal, 8).padding(.vertical, 2)
                                 .background(PalmyTheme.accentSoft, in: Capsule())
                         }
+                        if tags.count > 2 {
+                            Text("+\(tags.count - 2)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
                     }
                 }
-                if let snip = viewModel.snippet(item) {
+                if let snip = viewModel.preview(item) {
                     Text(highlighted(snip))
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
@@ -583,7 +588,7 @@ struct LibraryView: View {
             let route = viewModel.route(item)
             if route != item.title || !route.isEmpty { return route }
         }
-        if !item.title.isEmpty { return item.title }
+        if !item.title.isEmpty { return NoteFormatter.title(item.title) }
         switch item.kind {
         case .bill, .receipt: return String(localized: "Bill")
         case .travel: return String(localized: "Trip")
