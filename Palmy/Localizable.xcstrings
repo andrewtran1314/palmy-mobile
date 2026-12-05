@@ -1192,7 +1192,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar como lista"
+            "value": "Hiển thị dạng danh sách"
           }
         }
       }
@@ -1202,7 +1202,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar grade de arquivos"
+            "value": "Hiển thị lưới tệp"
           }
         }
       }
@@ -1212,7 +1212,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selecionar"
+            "value": "Chọn"
           }
         }
       }
@@ -1222,7 +1222,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Carregar mais"
+            "value": "Tải thêm"
           }
         }
       }
@@ -1232,7 +1232,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscas recentes"
+            "value": "Tìm kiếm gần đây"
           }
         }
       }
@@ -1242,7 +1242,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tags principais"
+            "value": "Thẻ phổ biến"
           }
         }
       }
@@ -1252,7 +1252,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipos"
+            "value": "Loại"
           }
         }
       }
@@ -1262,7 +1262,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 selecionado"
+            "value": "Đã chọn 1"
           }
         }
       }
@@ -1272,7 +1272,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld selecionados"
+            "value": "Đã chọn %lld"
           }
         }
       }
@@ -1292,7 +1292,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Assinaturas"
+            "value": "Gói đăng ký"
           }
         }
       }
@@ -1302,7 +1302,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adicione os serviços que você paga — Palmy avisa antes da renovação."
+            "value": "Thêm các dịch vụ bạn trả tiền — Palmy sẽ nhắc trước khi gia hạn."
           }
         }
       }
@@ -1312,7 +1312,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renovando em breve"
+            "value": "Sắp gia hạn"
           }
         }
       }
@@ -1322,7 +1322,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Períodos de teste"
+            "value": "Đang dùng thử"
           }
         }
       }
@@ -1332,7 +1332,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ativas"
+            "value": "Đang hoạt động"
           }
         }
       }
@@ -1342,7 +1342,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Canceladas"
+            "value": "Đã hủy"
           }
         }
       }
@@ -1352,7 +1352,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "teste termina "
+            "value": "hết dùng thử "
           }
         }
       }
@@ -1362,7 +1362,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "/ mês"
+            "value": "/ tháng"
           }
         }
       }
@@ -1372,7 +1372,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "/ ano"
+            "value": "/ năm"
           }
         }
       }
@@ -1382,7 +1382,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "semana"
+            "value": "tuần"
           }
         }
       }
@@ -1392,7 +1392,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld semanas"
+            "value": "%lld tuần"
           }
         }
       }
@@ -1402,7 +1402,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "mês"
+            "value": "tháng"
           }
         }
       }
@@ -1412,7 +1412,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld meses"
+            "value": "%lld tháng"
           }
         }
       }
@@ -1422,7 +1422,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ano"
+            "value": "năm"
           }
         }
       }
@@ -1432,7 +1432,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld anos"
+            "value": "%lld năm"
           }
         }
       }
@@ -1442,7 +1442,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Marcar como cancelada"
+            "value": "Đánh dấu đã hủy"
           }
         }
       }
@@ -1452,7 +1452,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adicionar assinatura"
+            "value": "Thêm gói đăng ký"
           }
         }
       }
@@ -1462,7 +1462,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Editar assinatura"
+            "value": "Sửa gói đăng ký"
           }
         }
       }
@@ -1472,7 +1472,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nome"
+            "value": "Tên"
           }
         }
       }
@@ -1482,7 +1482,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Moeda"
+            "value": "Tiền tệ"
           }
         }
       }
@@ -1492,7 +1492,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciclo"
+            "value": "Chu kỳ"
           }
         }
       }
@@ -1502,7 +1502,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Semana"
+            "value": "Tuần"
           }
         }
       }
@@ -1512,7 +1512,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mês"
+            "value": "Tháng"
           }
         }
       }
@@ -1522,7 +1522,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ano"
+            "value": "Năm"
           }
         }
       }
@@ -1532,7 +1532,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "A cada "
+            "value": "Mỗi "
           }
         }
       }
@@ -1542,7 +1542,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Próxima renovação"
+            "value": "Gia hạn tiếp theo"
           }
         }
       }
@@ -1552,7 +1552,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teste grátis"
+            "value": "Dùng thử miễn phí"
           }
         }
       }
@@ -1562,7 +1562,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teste termina"
+            "value": "Hết dùng thử"
           }
         }
       }
@@ -1572,7 +1572,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lembrar"
+            "value": "Nhắc"
           }
         }
       }
@@ -1582,7 +1582,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 dia antes"
+            "value": "Trước 1 ngày"
           }
         }
       }
@@ -1592,7 +1592,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "3 dias antes"
+            "value": "Trước 3 ngày"
           }
         }
       }
@@ -1602,7 +1602,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "7 dias antes"
+            "value": "Trước 7 ngày"
           }
         }
       }
@@ -1612,7 +1612,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Às "
+            "value": "Lúc "
           }
         }
       }
@@ -1622,7 +1622,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Acompanhar como assinatura"
+            "value": "Theo dõi gói đăng ký"
           }
         }
       }
@@ -1632,7 +1632,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parece uma assinatura — acompanhar?"
+            "value": "Trông giống gói đăng ký — theo dõi không?"
           }
         }
       }
@@ -1847,12 +1847,124 @@
         }
       }
     },
-    "Got %lld photos — I'll read them after you save.": {
+    "Got %lld photos": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Got %lld photo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Got %lld photos"
+                }
+              }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Có %lld ảnh"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Got %lld files": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Got %lld file"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Got %lld files"
+                }
+              }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Có %lld tệp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files"
+                }
+              }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tệp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@ and %@": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Có %lld ảnh — mình sẽ đọc sau khi bạn lưu."
+            "value": "%@ và %@"
+          }
+        }
+      }
+    },
+    "%@ — I'll read them after you save.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — mình sẽ đọc sau khi bạn lưu."
           }
         }
       }

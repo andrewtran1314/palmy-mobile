@@ -110,7 +110,7 @@ struct SubscriptionsView: View {
             if !totals.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(totals.enumerated()), id: \.offset) { _, t in
-                        Text("≈ \(fmt(t.monthly)) \(t.currency) \(String(localized: "/ month")) · \(fmt(t.yearly)) \(t.currency) \(String(localized: "/ year"))")
+                        Text("≈ \(money(t.monthly, t.currency)) \(String(localized: "/ month")) · \(money(t.yearly, t.currency)) \(String(localized: "/ year"))")
                             .font(PalmyFont.footnote)
                             .foregroundStyle(PalmyTheme.fgMuted)
                             .tabular()
@@ -160,7 +160,7 @@ struct SubscriptionsView: View {
                     .font(PalmyFont.body.weight(.semibold))
                     .foregroundStyle(PalmyTheme.fg)
                     .lineLimit(1)
-                Text("\(s.amount) \(s.currency) · \(cycleLabel(s))")
+                Text("\(money(Decimal(string: s.amount) ?? 0, s.currency)) · \(cycleLabel(s))")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
             }
@@ -201,11 +201,10 @@ struct SubscriptionsView: View {
         Locale.current.currency?.identifier ?? "USD"
     }
 
-    private func fmt(_ d: Decimal) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.maximumFractionDigits = 0
-        return f.string(from: d as NSDecimalNumber) ?? "\(d)"
+    /// Locale-aware currency: "260.000 ₫" in vi, "₫260,000" in en.
+    private func money(_ d: Decimal, _ currency: String) -> String {
+        d.formatted(.currency(code: currency)
+            .precision(.fractionLength(0...2)))
     }
 
     private func reload() {

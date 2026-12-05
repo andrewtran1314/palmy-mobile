@@ -852,22 +852,15 @@ struct LibraryView: View {
     /// "Files" grid: 3 square columns of thumbnails, PDF badge, one-line
     /// caption; pinned day headers match the list.
     @ViewBuilder private var filesGrid: some View {
+        let cols = [GridItem(.flexible(), spacing: 8),
+                    GridItem(.flexible(), spacing: 8),
+                    GridItem(.flexible(), spacing: 8)]
         ScrollView {
-            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+            LazyVGrid(columns: cols, spacing: 12, pinnedViews: [.sectionHeaders]) {
                 ForEach(fileGroups, id: \.title) { group in
                     Section {
-                        ForEach(Array(group.rows.indices), id: \.self) { ri in
-                            let row = group.rows[ri]
-                            HStack(spacing: 8) {
-                                ForEach(row, id: \.id) { item in
-                                    gridCell(item)
-                                }
-                                if row.count < 3 {
-                                    Spacer(minLength: 0)
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 8)
+                        ForEach(group.items, id: \.id) { item in
+                            gridCell(item)
                         }
                     } header: {
                         Text(group.title)
@@ -880,45 +873,37 @@ struct LibraryView: View {
                     }
                 }
             }
+            .padding(.horizontal, 8)
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await env.syncNow() }
     }
 
-    /// fileItems grouped by day like the list, chunked into 3-wide rows.
-    private var fileGroups: [(title: String, rows: [[Item]])] {
-        var out: [(String, [[Item]])] = []
-        for g in viewModel.visibleGroups {
+    /// fileItems grouped by day like the list.
+    private var fileGroups: [(title: String, items: [Item])] {
+        viewModel.visibleGroups.compactMap { g in
             let files = g.items.filter {
                 viewModel.thumbnails[$0.id] != nil || viewModel.pdfItemIds.contains($0.id)
             }
-            guard !files.isEmpty else { continue }
-            var rows: [[Item]] = []
-            for chunk in stride(from: 0, to: files.count, by: 3) {
-                rows.append(Array(files[chunk..<Swift.min(chunk + 3, files.count)]))
-            }
-            out.append((g.title, rows))
+            return files.isEmpty ? nil : (g.title, files)
         }
-        return out
     }
 
     @ViewBuilder private func gridCell(_ item: Item) -> some View {
         Button { rowTapped(item) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                ZStack(alignment: .topTrailing) {
-                    if let data = viewModel.thumbnails[item.id],
-                       let img = UIImage(data: data) {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        PalmyTheme.surfaceRaised
+                PalmyTheme.surfaceRaised
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        if let data = viewModel.thumbnails[item.id],
+                           let img = UIImage(data: data) {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFill()
+                        }
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .aspectRatio(1, contentMode: .fill)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(alignment: .topTrailing) {
                     if viewModel.pdfItemIds.contains(item.id) {
                         Text("PDF")

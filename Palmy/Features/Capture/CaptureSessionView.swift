@@ -793,7 +793,7 @@ final class SessionVM {
     }
 
     enum BubbleKind {
-        case note, photos(Int), reminder, clarify
+        case note, photos(photos: Int, files: Int), reminder, clarify
     }
 
     private let env: AppEnvironment
@@ -827,7 +827,7 @@ final class SessionVM {
         if let draft, draft.anchorFieldKey != nil { return .clarify }
         if turns.isEmpty && composer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            images.count + pdfs.count > 0 {
-            return .photos(images.count + pdfs.count)
+            return .photos(photos: images.count, files: pdfs.count)
         }
         return .note
     }
@@ -841,8 +841,20 @@ final class SessionVM {
             return String(localized: "I'll remind you \(date)")
         case .clarify:
             return String(localized: "When is it due?")
-        case .photos(let n):
-            return String(localized: "Got \(n) photos — I'll read them after you save.")
+        case .photos(let photos, let files):
+            var parts: [String] = []
+            if photos > 0 {
+                parts.append(String(localized: "Got \(photos) photos"))
+            }
+            if files > 0 {
+                parts.append(photos > 0
+                    ? String(localized: "\(files) files")
+                    : String(localized: "Got \(files) files"))
+            }
+            let joined = parts.count > 1
+                ? String(localized: "\(parts[0]) and \(parts[1])")
+                : parts[0]
+            return String(localized: "\(joined) — I'll read them after you save.")
         case .note:
             return String(localized: "I'll keep this as a note.")
         }
