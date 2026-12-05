@@ -18,7 +18,8 @@ if grep -q '^PALMY_BUILD_NUMBER' "$LOCAL" 2>/dev/null; then
 else
     echo "PALMY_BUILD_NUMBER = $BUILD_NUM" >> "$LOCAL"
 fi
-echo "build number: $BUILD_NUM  team: $TEAM"
+PREFIX=$(sed -n 's/^PALMY_BUNDLE_PREFIX *= *//p' Config/Base.xcconfig | tr -d ' \n')
+echo "build number: $BUILD_NUM  team: $TEAM  bundle: $PREFIX"
 
 # ExportOptions.plist is generated — the team ID stays in Local.xcconfig.
 mkdir -p build
@@ -32,9 +33,18 @@ cat > build/ExportOptions.plist <<PLIST
 	<key>destination</key>
 	<string>upload</string>
 	<key>signingStyle</key>
-	<string>automatic</string>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Apple Distribution</string>
 	<key>teamID</key>
 	<string>${TEAM}</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>${PREFIX}</key>
+		<string>Palmy AppStore</string>
+		<key>${PREFIX}.share</key>
+		<string>Palmy Share AppStore</string>
+	</dict>
 	<key>uploadSymbols</key>
 	<true/>
 	<key>manageAppVersionAndBuildNumber</key>
@@ -50,8 +60,7 @@ xcodebuild archive \
     -scheme Palmy \
     -configuration Release \
     -destination 'generic/platform=iOS' \
-    -archivePath build/Palmy.xcarchive \
-    -allowProvisioningUpdates
+    -archivePath build/Palmy.xcarchive
 
 xcodebuild -exportArchive \
     -archivePath build/Palmy.xcarchive \

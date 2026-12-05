@@ -7,6 +7,6 @@ PALMY_GOOGLE_SCHEME = com.googleusercontent.apps.199447497137-0i4to12fb0rldm7mp7
 PALMY_TEAM_ID =
 PALMY_BUILD_NUMBER = 1
 // Drives PRODUCT_BUNDLE_IDENTIFIER, the .share extension and the app group.
-PALMY_BUNDLE_PREFIX = com.palmy.app
+PALMY_BUNDLE_PREFIX = com.andrewtran.palmy
 PALMY_APP_GROUP = group.$(PALMY_BUNDLE_PREFIX)
 #include? "Local.xcconfig"
