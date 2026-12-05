@@ -7,6 +7,8 @@ const names = [
   "bill-list-linear", "plane-linear", "document-linear", "notes-linear",
   "check-read-linear", "smartphone-linear", "calendar-linear", "tag-linear",
   "alt-arrow-down-linear", "translation-linear", "lock-keyhole-minimalistic-linear",
+  "soundwave-linear", "chat-round-dots-linear", "magic-stick-3-linear", "chart-2-linear",
+  "history-linear", "card-search-linear", "list-check-linear", "global-linear", "cloud-check-linear",
 ];
 const set = JSON.parse(readFileSync(new URL("../node_modules/@iconify-json/solar/icons.json", import.meta.url)));
 const body = (n) => set.icons[n]?.body ?? body(set.aliases[n].parent);

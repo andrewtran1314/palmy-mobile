@@ -49,7 +49,7 @@ export function Pricing() {
         <article className="relative flex flex-col overflow-hidden rounded-sheet border border-border bg-surface-raised p-6 shadow-float md:p-8">
           <div className="flex items-center gap-3">
             <h3 className="text-xl font-semibold">{plans.plus.name}</h3>
-            <span className="rounded-control bg-accent-soft px-2 py-0.5 text-xs font-semibold">For heavy savers</span>
+            <span className="rounded-control bg-accent-soft px-2 py-0.5 text-xs font-semibold">No limits</span>
           </div>
           <p className="mt-1 text-fg-muted">{plans.plus.blurb}</p>
           <p className="mt-6 font-display text-[2.5rem] leading-none font-bold tabular-nums tracking-tight">

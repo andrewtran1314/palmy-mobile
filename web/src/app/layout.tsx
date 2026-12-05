@@ -10,9 +10,9 @@ const beVietnam = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "Palmy — your bills, trips and papers, remembered",
+  title: "Palmy — save it once, never forget it",
   description:
-    "Snap a receipt, paste a booking or just say it. Palmy reads it, files it and reminds you before anything is due. For iPhone.",
+    "Palmy is the AI that reads your bills, tickets, notes and meetings, finds them by meaning and answers your questions in 60+ languages. For iPhone.",
 };
 
 export const viewport: Viewport = {
