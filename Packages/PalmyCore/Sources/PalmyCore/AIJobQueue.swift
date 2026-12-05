@@ -126,6 +126,15 @@ public actor AIJobQueue {
                                                model: "bge-m3", deviceId: item.deviceId,
                                                now: now)
             }
+            // Recurring-charge hint → suggestion chip "Track as subscription".
+            if let rec = result.recurring,
+               !merged.contains(where: { $0.key == "recurring" }) {
+                merged.append(ExtractedField(
+                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                    deviceId: item.deviceId, itemId: item.id, key: "recurring",
+                    value: [rec.cycle, rec.vendor, rec.amount, rec.currency].joined(separator: "|"),
+                    valueType: .text, confidence: 0.8, origin: .ai))
+            }
             // Tags the user dismissed never come back.
             let dismissed = Set((prior.first { $0.key == "dismissedTags" }?.value ?? "")
                 .split(separator: ",")

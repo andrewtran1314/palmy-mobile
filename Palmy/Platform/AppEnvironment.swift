@@ -317,7 +317,18 @@ public final class AppEnvironment {
     /// Foreground trigger — syncs after a short settle delay.
     @MainActor
     public func sceneBecameActive() {
+        advanceSubscriptions()
         if syncEngine != nil { scheduleSync(after: 0.5) }
+    }
+
+    /// Auto-advance renewals + rebuild subscription reminder rows. Cheap;
+    /// called on launch and foreground.
+    public func advanceSubscriptions() {
+        Task {
+            let changed = (try? repo.advanceSubscriptions(now: now())) ?? false
+            try? repo.syncSubscriptionReminders(now: now(), deviceId: deviceId)
+            if changed { await rescheduleNotifications() }
+        }
     }
 
     /// Pull-to-refresh / explicit sync: kicks a round-trip and awaits it.

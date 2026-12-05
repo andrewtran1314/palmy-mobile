@@ -70,7 +70,7 @@ final class ItemDetailViewModel {
 
     /// Keys the app writes for its own bookkeeping — never rendered as rows.
     static let internalKeys: Set<String> = ["durationSeconds", "originalText",
-                                           "userEdited", "dismissedTags"]
+                                           "userEdited", "dismissedTags", "recurring"]
 
     /// Rows shown in the card — the amount and vendor already appear in the header.
     var displayRows: [(field: ExtractedField, needsCheck: Bool)] {
@@ -125,6 +125,33 @@ final class ItemDetailViewModel {
     }
 
     var amount: String? { fields.value("amount")?.value }
+
+    /// The extractor's recurring-charge hint, stored as "cycle|vendor|amount|cur".
+    var recurringHint: RecurringInfo? {
+        guard let raw = fields.value("recurring")?.value else { return nil }
+        let p = raw.split(separator: "|").map(String.init)
+        guard p.count == 4 else { return nil }
+        return RecurringInfo(cycle: p[0], vendor: p[1], amount: p[2], currency: p[3])
+    }
+
+    /// "Track as subscription" — prefilled from vendor/amount fields or the
+    /// recurring hint; links the item.
+    func makeSubscription() -> Subscription {
+        let hint = recurringHint
+        let cycle: SubscriptionCycle =
+            hint?.cycle == "week" ? .week : hint?.cycle == "year" ? .year : .month
+        let amount = hint?.amount ?? fields.value("amount")?.value ?? ""
+        let currency = hint?.currency ?? fields.value("currency")?.value
+            ?? (Locale.current.currency?.identifier ?? "USD")
+        let name = hint?.vendor ?? fields.value("vendor")?.value ?? item.title
+        return Subscription(id: UUID(), createdAt: now(), updatedAt: now(),
+                            deletedAt: nil, deviceId: item.deviceId, name: name,
+                            amount: amount, currency: currency, cycle: cycle,
+                            intervalCount: 1,
+                            anchorDay: Calendar.current.component(.day, from: now()),
+                            nextRenewal: now().addingTimeInterval(30 * 86400),
+                            status: .active, itemId: item.id)
+    }
 
     /// Keys that carry the item's effective date.
     static let dateKeys = ["dueDate", "issuedAt", "flightAt"]

@@ -345,3 +345,64 @@ public struct ItemVector: Codable, FetchableRecord, PersistableRecord, Equatable
         return bytes
     }
 }
+
+public enum SubscriptionCycle: String, Codable, Sendable {
+    case week, month, year, custom
+}
+
+public enum SubscriptionStatus: String, Codable, Sendable {
+    case active, cancelled
+}
+
+/// A recurring charge the user tracks (streaming, utilities, memberships).
+/// Renewal math lives in SubscriptionLogic.
+public struct Subscription: Codable, FetchableRecord, PersistableRecord, Equatable, Sendable, Identifiable {
+    public static let databaseTableName = "subscription"
+
+    public var id: UUID
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var deviceId: String
+    public var name: String
+    /// Decimal stored as text — exact, locale-free.
+    public var amount: String
+    public var currency: String
+    public var cycle: SubscriptionCycle
+    public var intervalCount: Int
+    /// Day-of-month anchor for monthly cycles (clamped on short months).
+    public var anchorDay: Int
+    public var nextRenewal: Date
+    public var trialEndsAt: Date?
+    public var remindDaysBefore: Int
+    public var remindHour: Int
+    public var notes: String
+    public var status: SubscriptionStatus
+    public var itemId: UUID?
+
+    public init(id: UUID, createdAt: Date, updatedAt: Date, deletedAt: Date?,
+                deviceId: String, name: String, amount: String, currency: String,
+                cycle: SubscriptionCycle, intervalCount: Int = 1, anchorDay: Int = 1,
+                nextRenewal: Date, trialEndsAt: Date? = nil,
+                remindDaysBefore: Int = 3, remindHour: Int = 9, notes: String = "",
+                status: SubscriptionStatus = .active, itemId: UUID? = nil) {
+        self.id = id
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.deviceId = deviceId
+        self.name = name
+        self.amount = amount
+        self.currency = currency
+        self.cycle = cycle
+        self.intervalCount = intervalCount
+        self.anchorDay = anchorDay
+        self.nextRenewal = nextRenewal
+        self.trialEndsAt = trialEndsAt
+        self.remindDaysBefore = remindDaysBefore
+        self.remindHour = remindHour
+        self.notes = notes
+        self.status = status
+        self.itemId = itemId
+    }
+}

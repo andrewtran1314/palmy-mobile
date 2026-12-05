@@ -28,6 +28,7 @@ struct ItemDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 headerBlock
+                subscriptionChip
                 actionRow
                     .padding(.top, 16)
                 palmyPeek
@@ -58,6 +59,7 @@ struct ItemDetailView: View {
                     }
                     Menu {
                         Button("Add tag…") { showAddTag = true }
+                        Button("Track as subscription") { trackSubscription() }
                         Button("Copy text") {
                             UIPasteboard.general.string = viewModel.item.rawText.isEmpty
                                 ? viewModel.item.title : viewModel.item.rawText
@@ -382,6 +384,38 @@ struct ItemDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
             .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         }
+    }
+
+    /// "Looks like a subscription — Track it?" when extraction hinted recurring.
+    @State private var trackedSub = false
+    @ViewBuilder private var subscriptionChip: some View {
+        if viewModel.recurringHint != nil && !trackedSub {
+            Button { trackSubscription() } label: {
+                HStack(spacing: 8) {
+                    PalmyIcon(.bills, size: 16)
+                    Text("Looks like a subscription — Track it?")
+                        .font(PalmyFont.footnote.weight(.medium))
+                    Spacer()
+                    PalmyIcon(.close, size: 12)
+                        .onTapGesture { trackedSub = true }
+                }
+                .foregroundStyle(PalmyTheme.fg)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(PalmyTheme.accentSoft, in: Capsule())
+                .overlay(Capsule().strokeBorder(PalmyTheme.accent.opacity(0.4), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+        }
+    }
+
+    private func trackSubscription() {
+        let sub = viewModel.makeSubscription()
+        try? env.repo.save(sub)
+        try? env.repo.syncSubscriptionReminders(now: env.now(), deviceId: env.deviceId)
+        Task { await env.rescheduleNotifications() }
+        trackedSub = true
     }
 
     /// Collapsed "Full text" disclosure for the raw OCR/PDF/transcript source.

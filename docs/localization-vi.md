@@ -408,3 +408,14 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `1 selected` | 1 selecionado |
 | `%lld selected` | %lld selecionados |
 | `Tag` | Tag |
+| `Subscriptions` | Assinaturas |
+| `Add the services you pay for — Palmy reminds you before they renew.` | Adicione os serviços que você paga — Palmy avisa antes da renovação. |
+| `Renewing soon` / `Trials` / `Active` / `Cancelled` | Renovando em breve / Períodos de teste / Ativas / Canceladas |
+| `trial ends ` | teste termina |
+| `/ month` · `/ year` | / mês · / ano |
+| `week/month/year` (+plurais) | semana/mês/ano |
+| `Mark cancelled` | Marcar como cancelada |
+| `Add/Edit subscription` | Adicionar/Editar assinatura |
+| `Name, Amount, Currency, Cycle, Week, Month, Year, Every , Next renewal, Free trial, Trial ends, Remind, 1/3/7 days before, At , Notes` | Nome, Valor, Moeda, Ciclo, Semana, Mês, Ano, A cada, Próxima renovação, Teste grátis, Teste termina, Lembrar, 1/3/7 dias antes, Às, Notas |
+| `Track as subscription` | Acompanhar como assinatura |
+| `Looks like a subscription — Track it?` | Parece uma assinatura — acompanhar? |

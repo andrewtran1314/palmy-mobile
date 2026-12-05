@@ -8,6 +8,7 @@ struct DrawerView: View {
     let onNavigate: (RootView.PushedScreen) -> Void
     @Environment(AppEnvironment.self) private var env
     @State private var signingIn = false
+    @State private var subCount = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,6 +34,25 @@ struct DrawerView: View {
             }
 
             VStack(spacing: 0) {
+                Button { onNavigate(.subscriptions) } label: {
+                    HStack(spacing: PalmyTheme.Spacing.md) {
+                        PalmyIcon(.bills, size: 24)
+                        Text("Subscriptions")
+                            .font(.system(size: 17))
+                            .foregroundStyle(PalmyTheme.fg)
+                        Spacer(minLength: 0)
+                        if subCount > 0 {
+                            Text("\(subCount)")
+                                .font(PalmyFont.footnote)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                                .tabular()
+                        }
+                    }
+                    .padding(.horizontal, PalmyTheme.Spacing.md)
+                    .frame(height: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 row(.settings, icon: .settings, title: "Settings")
                 row(.account, icon: .user, title: "Account")
             }
@@ -51,6 +71,10 @@ struct DrawerView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .padding(.top, 0)
+        .onAppear {
+            subCount = ((try? env.repo.subscriptions()) ?? [])
+                .filter { $0.status == .active }.count
+        }
     }
 
     /// Signed out: mascot + "Stored on this iPhone" + Google button.

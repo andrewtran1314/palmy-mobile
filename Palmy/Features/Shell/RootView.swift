@@ -7,7 +7,7 @@ import PalmyCore
 /// App shell: tab bar (Home | Library | Notetaker) + floating mic + account drawer.
 struct RootView: View {
     /// Screens pushed from the bell or the account drawer.
-    enum PushedScreen: String, Hashable { case reminders, settings, account }
+    enum PushedScreen: String, Hashable { case reminders, settings, account, subscriptions }
 
     @Environment(AppEnvironment.self) private var env
     /// Bottom tab selection, persisted across sessions.
@@ -90,6 +90,8 @@ struct RootView: View {
                                      onBack: { pushedScreen = nil })
                     case .account:
                         AccountView(onBack: { pushedScreen = nil })
+                    case .subscriptions:
+                        SubscriptionsView(onBack: { pushedScreen = nil })
                     }
                 }
             }

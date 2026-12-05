@@ -34,6 +34,7 @@ struct PalmyApp: App {
                     ingestInbox()
                     Task { await env.startCloud() }
                     env.backfillExtracts()
+                    env.advanceSubscriptions()
                 }
         }
     }

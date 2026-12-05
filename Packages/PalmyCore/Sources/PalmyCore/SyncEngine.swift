@@ -48,7 +48,7 @@ public enum SyncError: Error, Equatable {
 /// recorded in syncMeta so it never echoes back. Runs fully off-main.
 public actor SyncEngine {
     public static let syncableTables = ["item", "extractedField", "attachment",
-                                        "tag", "itemTag", "reminder", "itemVector"]
+                                        "tag", "itemTag", "reminder", "itemVector", "subscription"]
     private static let batchSize = 500
     private static let pullPageSize = 500
     private static let maxBackoff: TimeInterval = 300
@@ -137,6 +137,7 @@ public actor SyncEngine {
             add("itemTag", try ItemTag.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
             add("reminder", try Reminder.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
             add("itemVector", try ItemVector.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
+            add("subscription", try Subscription.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
             return out
         }
     }
@@ -298,6 +299,7 @@ public actor SyncEngine {
             case "itemTag": try decoder.decode(ItemTag.self, from: data).save(d)
             case "reminder": try decoder.decode(Reminder.self, from: data).save(d)
             case "itemVector": try decoder.decode(ItemVector.self, from: data).save(d)
+            case "subscription": try decoder.decode(Subscription.self, from: data).save(d)
             default: break
             }
         }

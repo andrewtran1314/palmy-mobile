@@ -234,6 +234,28 @@ public final class PalmyDatabase: Sendable {
                 t.column("vec", .blob).notNull()
             }
         }
+        migrator.registerMigration("v7") { db in
+            try db.create(table: "subscription") { t in
+                t.primaryKey("id", .text)
+                t.column("createdAt", .datetime).notNull()
+                t.column("updatedAt", .datetime).notNull()
+                t.column("deletedAt", .datetime)
+                t.column("deviceId", .text).notNull()
+                t.column("name", .text).notNull()
+                t.column("amount", .text).notNull()
+                t.column("currency", .text).notNull()
+                t.column("cycle", .text).notNull()
+                t.column("intervalCount", .integer).notNull().defaults(to: 1)
+                t.column("anchorDay", .integer).notNull().defaults(to: 1)
+                t.column("nextRenewal", .datetime).notNull()
+                t.column("trialEndsAt", .datetime)
+                t.column("remindDaysBefore", .integer).notNull().defaults(to: 3)
+                t.column("remindHour", .integer).notNull().defaults(to: 9)
+                t.column("notes", .text).notNull().defaults(to: "")
+                t.column("status", .text).notNull()
+                t.column("itemId", .text)
+            }
+        }
         return migrator
     }
 }

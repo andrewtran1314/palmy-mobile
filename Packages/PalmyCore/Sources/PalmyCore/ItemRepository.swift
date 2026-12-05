@@ -501,6 +501,85 @@ public struct ItemRepository: Sendable {
         )
     }
 
+    // MARK: - subscriptions
+
+    public func subscriptions(includeCancelled: Bool = true) throws -> [Subscription] {
+        try db.queue.read { d in
+            try Subscription.filter(Column("deletedAt") == nil)
+                .order(Column("nextRenewal")).fetchAll(d)
+        }
+    }
+
+    public func save(_ sub: Subscription) throws {
+        try db.queue.write { d in try sub.save(d) }
+    }
+
+    public func softDeleteSubscription(id: UUID, now: Date) throws {
+        try db.queue.write { d in
+            if var s = try Subscription.fetchOne(d, key: id) {
+                s.deletedAt = now; s.updatedAt = now
+                try s.update(d)
+            }
+            // drop its reminder rows
+            try Reminder
+                .filter(Column("deletedAt") == nil
+                        && Column("anchorFieldKey") == "sub:" + id.uuidString)
+                .deleteAll(d)
+        }
+    }
+
+    /// Auto-advance past renewals on launch/foreground; returns true if any
+    /// changed (callers reschedule notifications).
+    @discardableResult
+    public func advanceSubscriptions(now: Date, calendar: Calendar = .current) throws -> Bool {
+        let subs = try subscriptions()
+        var changed = false
+        for s in subs {
+            if let advanced = SubscriptionLogic.advancePast(s, now: now, calendar: calendar) {
+                var a = advanced
+                a.updatedAt = now
+                try save(a)
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /// Materialize reminder rows for every active subscription — they ride
+    /// the existing planner/notification/Home-Up-next path. Rows are tagged
+    /// anchorFieldKey="sub:<id>" so they can be rebuilt on change.
+    public func syncSubscriptionReminders(now: Date, deviceId: String,
+                                          calendar: Calendar = .current) throws {
+        try db.queue.write { d in
+            try Reminder
+                .filter(Column("deletedAt") == nil
+                        && Column("anchorFieldKey").like("sub:%"))
+                .deleteAll(d)
+            for s in try Subscription.filter(Column("deletedAt") == nil
+                                             && Column("status") == "active").fetchAll(d) {
+                for (fireAt, kind) in SubscriptionLogic.reminderDates(s, now: now, calendar: calendar) {
+                    let title: String
+                    switch kind {
+                    case "trial":
+                        title = s.name + " trial ends tomorrow — cancel before if you don't need it"
+                    case "warn":
+                        title = s.name + " renews " + s.nextRenewal.formatted(
+                            .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                    default:
+                        title = s.name + " renews today"
+                    }
+                    var r = Reminder(id: UUID(), createdAt: now, updatedAt: now,
+                                     deletedAt: nil, deviceId: deviceId, itemId: s.itemId,
+                                     title: title, anchorFieldKey: "sub:" + s.id.uuidString,
+                                     offsetSeconds: nil, fireAt: fireAt,
+                                     timeZoneId: calendar.timeZone.identifier,
+                                     origin: .suggested, state: .scheduled, notificationId: nil)
+                    try r.insert(d)
+                }
+            }
+        }
+    }
+
     /// All live vectors for the in-memory VectorIndex.
     public func allItemVectors() throws -> [ItemVector] {
         try db.queue.read { d in
