@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+/* Brand tokens mirror Shared/Theme/Theme.swift (DESIGN.md → Brand tokens). */
+:root {
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --fg: #1a1814;
+  --fg-muted: #625d55;
+  --border: #ece9e3;
+  --accent: #f2a900;
+  --on-accent: #1a1814;
+  --danger: #c4321c;
+  --accent-soft: color-mix(in srgb, var(--accent) 28%, var(--bg));
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--bg));
+  --accent-foot: color-mix(in srgb, var(--accent) 88%, var(--fg));
+  --shadow-card: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent);
+  --shadow-float: 0 1px 2px color-mix(in srgb, var(--fg) 6%, transparent),
+    0 12px 32px -12px color-mix(in srgb, var(--fg) 18%, transparent);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121110;
+    --surface: #1b1a18;
+    --surface-raised: #24221f;
+    --fg: #edeae4;
+    --fg-muted: #a39e95;
+    --border: #2e2b27;
+    --accent: #ffc233;
+    --on-accent: #1a1814;
+    --danger: #ff7b63;
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -16px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-accent-foot: var(--accent-foot);
+
+  --font-display: var(--font-be-vietnam), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-be-vietnam), "Segoe UI", sans-serif;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 18px;
+
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+
+  --text-display: 3.5rem;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.03em;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+}
+
+/* Mascot loops (ported from docs/design/mockups/v3-pocket.html). */
+.m-eyes, .m-sprout, .m-body, .m-scan, .m-ring { transform-box: fill-box; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(:target) { scroll-behavior: smooth; }
+  .anim-idle .m-eyes { transform-origin: center; animation: blink 4s infinite; }
+  .anim-idle .m-sprout { transform-origin: bottom center; animation: sway 4s ease-in-out infinite; }
+  .anim-happy .m-body { transform-origin: bottom center; animation: squash 2.4s ease-in-out infinite; }
+  .anim-read .m-eyes { transform-origin: center; animation: lookside 2.6s ease-in-out infinite; }
+  .anim-read .m-scan { animation: scanline 2.6s ease-in-out infinite; }
+  .anim-listen .m-ring { transform-origin: center; animation: ring 2.2s ease-out infinite; }
+  .anim-listen .m-ring:nth-of-type(2) { animation-delay: 0.7s; }
+  .anim-listen .m-ring:nth-of-type(3) { animation-delay: 1.4s; }
+
+  /* The one orchestrated moment: the hero settles in on load. */
+  .hero-in { animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .hero-in-2 { animation-delay: 0.08s; }
+  .hero-in-3 { animation-delay: 0.16s; }
+  .hero-phone { animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both; }
+  .hero-drop { animation: drop 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.7s both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes squash { 0%, 60%, 100% { transform: scale(1, 1); } 70% { transform: scale(0.94, 0.92); } 82% { transform: scale(1.03, 1.06); } 92% { transform: scale(0.99, 1); } }
+@keyframes lookside { 0%, 100% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+@keyframes scanline { 0% { transform: translateY(-14px); opacity: 0; } 15% { opacity: 0.9; } 85% { opacity: 0.9; } 100% { transform: translateY(16px); opacity: 0; } }
+@keyframes ring { 0% { transform: scale(0.5); opacity: 0.8; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-12px) scale(0.98); } to { opacity: 1; transform: none; } }
