@@ -23,12 +23,7 @@ struct VoiceCaptureView: View {
                 .padding(.top, 10)
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .strokeBorder(PalmyTheme.accent, lineWidth: 2)
-                        .frame(width: 148 + CGFloat(i) * 36, height: 148 + CGFloat(i) * 36)
-                        .opacity(max(0.10, 0.20 + Double(transcriber.level) * 0.15 - Double(i) * 0.05))
-                        .scaleEffect(0.9 + CGFloat(transcriber.level) * 0.18 + CGFloat(i) * 0.02)
-                        .animation(.easeOut(duration: 0.25), value: transcriber.level)
+                    levelRing(i)
                 }
                 PalmyMascot(state: .listening, size: 120)
             }
@@ -54,6 +49,20 @@ struct VoiceCaptureView: View {
                 finishListening()
             }
         }
+    }
+
+    private func levelRing(_ i: Int) -> some View {
+        let level = Double(transcriber.level)
+        let index = Double(i)
+        let diameter: CGFloat = 148 + CGFloat(i) * 36
+        let opacity: Double = max(0.10, 0.20 + level * 0.15 - index * 0.05)
+        let scale: CGFloat = CGFloat(0.9 + level * 0.18 + index * 0.02)
+        return Circle()
+            .strokeBorder(PalmyTheme.accent, lineWidth: 2)
+            .frame(width: diameter, height: diameter)
+            .opacity(opacity)
+            .scaleEffect(scale)
+            .animation(.easeOut(duration: 0.25), value: transcriber.level)
     }
 
     private var transcriptBlock: some View {
