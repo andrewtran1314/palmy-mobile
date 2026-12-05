@@ -50,8 +50,9 @@ struct ItemDetailView: View {
                                   preview: SharePreview("Original", image: Image(uiImage: img))) {
                             Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
                         }
-                    } else if !viewModel.item.rawText.isEmpty {
-                        ShareLink(item: viewModel.item.rawText) {
+                    } else {
+                        ShareLink(item: viewModel.item.rawText.isEmpty
+                                  ? viewModel.item.title : viewModel.item.rawText) {
                             Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
                         }
                     }
@@ -256,7 +257,9 @@ struct ItemDetailView: View {
 
     private var reminderActionLabel: String {
         if let fire = viewModel.scheduledReminder?.fireAt {
-            return reminderLine(fire)
+            // Compact "2 Dec · 20:00" so a 3-button row stays on one line.
+            return fire.formatted(.dateTime.day().month(.abbreviated))
+                + " · " + fire.formatted(.dateTime.hour().minute())
         }
         return String(localized: "Remind me")
     }

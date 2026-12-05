@@ -229,13 +229,16 @@ final class TodayViewModel {
         }
     }
 
-    /// One honest line under the greeting: "2 things due this week · 1 overdue"
-    /// or "Nothing due — you're all caught up".
+    /// One honest line under the greeting: "2 things due this week · 1 overdue",
+    /// "Nothing due this week" when Up next only holds later items, or
+    /// "You're all caught up" when nothing is scheduled at all.
     var summaryLine: String {
         let entries = thisWeek
         let overdue = entries.filter { $0.isOverdue }.count
         if entries.isEmpty {
-            return String(localized: "Nothing due — you're all caught up")
+            return upNext.isEmpty
+                ? String(localized: "You're all caught up")
+                : String(localized: "Nothing due this week")
         }
         let due = entries.count - overdue
         if overdue == 0 {

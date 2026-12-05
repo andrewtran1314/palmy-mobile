@@ -389,3 +389,5 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Details` | Chi tiết |
 | `Content` | Nội dung |
 | `Files` | Tệp |
+| `Nothing due this week` | Tuần này không có gì đến hạn |
+| `You're all caught up` | Bạn đã xong hết |

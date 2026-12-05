@@ -1097,6 +1097,26 @@
         }
       }
     },
+    "Nothing due this week": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần này không có gì đến hạn"
+          }
+        }
+      }
+    },
+    "You're all caught up": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã xong hết"
+          }
+        }
+      }
+    },
     "Due date": {
       "localizations": {
         "vi": {
