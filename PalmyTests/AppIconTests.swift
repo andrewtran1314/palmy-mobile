@@ -39,10 +39,21 @@ final class AppIconTests: XCTestCase {
         try XCTUnwrap(image.pngData()).write(to: url)
     }
 
+    /// App Store rejects icons with an alpha channel — re-render opaque.
+    private func opaque(_ image: UIImage) throws -> UIImage {
+        let cg = try XCTUnwrap(image.cgImage)
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        return UIImage(cgImage: try XCTUnwrap(ctx.makeImage()))
+    }
+
     func testAppIconRendered() throws {
         let dir = assets.appendingPathComponent("AppIcon.appiconset")
-        try write(render(icon(scheme: .light), size: 1024), to: dir.appendingPathComponent("icon-light.png"))
-        try write(render(icon(scheme: .dark), size: 1024), to: dir.appendingPathComponent("icon-dark.png"))
+        try write(opaque(render(icon(scheme: .light), size: 1024)), to: dir.appendingPathComponent("icon-light.png"))
+        try write(opaque(render(icon(scheme: .dark), size: 1024)), to: dir.appendingPathComponent("icon-dark.png"))
         // iOS tinted variant: grayscale mascot, transparent background.
         try write(render(
             mascotFrame(size: 1024 * 0.68).grayscale(1).offset(y: 24),

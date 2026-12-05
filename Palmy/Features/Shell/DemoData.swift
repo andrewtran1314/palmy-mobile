@@ -174,6 +174,22 @@ enum DemoData {
             // Long note — exercises the 8-line collapse + formatted blocks.
             var note3 = item("Weekend market list", .note, .ready, created: now.addingTimeInterval(-45 * 60))
             note3.source = .voice
+            note3.summary = """
+            Weekend market run.
+
+            Fruit and veg
+            • Mangoes, three ripe ones
+            • Spring onions and coriander
+            • A bag of limes
+            • Baby spinach for salads
+
+            Pantry
+            1. Jasmine rice, 2 kg
+            2. Fish sauce
+            3. Palm sugar
+
+            Reminder: the stall near the gate has the good mangoes. Go before 9am or they're gone.
+            """
             note3.rawText = """
             Weekend market run.
 
@@ -238,6 +254,36 @@ enum DemoData {
                                         deviceId: dev, now: now)
                 }
             }
+            // Demo subscriptions: soon-renewing, active, trial and cancelled.
+            let subs: [Subscription] = [
+                Subscription(id: UUID(), createdAt: day(-90), updatedAt: now,
+                             deletedAt: nil, deviceId: dev, name: "Netflix",
+                             amount: "260000", currency: "VND", cycle: .month,
+                             anchorDay: cal.component(.day, from: day(3)),
+                             nextRenewal: day(3), status: .active),
+                Subscription(id: UUID(), createdAt: day(-200), updatedAt: now,
+                             deletedAt: nil, deviceId: dev, name: "iCloud+",
+                             amount: "29000", currency: "VND", cycle: .month,
+                             anchorDay: cal.component(.day, from: day(12)),
+                             nextRenewal: day(12), status: .active),
+                Subscription(id: UUID(), createdAt: day(-30), updatedAt: now,
+                             deletedAt: nil, deviceId: dev, name: "Gym membership",
+                             amount: "1500000", currency: "VND", cycle: .month,
+                             anchorDay: cal.component(.day, from: day(25)),
+                             nextRenewal: day(25), status: .active),
+                Subscription(id: UUID(), createdAt: day(-14), updatedAt: now,
+                             deletedAt: nil, deviceId: dev, name: "FPT Play",
+                             amount: "88000", currency: "VND", cycle: .month,
+                             anchorDay: cal.component(.day, from: day(6)),
+                             nextRenewal: day(6), trialEndsAt: day(1),
+                             status: .active),
+                Subscription(id: UUID(), createdAt: day(-300), updatedAt: day(-20),
+                             deletedAt: nil, deviceId: dev, name: "Spotify",
+                             amount: "59000", currency: "VND", cycle: .month,
+                             anchorDay: cal.component(.day, from: day(-10)),
+                             nextRenewal: day(-10), status: .cancelled),
+            ]
+            try env.db.queue.write { d in for s in subs { try s.insert(d) } }
         } catch {
             NSLog("DemoData seed failed: \(error)")
         }

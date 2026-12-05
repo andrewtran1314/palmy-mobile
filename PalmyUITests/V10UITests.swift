@@ -1,0 +1,163 @@
+import XCTest
+
+/// v10 screens: library list/grid/select, search + suggestions, capture
+/// language chip, subscriptions, item detail Full text — shots.
+final class V10UITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private var shotDir: URL {
+        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]
+            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots/v10")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func shoot(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation
+            .write(to: shotDir.appendingPathComponent(name))
+    }
+
+    private var baseArgs: [String] {
+        ["-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
+         "-PalmyNow", "2026-12-03T08:40:00+07:00"]
+    }
+
+    private func launch(style: String = "Light", extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = baseArgs + ["-PalmyForce\(style)"] + extra
+        app.launch()
+        return app
+    }
+
+    private var demo: [String] { ["-PalmyDemoData"] }
+
+    private func openLibrary(_ app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Highlands Coffee"].waitForExistence(timeout: 10))
+        sleep(1)
+    }
+
+    func testLibraryListLight() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        shoot("library-list-light.png")
+        app.terminate()
+    }
+
+    func testLibraryListDark() throws {
+        let app = launch(style: "Dark", extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        shoot("library-list-dark.png")
+        app.terminate()
+    }
+
+    func testLibraryGridLight() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        let toggle = app.buttons["libraryViewToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        sleep(1)
+        shoot("library-grid-light.png")
+        app.terminate()
+    }
+
+    func testLibraryGridDark() throws {
+        let app = launch(style: "Dark", extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        let toggle = app.buttons["libraryViewToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        sleep(1)
+        shoot("library-grid-dark.png")
+        app.terminate()
+    }
+
+    func testLibrarySelect() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        let sel = app.buttons["librarySelectToggle"].firstMatch
+        XCTAssertTrue(sel.waitForExistence(timeout: 5))
+        sel.tap()
+        sleep(1)
+        shoot("library-select-light.png")
+        app.terminate()
+    }
+
+    /// Focused empty search field → suggestions panel (recent, tags, types).
+    func testSearchSuggestions() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        let field = app.textFields["Search"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        sleep(1)
+        shoot("search-suggestions-light.png")
+        app.terminate()
+    }
+
+    /// Keyword results render instantly; semantic section needs the live
+    /// /v1/embed endpoint so it cannot appear in the simulator — shot covers
+    /// the keyword section only.
+    func testSearchSections() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(app)
+        let field = app.textFields["Search"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("coffee")
+        sleep(2)
+        shoot("search-results-light.png")
+        app.terminate()
+    }
+
+    /// Capture session idle showing the dictation language chip.
+    func testCaptureLanguageChip() throws {
+        let app = launch(extra: ["-PalmyOpenCapture"])
+        XCTAssertTrue(app.buttons["Tap to talk"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("capture-lang-chip-light.png")
+        app.terminate()
+    }
+
+    func testSubscriptionsList() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "subscriptions"])
+        XCTAssertTrue(app.staticTexts["Netflix"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("subscriptions-list-light.png")
+        app.terminate()
+    }
+
+    func testSubscriptionsForm() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "subscriptions"])
+        let add = app.buttons["Add subscription"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        add.tap()
+        sleep(1)
+        shoot("subscriptions-form-light.png")
+        app.terminate()
+    }
+
+    func testSubscriptionsEmpty() throws {
+        let app = launch(extra: ["-PalmyOpenSection", "subscriptions"])
+        sleep(2)
+        shoot("subscriptions-empty-light.png")
+        app.terminate()
+    }
+
+    /// Item detail → expand the collapsed "Full text" section.
+    func testItemFullText() throws {
+        let app = launch(extra: demo + ["-PalmyOpenItem", "Weekend market list"])
+        let full = app.buttons["Full text"].firstMatch
+        for _ in 0..<3 where !full.waitForExistence(timeout: 5) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(full.waitForExistence(timeout: 5))
+        full.tap()
+        sleep(1)
+        shoot("item-fulltext-light.png")
+        app.terminate()
+    }
+}
