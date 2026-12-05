@@ -19,25 +19,11 @@ struct DrawerView: View {
 
             usage
 
-            Spacer(minLength: 0)
-
-            VStack(spacing: 0) {
-                ShareLink(item: "I keep my bills, tickets and notes in Palmy.") {
-                    rowLabel(.share, title: "Refer a friend")
-                }
-                .buttonStyle(.plain)
-                .frame(minHeight: 52)
-            }
-            .padding(.top, PalmyTheme.Spacing.sm)
-            .overlay(alignment: .top) {
-                Rectangle().fill(PalmyTheme.border).frame(height: 0.5)
-            }
-
             VStack(spacing: 0) {
                 Button { onNavigate(.subscriptions) } label: {
                     HStack(spacing: PalmyTheme.Spacing.md) {
                         PalmyIcon(.bills, size: 24)
-                        Text("Subscriptions")
+                        Text("Renewals")
                             .font(.system(size: 17))
                             .foregroundStyle(PalmyTheme.fg)
                         Spacer(minLength: 0)
@@ -53,6 +39,27 @@ struct DrawerView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+            .padding(.top, PalmyTheme.Spacing.sm)
+            .overlay(alignment: .top) {
+                Rectangle().fill(PalmyTheme.border).frame(height: 0.5)
+            }
+
+            Spacer(minLength: 0)
+
+            VStack(spacing: 0) {
+                ShareLink(item: "I keep my bills, tickets and notes in Palmy.") {
+                    rowLabel(.share, title: "Refer a friend")
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: 52)
+            }
+            .padding(.top, PalmyTheme.Spacing.sm)
+            .overlay(alignment: .top) {
+                Rectangle().fill(PalmyTheme.border).frame(height: 0.5)
+            }
+
+            VStack(spacing: 0) {
                 row(.settings, icon: .settings, title: "Settings")
                 row(.account, icon: .user, title: "Account")
             }

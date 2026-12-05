@@ -373,6 +373,7 @@ struct RootView: View {
             default: tab = .home
             }
         }
+        if args.contains("-PalmyOpenDrawer") { openDrawer() }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
             let title = args[idx + 1]

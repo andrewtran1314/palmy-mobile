@@ -134,7 +134,7 @@ final class ItemDetailViewModel {
         return RecurringInfo(cycle: p[0], vendor: p[1], amount: p[2], currency: p[3])
     }
 
-    /// "Track as subscription" — prefilled from vendor/amount fields or the
+    /// "Track as renewal" — prefilled from vendor/amount fields or the
     /// recurring hint; links the item.
     func makeSubscription() -> Subscription {
         let hint = recurringHint

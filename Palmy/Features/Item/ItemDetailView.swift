@@ -59,7 +59,7 @@ struct ItemDetailView: View {
                     }
                     Menu {
                         Button("Add tag…") { showAddTag = true }
-                        Button("Track as subscription") { trackSubscription() }
+                        Button("Track as renewal") { trackSubscription() }
                         Button("Copy text") {
                             UIPasteboard.general.string = viewModel.item.rawText.isEmpty
                                 ? viewModel.item.title : viewModel.item.rawText
@@ -386,14 +386,14 @@ struct ItemDetailView: View {
         }
     }
 
-    /// "Looks like a subscription — Track it?" when extraction hinted recurring.
+    /// "Looks like a renewal — Track it?" when extraction hinted recurring.
     @State private var trackedSub = false
     @ViewBuilder private var subscriptionChip: some View {
         if viewModel.recurringHint != nil && !trackedSub {
             Button { trackSubscription() } label: {
                 HStack(spacing: 8) {
                     PalmyIcon(.bills, size: 16)
-                    Text("Looks like a subscription — Track it?")
+                    Text("Looks like a renewal — Track it?")
                         .font(PalmyFont.footnote.weight(.medium))
                     Spacer()
                     PalmyIcon(.close, size: 12)

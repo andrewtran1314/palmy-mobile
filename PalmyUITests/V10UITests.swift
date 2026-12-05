@@ -132,7 +132,7 @@ final class V10UITests: XCTestCase {
 
     func testSubscriptionsForm() throws {
         let app = launch(extra: demo + ["-PalmyOpenSection", "subscriptions"])
-        let add = app.buttons["Add subscription"]
+        let add = app.buttons["Add renewal"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
         add.tap()
         sleep(1)
@@ -158,6 +158,33 @@ final class V10UITests: XCTestCase {
         full.tap()
         sleep(1)
         shoot("item-fulltext-light.png")
+        app.terminate()
+    }
+
+    /// Capture idle: big mic + "Tap to talk or type", no mascot.
+    func testCaptureIdle() throws {
+        let app = launch(extra: ["-PalmyOpenCapture"])
+        XCTAssertTrue(app.staticTexts["Tap to talk or type"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("capture-idle-light.png")
+        app.terminate()
+    }
+
+    /// Drawer: Renewals row directly under the usage block.
+    func testDrawer() throws {
+        let app = launch(extra: demo + ["-PalmyOpenDrawer"])
+        XCTAssertTrue(app.staticTexts["Renewals"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("drawer-light.png")
+        app.terminate()
+    }
+
+    /// Renewals screen: title, subtitle, sections.
+    func testRenewalsList() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "subscriptions"])
+        XCTAssertTrue(app.staticTexts["Services you pay for"].waitForExistence(timeout: 15))
+        sleep(1)
+        shoot("renewals-list-light.png")
         app.terminate()
     }
 }

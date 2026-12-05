@@ -84,20 +84,26 @@ struct SubscriptionsView: View {
 
     private var header: some View {
         HStack(spacing: PalmyTheme.Spacing.md) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Subscriptions")
-                    .font(PalmyFont.largeTitle)
-                    .foregroundStyle(PalmyTheme.fg)
-                if !subs.isEmpty {
-                    Text("\(subs.filter { $0.status == .active }.count)")
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .tabular()
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Renewals")
+                        .font(PalmyFont.largeTitle)
+                        .foregroundStyle(PalmyTheme.fg)
+                    if !subs.isEmpty {
+                        Text("\(subs.filter { $0.status == .active }.count)")
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
                 }
+                Text("Services you pay for")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .lineLimit(1)
             }
             Spacer()
             Button { adding = true } label: { PalmyIcon(.add, size: 26).frame(width: 44, height: 44) }
-                .accessibilityLabel("Add subscription")
+                .accessibilityLabel("Add renewal")
         }
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .padding(.top, PalmyTheme.Spacing.sm)
@@ -289,7 +295,7 @@ struct SubscriptionForm: View {
                     TextField("Notes", text: $notes, axis: .vertical)
                 }
             }
-            .navigationTitle(existing == nil ? "Add subscription" : "Edit subscription")
+            .navigationTitle(existing == nil ? "Add renewal" : "Edit renewal")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
