@@ -188,7 +188,8 @@ struct RootView: View {
             }
             if libraryVM == nil {
                 let lvm = LibraryViewModel(db: env.db, now: env.now,
-                                           filesDir: env.filesDir)
+                                           filesDir: env.filesDir,
+                                           semantic: env.semanticSearch)
                 libraryVM = lvm
                 lvm.start()
             }

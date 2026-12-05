@@ -162,6 +162,17 @@ public final class AppEnvironment {
         }
         monitor.start(queue: DispatchQueue(label: "palmy.net"))
         pathMonitor = monitor
+
+        let extractionProvider = extraction
+        let repository = repo
+        semanticSearch = SemanticSearch(
+            index: vectorIndex,
+            cache: QueryVectorCache(db: db),
+            embed: { texts in try await extractionProvider.embed(texts) },
+            isOnline: { [weak self] in self?.isOnline ?? false },
+            reloadIndex: { [vectorIndex] in
+                try? await vectorIndex.reload(repo: repository)
+            })
     }
 
     private static func parseClock() -> @Sendable () -> Date {
@@ -338,6 +349,10 @@ public final class AppEnvironment {
     }
 
     /// Fires a debounced sync 2 s after local writes land on syncable tables.
+    /// Local vector index + query cache for "Related by meaning" search.
+    public let vectorIndex = VectorIndex()
+    private(set) var semanticSearch: SemanticSearch? = nil
+
     /// Re-extract items that predate the summary/vector format — at most 20
     /// per calendar day, always in the background. The counter lives in
     /// UserDefaults so reinstalls reset it (cheap for a cap).

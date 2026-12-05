@@ -74,6 +74,17 @@ enum LibraryTypeFilter: Equatable, CaseIterable {
     }
 }
 
+/// Semantic search plumbing: embed the query (gated, cached), score against
+/// the local VectorIndex, and keep keyword results untouched.
+struct SemanticSearch: Sendable {
+    var index: VectorIndex
+    var cache: QueryVectorCache
+    var embed: @Sendable ([String]) async throws -> [[Float]]
+    var isOnline: @Sendable () -> Bool
+    /// Lazily (re)load the index — first query and after new extracts.
+    var reloadIndex: @Sendable () async -> Void
+}
+
 /// Drives the Library: debounced local FTS search + tag/date filters.
 @Observable
 final class LibraryViewModel {
@@ -90,6 +101,9 @@ final class LibraryViewModel {
     /// Items per ItemKind (live), for the Type menu's "only existing types".
     private(set) var kindCounts: [ItemKind: Int] = [:]
     private(set) var allItemsCount = 0
+    /// Semantic-only hits below the keyword list — never reorders `items`.
+    private(set) var semanticItems: [Item] = []
+    private(set) var semanticLoading = false
 
     var query = "" { didSet { scheduleSearch() } }
     var selectedTags: Set<String> = [] { didSet { scheduleSearch() } }
@@ -108,12 +122,15 @@ final class LibraryViewModel {
     private let now: () -> Date
     private let calendar: Calendar
     let debounceInterval: TimeInterval
+    let semantic: SemanticSearch?
     private var searchTask: Task<Void, Never>?
+    private var semanticTask: Task<Void, Never>?
     private var cancellable: DatabaseCancellable?
 
     init(db: PalmyDatabase, now: @escaping () -> Date = Date.init,
          calendar: Calendar = .current, debounceInterval: TimeInterval = 0.15,
-         filesDir: URL? = nil) {
+         filesDir: URL? = nil, semantic: SemanticSearch? = nil) {
+        self.semantic = semantic
         self.db = db
         self.filesDir = filesDir
         self.now = now
@@ -209,6 +226,56 @@ final class LibraryViewModel {
         let q = SearchQuery(keywords: query, kinds: typeFilter.kinds,
                             dateRange: range, tags: selectedTags.sorted())
         items = (try? SearchIndex(db: db).search(q)) ?? []
+        scheduleSemantic()
+    }
+
+    /// Keyboard Search — embed immediately, skipping the pause gate.
+    func submitSearch() {
+        searchTask?.cancel()
+        applySearch()
+        scheduleSemantic(immediate: true)
+    }
+
+    /// Embedding gate: (submit OR 800 ms pause) AND (≥3 words OR <3 keyword
+    /// results) AND online. Cache hits never reach the network.
+    private func scheduleSemantic(immediate: Bool = false) {
+        semanticTask?.cancel()
+        semanticItems = []
+        semanticLoading = false
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, let sem = semantic, sem.isOnline() else { return }
+        let words = q.split(whereSeparator: { $0.isWhitespace }).count
+        guard words >= 3 || items.count < 3 else { return }
+        semanticTask = Task { [weak self] in
+            guard let self else { return }
+            if !immediate {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self.semanticLoading = true }
+            var vec = try? sem.cache.vector(for: q)
+            if vec == nil {
+                vec = try? await sem.embed([q]).first
+                if let vec { try? sem.cache.store(q, vector: vec) }
+            }
+            guard let vec, !Task.isCancelled else {
+                await MainActor.run { self.semanticLoading = false }
+                return
+            }
+            await sem.reloadIndex()
+            let scores = await sem.index.query(vec)
+            let keywordIds = Set(self.items.map(\.id))
+            let repo = ItemRepository(db: self.db)
+            let hits = scores
+                .filter { !keywordIds.contains($0.itemId) }
+                .prefix(10)
+                .compactMap { try? repo.item(id: $0.itemId) }
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self.semanticItems = hits
+                self.semanticLoading = false
+            }
+        }
     }
 
     /// Any filter or query active → summary row + "Nothing matches" state.

@@ -137,6 +137,34 @@ struct LibraryView: View {
         }
     }
 
+    /// Semantic-only hits below the keyword results — keyword order untouched.
+    @ViewBuilder private var semanticSection: some View {
+        Section {
+            if viewModel.semanticLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Looking for meaning…")
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+                .listRowSeparator(.hidden)
+            }
+            ForEach(viewModel.semanticItems, id: \.id) { item in
+                Button { onOpenItem(item) } label: { card(item) }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 8,
+                                              bottom: 0, trailing: 8))
+                    .listRowSeparatorTint(PalmyTheme.border)
+            }
+        } header: {
+            Text("Related by meaning")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .textCase(nil)
+        }
+    }
+
     // MARK: - search field
 
     private var searchField: some View {
@@ -146,6 +174,7 @@ struct LibraryView: View {
             TextField(text: $viewModel.query) {
                 Text("Search your things…")
             }
+            .onSubmit { viewModel.submitSearch() }
             .font(PalmyFont.body)
             .foregroundStyle(PalmyTheme.fg)
             .autocorrectionDisabled()
@@ -615,6 +644,9 @@ struct LibraryView: View {
                                 .foregroundStyle(PalmyTheme.fgMuted)
                                 .textCase(nil)
                         }
+                    }
+                    if viewModel.semanticLoading || !viewModel.semanticItems.isEmpty {
+                        semanticSection
                     }
                     if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         askRow

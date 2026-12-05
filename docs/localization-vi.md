@@ -393,3 +393,5 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `You're all caught up` | Bạn đã xong hết |
 | `Full text` | Toàn văn |
 | `Full text · Hide` | Toàn văn · Ẩn |
+| `Related by meaning` | Liên quan theo nghĩa |
+| `Looking for meaning…` | Đang tìm theo nghĩa… |

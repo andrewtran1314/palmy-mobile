@@ -212,6 +212,28 @@ public final class PalmyDatabase: Sendable {
                 t.uniqueKey(["itemId", "kind", "idx"])
             }
         }
+        migrator.registerMigration("v6") { db in
+            // Trigram mirror for CJK/kana/Thai substring queries.
+            try db.execute(sql: """
+                CREATE VIRTUAL TABLE itemSearchTri USING fts5(
+                    itemId UNINDEXED,
+                    text,
+                    tokenize = 'trigram'
+                )
+                """)
+            try db.execute(sql: """
+                INSERT INTO itemSearchTri(itemId, text)
+                SELECT itemId, title || ' ' || summary || ' ' || rawText
+                       || ' ' || fieldValues || ' ' || tags
+                FROM itemSearch
+                """)
+            // LRU query-embedding cache (hash → float16 blob).
+            try db.create(table: "queryVectorCache") { t in
+                t.primaryKey("hash", .text)
+                t.column("createdAt", .datetime).notNull()
+                t.column("vec", .blob).notNull()
+            }
+        }
         return migrator
     }
 }

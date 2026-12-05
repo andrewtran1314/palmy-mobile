@@ -41,9 +41,17 @@ public struct SearchIndex: Sendable {
 
             let keywords = q.keywords.trimmingCharacters(in: .whitespacesAndNewlines)
             if !keywords.isEmpty {
-                sql += " JOIN itemSearch ON itemSearch.itemId = item.id"
-                conditions.append("itemSearch MATCH ?")
-                arguments += [SearchIndex.ftsPattern(for: keywords)]
+                if SearchIndex.needsTrigram(keywords) {
+                    // unicode61 can't tokenise CJK/kana/Thai substrings —
+                    // the trigram mirror table answers those queries.
+                    sql += " JOIN itemSearchTri ON itemSearchTri.itemId = item.id"
+                    conditions.append("itemSearchTri MATCH ?")
+                    arguments += [SearchIndex.trigramPattern(for: keywords)]
+                } else {
+                    sql += " JOIN itemSearch ON itemSearch.itemId = item.id"
+                    conditions.append("itemSearch MATCH ?")
+                    arguments += [SearchIndex.ftsPattern(for: keywords)]
+                }
             }
             if let kind = q.kind {
                 conditions.append("item.kind = ?")
@@ -105,6 +113,31 @@ public struct SearchIndex: Sendable {
     public static func foldSearchText(_ s: String) -> String {
         s.replacingOccurrences(of: "đ", with: "d")
             .replacingOccurrences(of: "Đ", with: "D")
+    }
+
+    /// True when the query (≥3 chars) contains scripts the unicode61
+    /// tokenizer can't substring-match: Japanese kana, CJK, Thai, Hangul.
+    public static func needsTrigram(_ query: String) -> Bool {
+        let t = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count >= 3 else { return false }
+        return t.unicodeScalars.contains { s in
+            switch s.value {
+            case 0x3040...0x30FF,          // kana
+                 0x4E00...0x9FFF,          // CJK unified
+                 0x3400...0x4DBF,          // CJK extension A
+                 0x0E00...0x0E7F,          // Thai
+                 0xAC00...0xD7AF:          // Hangul syllables
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    /// Trigram FTS does substring matching on the whole phrase — one quoted
+    /// token, no per-word prefix operators.
+    static func trigramPattern(for keywords: String) -> String {
+        "\"" + foldSearchText(keywords).replacingOccurrences(of: "\"", with: "") + "\""
     }
 
     static func ftsPattern(for keywords: String) -> String {

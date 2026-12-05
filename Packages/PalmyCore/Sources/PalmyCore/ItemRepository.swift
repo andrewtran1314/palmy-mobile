@@ -459,6 +459,7 @@ public struct ItemRepository: Sendable {
 
     private func updateSearchIndex(itemId: UUID, db: GRDB.Database) throws {
         try db.execute(sql: "DELETE FROM itemSearch WHERE itemId = ?", arguments: [itemId])
+        try db.execute(sql: "DELETE FROM itemSearchTri WHERE itemId = ?", arguments: [itemId])
         guard let item = try Item.fetchOne(db, key: itemId), item.deletedAt == nil else { return }
         let fieldValues = try String.fetchAll(
             db,
@@ -489,5 +490,23 @@ public struct ItemRepository: Sendable {
                 SearchIndex.foldSearchText(tagNames),
             ]
         )
+        try db.execute(
+            sql: "INSERT INTO itemSearchTri(itemId, text) VALUES (?, ?)",
+            arguments: [
+                itemId,
+                SearchIndex.foldSearchText(
+                    [item.title, item.summary, item.rawText, fieldValues, tagNames]
+                        .joined(separator: " ")),
+            ]
+        )
+    }
+
+    /// All live vectors for the in-memory VectorIndex.
+    public func allItemVectors() throws -> [ItemVector] {
+        try db.queue.read { d in
+            try ItemVector.filter(Column("deletedAt") == nil)
+                .order(Column("itemId"), Column("idx"))
+                .fetchAll(d)
+        }
     }
 }

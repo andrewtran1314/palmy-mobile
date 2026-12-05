@@ -1137,6 +1137,26 @@
         }
       }
     },
+    "Related by meaning": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liên quan theo nghĩa"
+          }
+        }
+      }
+    },
+    "Looking for meaning…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm theo nghĩa…"
+          }
+        }
+      }
+    },
     "Due date": {
       "localizations": {
         "vi": {

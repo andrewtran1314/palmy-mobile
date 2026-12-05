@@ -73,7 +73,7 @@ public struct OCRRouter: OCRProvider {
     }
 }
 
-public struct ProxyExtractionProvider: ExtractionProvider {
+public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     let baseURL: URL
     let deviceToken: @Sendable () async -> String
     let clientKey: String?
@@ -98,6 +98,17 @@ public struct ProxyExtractionProvider: ExtractionProvider {
         } catch {
             throw ProviderError.invalidResponse
         }
+    }
+
+    /// `POST /v1/embed` — bge-m3 query/document vectors.
+    public func embed(_ texts: [String]) async throws -> [[Float]] {
+        let data = try await post("/v1/embed", body: ["texts": texts])
+        struct DTO: Decodable { let vectors: [[Double]] }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data),
+              dto.vectors.count == texts.count else {
+            throw ProviderError.invalidResponse
+        }
+        return dto.vectors.map { $0.map(Float.init) }
     }
 
     public func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
