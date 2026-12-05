@@ -171,7 +171,8 @@ struct RootView: View {
             }
             if todayVM == nil {
                 let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue,
-                                         now: env.now, isOnline: { env.isOnline })
+                                         now: env.now, isOnline: { env.isOnline },
+                                         filesDir: env.filesDir)
                 let coord = CaptureCoordinator(env: env)
                 coord.onDroppedIn = { id in
                     withAnimation(PalmyTheme.spring) { tvm.droppedInItemId = id }
@@ -259,7 +260,8 @@ struct RootView: View {
                              askContext = text
                              showAsk = true
                          },
-                         onOpenItem: { detailItemId = $0.id })
+                         onOpenItem: { detailItemId = $0.id },
+                         onSeeAll: { tab = .library })
                     .opacity(tab == .home ? 1 : 0)
                     .allowsHitTesting(tab == .home)
                     .accessibilityHidden(tab != .home)

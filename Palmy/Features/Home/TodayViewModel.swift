@@ -9,6 +9,8 @@ final class TodayViewModel {
     private(set) var items: [Item] = []
     private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
     private(set) var reminders: [Reminder] = []
+    private(set) var tagsByItem: [UUID: [Tag]] = [:]
+    private(set) var thumbnails: [UUID: Data] = [:]
     private(set) var failedItemIds: Set<UUID> = []
     /// Latest extract job per item — drives the honest pending-state copy.
     private(set) var jobsByItem: [UUID: AIJob] = [:]
@@ -20,6 +22,7 @@ final class TodayViewModel {
 
     private let db: PalmyDatabase
     private let repo: ItemRepository
+    private let filesDir: URL?
     private let queue: AIJobQueue
     private let now: () -> Date
     private let isOnline: () -> Bool
@@ -30,9 +33,10 @@ final class TodayViewModel {
 
     init(db: PalmyDatabase, repo: ItemRepository, queue: AIJobQueue,
          now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
-         isOnline: @escaping () -> Bool = { true }) {
+         isOnline: @escaping () -> Bool = { true }, filesDir: URL? = nil) {
         self.db = db
         self.repo = repo
+        self.filesDir = filesDir
         self.queue = queue
         self.now = now
         self.calendar = calendar
@@ -40,13 +44,17 @@ final class TodayViewModel {
     }
 
     func start() {
-        let observation = ValueObservation.tracking { d -> ([Item], [ExtractedField], [Reminder], [AIJob]) in
-            let items = try Item.filter(Column("deletedAt") == nil)
+        let observation = ValueObservation.tracking { d -> ([Item], [ExtractedField], [Reminder], [AIJob], [ItemTag], [Tag], [Attachment]) in
+            let items = try Item.filter(Column("deletedAt") == nil
+                                        && Column("duplicateOf") == nil)
                 .order(Column("createdAt").desc).fetchAll(d)
             let fields = try ExtractedField.filter(Column("deletedAt") == nil).fetchAll(d)
             let reminders = try Reminder.filter(Column("deletedAt") == nil).fetchAll(d)
             let jobs = try AIJob.filter(Column("type") == AIJobType.extract.rawValue).fetchAll(d)
-            return (items, fields, reminders, jobs)
+            let itemTags = try ItemTag.filter(Column("deletedAt") == nil).fetchAll(d)
+            let tags = try Tag.filter(Column("deletedAt") == nil).fetchAll(d)
+            let attachments = try Attachment.filter(Column("deletedAt") == nil).fetchAll(d)
+            return (items, fields, reminders, jobs, itemTags, tags, attachments)
         }
         cancellable = observation.start(
             in: db.queue,
@@ -54,9 +62,28 @@ final class TodayViewModel {
             onError: { _ in },
             onChange: { [weak self] snapshot in
                 guard let self else { return }
-                let (items, fields, reminders, jobs) = snapshot
+                let (items, fields, reminders, jobs, itemTags, tags, attachments) = snapshot
                 self.items = items
                 self.reminders = reminders
+                let tagById = Dictionary(uniqueKeysWithValues: tags.map { ($0.id, $0) })
+                var tMap: [UUID: [Tag]] = [:]
+                for it in itemTags {
+                    if let t = tagById[it.tagId] { tMap[it.itemId, default: []].append(t) }
+                }
+                self.tagsByItem = tMap
+                var thumbs: [UUID: Data] = [:]
+                for a in attachments where a.pageIndex == 0 {
+                    if thumbs[a.itemId] != nil { continue }
+                    guard let filesDir else { continue }
+                    if let thumbURL = a.thumbURL(filesDir: filesDir),
+                       let data = try? Data(contentsOf: thumbURL) {
+                        thumbs[a.itemId] = data
+                    } else if let data = ImageCompressor.thumbnailData(
+                        at: a.fileURL(filesDir: filesDir), maxPixel: 192) {
+                        thumbs[a.itemId] = data
+                    }
+                }
+                self.thumbnails = thumbs
                 var map: [UUID: [ExtractedField]] = [:]
                 for f in fields { map[f.itemId, default: []].append(f) }
                 self.fieldsByItem = map
@@ -192,6 +219,85 @@ final class TodayViewModel {
 
     var recent: [Item] { Array(items.prefix(6)) }
 
+    /// "Good morning/afternoon/evening" by the injected clock.
+    var greeting: String {
+        let h = calendar.component(.hour, from: now())
+        switch h {
+        case 5..<12: return String(localized: "Good morning")
+        case 12..<18: return String(localized: "Good afternoon")
+        default: return String(localized: "Good evening")
+        }
+    }
+
+    /// One honest line under the greeting: "2 things due this week · 1 overdue"
+    /// or "Nothing due — you're all caught up".
+    var summaryLine: String {
+        let entries = thisWeek
+        let overdue = entries.filter { $0.isOverdue }.count
+        if entries.isEmpty {
+            return String(localized: "Nothing due — you're all caught up")
+        }
+        let due = entries.count - overdue
+        if overdue == 0 {
+            return due == 1
+                ? String(localized: "1 thing due this week")
+                : String(localized: "\(due) things due this week")
+        }
+        if due == 0 {
+            return overdue == 1
+                ? String(localized: "1 overdue")
+                : String(localized: "\(overdue) overdue")
+        }
+        let dueText = due == 1
+            ? String(localized: "1 thing due this week")
+            : String(localized: "\(due) things due this week")
+        let odText = overdue == 1
+            ? String(localized: "1 overdue")
+            : String(localized: "\(overdue) overdue")
+        return "\(dueText) · \(odText)"
+    }
+
+    /// "Up next": overdue bills first, then the soonest scheduled reminders
+    /// and upcoming dues — 3 compact rows, tappable into the item.
+    var upNext: [UpNextEntry] {
+        var out: [UpNextEntry] = []
+        for e in thisWeek where e.isOverdue {
+            out.append(UpNextEntry(id: e.item.id, title: e.item.title,
+                                   date: e.date, overdue: true, item: e.item))
+        }
+        let futureReminders = reminders
+            .filter { $0.state == .scheduled && ($0.fireAt ?? .distantPast) >= now() }
+            .sorted { ($0.fireAt ?? .distantPast) < ($1.fireAt ?? .distantPast) }
+        for r in futureReminders {
+            let item = r.itemId.flatMap { id in items.first { $0.id == id } }
+            out.append(UpNextEntry(id: r.id, title: item?.title ?? r.title,
+                                   date: r.fireAt ?? now(), overdue: false,
+                                   item: item))
+        }
+        for e in thisWeek where !e.isOverdue {
+            if out.contains(where: { $0.item?.id == e.item.id }) { continue }
+            out.append(UpNextEntry(id: e.item.id, title: e.item.title,
+                                   date: e.date, overdue: false, item: e.item))
+        }
+        return Array(out.prefix(3))
+    }
+
+    /// 2-line plain preview for Recent rows.
+    func preview(_ item: Item) -> String? {
+        let text = item.summary.isEmpty ? item.rawText : item.summary
+        guard !text.isEmpty else { return nil }
+        let p = NoteFormatter.previewWithMarkers(from: text)
+        return p.isEmpty ? nil : p
+    }
+
+    /// Voice take length, "0:18".
+    func voiceDuration(_ item: Item) -> String? {
+        guard item.source == .voice,
+              let raw = fieldsByItem[item.id]?.value("durationSeconds")?.value,
+              let seconds = Int(raw) else { return nil }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
     /// Mockup-style recency line: today → "Today, 08:12", yesterday → "Yesterday",
     /// else "Tue, 1 Dec".
     func recencyLine(_ item: Item) -> String {
@@ -266,4 +372,13 @@ final class TodayViewModel {
         try await queue.enqueueExtract(itemId: item.id)
         await queue.drain()
     }
+}
+
+/// One "Up next" row: a scheduled reminder or an overdue/upcoming due date.
+struct UpNextEntry: Identifiable {
+    let id: UUID
+    let title: String
+    let date: Date
+    let overdue: Bool
+    let item: Item?
 }

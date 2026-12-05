@@ -10,6 +10,7 @@ struct TodayView: View {
     /// Tapping a Palmy-says bubble's text opens Ask with it as context.
     var onAskContext: (String) -> Void = { _ in }
     let onOpenItem: (Item) -> Void
+    var onSeeAll: () -> Void = {}
     var onCelebrate: () -> Void = {}
     @State private var changeTarget: Reminder?
     @State private var pendingExpanded = false
@@ -18,14 +19,16 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 askBar
-                palmySays
+                greetingRow
                 if viewModel.isEmpty {
-                    EmptyStateView(section: .today)
+                    emptyState
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                 } else {
-                    thisWeek
-                    justDroppedIn
+                    upNext
+                    palmySays
+                    pendingRows
+                    recent
                 }
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -143,119 +146,113 @@ struct TodayView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private var thisWeek: some View {
-        let entries = viewModel.thisWeek
-        if !entries.isEmpty {
-            Text("This week")
-                .font(.system(size: 15, weight: .semibold))
-                .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(entries) { entry in
-                        weekCard(entry)
-                    }
-                }
-                .padding(.trailing, 40)
+    // MARK: - greeting
+
+    /// Time-of-day greeting + one real summary line + a small mascot —
+    /// plain text, not a card.
+    private var greetingRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(viewModel.greeting)
+                    .font(PalmyFont.title)
+                    .foregroundStyle(PalmyTheme.fg)
+                Text(viewModel.summaryLine)
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
             }
-            .padding(.horizontal, -PalmyTheme.Spacing.lg)
-            .padding(.leading, PalmyTheme.Spacing.lg)
+            Spacer(minLength: 8)
+            PalmyMascot(state: .idle, size: 44)
+        }
+        .padding(.top, 18)
+    }
+
+    // MARK: - empty state
+
+    private var emptyState: some View {
+        VStack(spacing: PalmyTheme.Spacing.md) {
+            PalmyMascot(state: .idle, size: 88)
+            Text("Tap Capture to keep your first thing")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .multilineTextAlignment(.center)
+            PalmyIcon(.mic, size: 20)
+                .foregroundStyle(PalmyTheme.fgMuted)
         }
     }
 
-    private func weekCard(_ e: WeekEntry) -> some View {
-        Button { onOpenItem(e.item) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    PalmyIcon(e.item.kind == .travel ? .travel : .bills, size: 16)
-                    Text(e.item.kind == .travel
-                         ? String(localized: "Flight") : String(localized: "Bill"))
-                        .font(PalmyFont.caption)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                }
-                if e.item.kind == .travel {
-                    Text(routeLine(e.item))
-                        .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 15))
-                        .padding(.top, 6)
-                } else {
-                    Text(e.item.title)
-                        .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 15))
-                        .lineLimit(2)
-                        .padding(.top, 4)
-                    if let amount = e.amount {
-                        Text(amount)
-                            .font(PalmyFont.amount)
-                            .foregroundStyle(PalmyTheme.fg)
-                            .tabular()
-                            .minimumScaleFactor(0.7)
-                            .lineLimit(1)
-                            .padding(.top, 2)
+    // MARK: - Up next
+
+    /// Next 3 reminders/due bills: leading tabular time block, title, overdue
+    /// in danger. Hidden when empty.
+    @ViewBuilder private var upNext: some View {
+        let entries = viewModel.upNext
+        if !entries.isEmpty {
+            Text("Up next")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, e in
+                    if index > 0 {
+                        Rectangle().fill(PalmyTheme.border)
+                            .frame(height: 0.5)
+                            .padding(.leading, 76)
                     }
-                }
-                Spacer(minLength: 0)
-                HStack {
-                    if !e.isOverdue {
-                        Text(dateLine(e))
-                            .font(PalmyFont.caption)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                            .tabular()
-                            .lineLimit(2)
-                        Spacer()
+                    Button {
+                        if let item = e.item { onOpenItem(item) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(timeBlock(e.date))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(e.overdue ? PalmyTheme.danger : PalmyTheme.fg)
+                                .tabular()
+                                .frame(width: 64, alignment: .leading)
+                                .lineLimit(2)
+                            Text(NoteFormatter.title(e.title))
+                                .font(PalmyFont.body)
+                                .foregroundStyle(e.overdue ? PalmyTheme.danger : PalmyTheme.fg)
+                                .lineLimit(2)
+                            Spacer(minLength: 6)
+                            if e.overdue {
+                                PalmyIcon(.bell, size: 14)
+                                    .foregroundStyle(PalmyTheme.danger)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
                     }
-                    if e.isOverdue {
-                        Text(e.overdueDays == 1
-                             ? String(localized: "Overdue · \(e.overdueDays) day")
-                             : String(localized: "Overdue · \(e.overdueDays) days"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(PalmyTheme.danger)
-                            .lineLimit(1).fixedSize()
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(PalmyTheme.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
-                    } else {
-                        Text(e.countdownDays == 0 ? String(localized: "Today")
-                             : e.countdownDays == 1 ? String(localized: "Tomorrow")
-                             : String(localized: "in \(e.countdownDays) days"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(PalmyTheme.fg)
-                            .lineLimit(1).fixedSize()
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(PalmyTheme.accentSoft, in: RoundedRectangle(cornerRadius: 10))
-                    }
+                    .buttonStyle(.plain)
+                    .disabled(e.item == nil)
                 }
             }
-            .padding(12)
-            .frame(width: 168)
-            .frame(minHeight: 140, maxHeight: 180, alignment: .topLeading)
             .palmyCard()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(weekCardLabel(e))
     }
 
-    private func routeLine(_ item: Item) -> String {
-        let fields = viewModel.fieldsByItem[item.id] ?? []
-        if let from = fields.value("from")?.value, let to = fields.value("to")?.value {
-            return "\(from) → \(to)"
+    /// "Today 20:00" / "Tomorrow 09:00" / "Thu 10 Dec" — tabular time block.
+    private func timeBlock(_ d: Date) -> String {
+        if calendar.isDateInToday(d) {
+            return String(localized: "Today") + " "
+                + d.formatted(.dateTime.hour().minute())
         }
-        return item.title
+        if calendar.isDateInTomorrow(d) {
+            return String(localized: "Tomorrow") + " "
+                + d.formatted(.dateTime.hour().minute())
+        }
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
-    private func dateLine(_ e: WeekEntry) -> String {
-        e.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-    }
+    private var calendar: Calendar { .current }
 
-    private func weekCardLabel(_ e: WeekEntry) -> String {
-        "\(e.item.title), \(e.amount ?? ""), due \(dateLine(e))"
-    }
+    // MARK: - pending rows
 
-    @ViewBuilder private var justDroppedIn: some View {
-        let recents = viewModel.dropIns
+    /// Items still being read — kept above Recent so a fresh capture is
+    /// visibly working.
+    @ViewBuilder private var pendingRows: some View {
         let processing = viewModel.processingItems
-        if viewModel.sessionListening || !recents.isEmpty || !processing.isEmpty {
-            Text("Just dropped in")
-                .font(.system(size: 15, weight: .semibold))
-                .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+        if viewModel.sessionListening || !processing.isEmpty {
             if viewModel.sessionListening {
-                // Optimistic "session listening" row — UI only, never in the DB.
                 pendingRowContent(mascot: .listening,
                                   title: String(localized: "New note · Listening…"),
                                   showProgress: false)
@@ -273,26 +270,146 @@ struct TodayView: View {
                         } ?? false)
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 10)
             } else {
                 ForEach(processing, id: \.id) { item in
                     pendingRowContent(
                         mascot: viewModel.pendingKind(item) == .reading ? .reading : .idle,
                         title: viewModel.pendingTitle(item),
                         showProgress: viewModel.pendingKind(item) == .reading)
-                }
-            }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-                ForEach(recents, id: \.id) { item in
-                    Button { onOpenItem(item) } label: {
-                        dropCard(item)
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .top).combined(with: .scale(scale: 0.9)).combined(with: .opacity),
-                        removal: .opacity))
+                        .padding(.top, 10)
                 }
             }
         }
+    }
+
+    // MARK: - Recent
+
+    /// Single-column grouped card: kind tile or thumbnail, title, 2-line
+    /// preview, ≤2 tags, relative time — latest 6 then "See all in Library".
+    @ViewBuilder private var recent: some View {
+        let items = viewModel.recent
+        if !items.isEmpty {
+            Text("Recent")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.top, 18).padding(.bottom, 10).padding(.leading, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Rectangle().fill(PalmyTheme.border)
+                            .frame(height: 0.5)
+                            .padding(.leading, 82)
+                    }
+                    Button { onOpenItem(item) } label: { recentRow(item) }
+                        .buttonStyle(.plain)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .top)
+                                .combined(with: .scale(scale: 0.98)).combined(with: .opacity),
+                            removal: .opacity))
+                }
+                Rectangle().fill(PalmyTheme.border)
+                    .frame(height: 0.5)
+                    .padding(.leading, 82)
+                Button(action: onSeeAll) {
+                    HStack(spacing: 8) {
+                        PalmyIcon(.library, size: 16)
+                            .foregroundStyle(PalmyTheme.accent)
+                        Text("See all in Library")
+                            .font(PalmyFont.body.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.accent)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("See all in Library")
+            }
+            .palmyCard()
+        }
+    }
+
+    private func recentRow(_ item: Item) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            thumbnail(item)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(NoteFormatter.title(item.title.isEmpty
+                                             ? String(localized: "Untitled") : item.title))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text(viewModel.recencyLine(item))
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                        .lineLimit(1)
+                }
+                if let preview = viewModel.preview(item) {
+                    Text(preview)
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .lineLimit(2)
+                }
+                HStack(spacing: 6) {
+                    let tags = viewModel.tagsByItem[item.id] ?? []
+                    ForEach(tags.prefix(2), id: \.id) { tag in
+                        Text(tag.name)
+                            .font(.system(size: 11))
+                            .foregroundStyle(PalmyTheme.fg)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(PalmyTheme.accentSoft, in: Capsule())
+                    }
+                    if tags.count > 2 {
+                        Text("+\(tags.count - 2)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    Spacer(minLength: 4)
+                    if let dur = viewModel.voiceDuration(item) {
+                        miniWaveform
+                        Text(dur)
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func thumbnail(_ item: Item) -> some View {
+        ZStack {
+            if let data = viewModel.thumbnails[item.id], let img = UIImage(data: data) {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                PalmyIcon(LibraryView.kindIcon(item.kind), size: 20)
+                    .foregroundStyle(PalmyTheme.accent)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PalmyTheme.accentSoft)
+            }
+        }
+        .frame(width: 48, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+    }
+
+    private var miniWaveform: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(Array([5, 9, 13, 7, 11, 6].enumerated()), id: \.offset) { _, h in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(PalmyTheme.accent)
+                    .frame(width: 3, height: CGFloat(h))
+            }
+        }
+        .frame(height: 14)
+        .accessibilityHidden(true)
     }
 
     private func pendingRowContent(mascot: PalmyState, title: String,
@@ -311,55 +428,5 @@ struct TodayView: View {
         .frame(height: 66)
         .frame(maxWidth: .infinity, alignment: .leading)
         .palmyCard()
-    }
-
-    private func dropCard(_ item: Item) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(item.title.isEmpty ? String(localized: "Untitled") : item.title)
-                .font(.system(size: 15, weight: .semibold))
-                .lineLimit(2)
-            let fields = viewModel.fieldsByItem[item.id] ?? []
-            if let amount = fields.value("amount")?.value {
-                Text(amount).font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 17)).tabular()
-                    .minimumScaleFactor(0.7).lineLimit(1).padding(.top, 3)
-            }
-            Text(subLine(item))
-                .font(PalmyFont.caption)
-                .foregroundStyle(PalmyTheme.fgMuted)
-                .lineLimit(2)
-            if viewModel.dropState(item) == .failed {
-                Button { Task { try? await viewModel.retry(item) } } label: {
-                    Label("Couldn't read · Retry", systemImage: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(PalmyTheme.danger)
-                }
-                .padding(.top, 5)
-            } else if viewModel.dropState(item) == .needsReview {
-                HStack(spacing: 4) {
-                    Image(systemName: "info.circle").font(.system(size: 12))
-                    Text(fields.value("amount") != nil && (fields.value("amount")?.confidence ?? 1) < 0.7
-                         ? String(localized: "Check the amount")
-                         : String(localized: "Check this"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                .foregroundStyle(PalmyTheme.fgMuted)
-                .padding(.horizontal, 8).padding(.vertical, 2)
-                .background(Color(uiColor: PalmyUIColor.border).opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: 9))
-                .padding(.top, 5)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity, alignment: .topLeading)
-        .palmyCard()
-    }
-
-    private func subLine(_ item: Item) -> String {
-        let rel = viewModel.recencyLine(item)
-        switch item.kind {
-        case .document: return String(localized: "Document · \(rel)")
-        case .note: return String(localized: "Note · \(rel)")
-        default: return rel
-        }
     }
 }

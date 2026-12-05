@@ -12,6 +12,8 @@ struct HomeView: View {
     let onBell: () -> Void
     let onAskContext: (String) -> Void
     let onOpenItem: (Item) -> Void
+    /// "See all in Library" row → switch to the Library tab.
+    var onSeeAll: () -> Void = {}
 
     private var overdue: Int { remindersVM.overdue.count }
 
@@ -25,7 +27,8 @@ struct HomeView: View {
             TodayView(viewModel: todayVM,
                       onAsk: onSearch,
                       onAskContext: onAskContext,
-                      onOpenItem: onOpenItem)
+                      onOpenItem: onOpenItem,
+                      onSeeAll: onSeeAll)
         }
         .background(PalmyTheme.bg)
     }

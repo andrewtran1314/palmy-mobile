@@ -366,3 +366,19 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Talk or type — I'll keep it.` | Nói hoặc gõ — mình giữ giúp. |
 | `Tap to talk` | Chạm để nói |
 | `Or type here…` | Hoặc gõ ở đây… |
+## Home v9
+
+| Key | Vietnamese |
+|---|---|
+| `Good morning` | Chào buổi sáng |
+| `Good afternoon` | Chào buổi chiều |
+| `Good evening` | Chào buổi tối |
+| `Nothing due — you're all caught up` | Không có gì đến hạn — bạn đã xong hết |
+| `1 thing due this week` | 1 việc đến hạn tuần này |
+| `%lld things due this week` | %lld việc đến hạn tuần này |
+| `1 overdue` | 1 quá hạn |
+| `%lld overdue` | %lld quá hạn |
+| `Up next` | Sắp tới |
+| `Recent` | Gần đây |
+| `See all in Library` | Xem tất cả trong Thư viện |
+| `Tap Capture to keep your first thing` | Chạm Ghi lại để lưu thứ đầu tiên |
