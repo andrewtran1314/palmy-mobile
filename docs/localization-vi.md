@@ -382,3 +382,10 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Recent` | Gần đây |
 | `See all in Library` | Xem tất cả trong Thư viện |
 | `Tap Capture to keep your first thing` | Chạm Ghi lại để lưu thứ đầu tiên |
+## Item detail sections (v9)
+
+| Key | Vietnamese |
+|---|---|
+| `Details` | Chi tiết |
+| `Content` | Nội dung |
+| `Files` | Tệp |

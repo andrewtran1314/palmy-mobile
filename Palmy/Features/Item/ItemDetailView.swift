@@ -27,13 +27,16 @@ struct ItemDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(spacing: -14) {
-                    card
-                    palmyPeek
-                }
-                reminderArea
-                    .padding(.top, 14)
-                metaFooter
+                headerBlock
+                actionRow
+                    .padding(.top, 16)
+                palmyPeek
+                    .padding(.top, viewModel.suggestedReminder != nil ? 8 : 0)
+                detailsSection
+                contentSection
+                tidiedBlock
+                    .padding(.top, 8)
+                filesSection
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.bottom, 96)
@@ -53,7 +56,6 @@ struct ItemDetailView: View {
                         }
                     }
                     Menu {
-                        Button("Edit") { showEdit = true }
                         Button("Add tag…") { showAddTag = true }
                         Button("Copy text") {
                             UIPasteboard.general.string = viewModel.item.rawText.isEmpty
@@ -202,108 +204,195 @@ struct ItemDetailView: View {
         }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(viewModel.item.summary.isEmpty ? kindTitle : viewModel.item.summary)
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                    Text(NoteFormatter.title(viewModel.item.title))
-                        .font(PalmyFont.headline)
-                        .foregroundStyle(PalmyTheme.fg)
-                    HStack(spacing: 6) {
-                        PalmyIcon(sourceIcon, size: 14)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                        Text("Added \(addedLine)")
-                            .font(PalmyFont.caption)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                            .tabular()
-                    }
-                    .accessibilityElement(children: .combine)
-                    if let amount = viewModel.amount {
-                        Text(amount)
-                            .font(PalmyFont.amountXL)
-                            .foregroundStyle(PalmyTheme.fg)
-                            .tabular()
-                            .minimumScaleFactor(0.7)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer()
-                attachmentsStrip
-            }
-            Perforation()
-                .padding(.vertical, 14)
-            if let body = viewModel.bodyText {
-                HStack(alignment: .top, spacing: 0) {
-                    FormattedBody(text: body)
-                    Button { showEdit = true } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 14))
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit note")
-                }
-                .padding(.bottom, 10)
-            }
-            tagsRow
-            tidiedBlock
-            ForEach(viewModel.displayRows, id: \.field.id) { row in
-                Button { editingField = row.field } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(FieldLabel.label(row.field.key))
-                            .font(PalmyFont.body)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                        Text(dots)
-                            .font(PalmyFont.body)
-                            .foregroundStyle(PalmyTheme.fgMuted.opacity(0.4))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .layoutPriority(-1)
-                        Text(viewModel.displayValue(for: row.field))
-                            .font(PalmyFont.body.weight(.semibold))
-                            .foregroundStyle(PalmyTheme.fg)
-                            .multilineTextAlignment(.trailing)
-                        if row.needsCheck {
-                            checkPill
-                        }
-                    }
-                    .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("field-\(row.field.key)")
-            }
-            if (viewModel.item.kind == .bill || viewModel.item.kind == .receipt),
-               !viewModel.hasDueDate {
-                Button { showAddDate = true } label: {
-                    HStack(spacing: 8) {
-                        PalmyIcon(.calendar, size: 16)
-                            .foregroundStyle(PalmyTheme.accent)
-                        Text("Add due date")
-                            .font(PalmyFont.body.weight(.semibold))
-                            .foregroundStyle(PalmyTheme.fg)
-                        Spacer()
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add due date")
-            }
-            if viewModel.bodyText == nil && viewModel.displayRows.isEmpty {
-                Text(viewModel.item.rawText.isEmpty ? String(localized: "No fields yet.") : viewModel.item.rawText)
-                    .font(PalmyFont.body)
+    /// No card: kind label + icon, title, meta, tags.
+    private var headerBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                PalmyIcon(LibraryView.kindIcon(viewModel.item.kind), size: 14)
                     .foregroundStyle(PalmyTheme.fgMuted)
-                    .padding(.vertical, 8)
+                Text(kindTitle)
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            Text(NoteFormatter.title(viewModel.item.title))
+                .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 27, relativeTo: .title))
+                .foregroundStyle(PalmyTheme.fg)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                PalmyIcon(sourceIcon, size: 14)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Text("Added \(addedLine)")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .tabular()
+            }
+            .accessibilityElement(children: .combine)
+            tagsRow
+                .padding(.top, 4)
+        }
+        .padding(.top, 8)
+    }
+
+    /// Edit + Remind me (+ Mark paid for unpaid bills) — equal-width,
+    /// bordered, 44pt. The reminder button shows the scheduled time.
+    private var actionRow: some View {
+        HStack(spacing: 8) {
+            actionButton(icon: .type, label: "Edit") { showEdit = true }
+                .accessibilityLabel("Edit note")
+            actionButton(icon: .bell,
+                         label: reminderActionLabel) { remindSheet = true }
+                .accessibilityLabel(viewModel.scheduledReminder == nil
+                                    ? "Remind me"
+                                    : "Reminder \(reminderActionLabel)")
+            if viewModel.item.kind == .bill,
+               viewModel.fields.value("paidAt") == nil {
+                actionButton(icon: .receipt, label: "Mark paid") {
+                    Task { try? await viewModel.markPaid() }
+                }
             }
         }
+    }
+
+    private var reminderActionLabel: String {
+        if let fire = viewModel.scheduledReminder?.fireAt {
+            return reminderLine(fire)
+        }
+        return String(localized: "Remind me")
+    }
+
+    private func actionButton(icon: PalmyIconName, label: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                PalmyIcon(icon, size: 16)
+                    .foregroundStyle(PalmyTheme.fg)
+                Text(label)
+                    .font(PalmyFont.body.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+            .strokeBorder(PalmyTheme.border, lineWidth: 1))
+    }
+
+    /// "Details" — field rows on a card. Bills keep the perforated receipt
+    /// look; the amount leads in bold when present.
+    @ViewBuilder private var detailsSection: some View {
+        let rows = viewModel.displayRows
+        let isBillish = viewModel.item.kind == .bill || viewModel.item.kind == .receipt
+        if !rows.isEmpty || viewModel.amount != nil || (isBillish && !viewModel.hasDueDate) {
+            sectionLabel("Details")
+            VStack(alignment: .leading, spacing: 0) {
+                if let amount = viewModel.amount {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(FieldLabel.label("amount"))
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Spacer()
+                        Text(amount)
+                            .font(PalmyFont.amount)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .tabular()
+                    }
+                    .padding(.bottom, 10)
+                }
+                ForEach(rows, id: \.field.id) { row in
+                    Button { editingField = row.field } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(FieldLabel.label(row.field.key))
+                                .font(PalmyFont.body)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                            Text(dots)
+                                .font(PalmyFont.body)
+                                .foregroundStyle(PalmyTheme.fgMuted.opacity(0.4))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .layoutPriority(-1)
+                            Text(viewModel.displayValue(for: row.field))
+                                .font(PalmyFont.body.weight(.semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                                .multilineTextAlignment(.trailing)
+                            if row.needsCheck {
+                                checkPill
+                            }
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("field-\(row.field.key)")
+                }
+                if (viewModel.item.kind == .bill || viewModel.item.kind == .receipt),
+                   !viewModel.hasDueDate {
+                    Button { showAddDate = true } label: {
+                        HStack(spacing: 8) {
+                            PalmyIcon(.calendar, size: 16)
+                                .foregroundStyle(PalmyTheme.accent)
+                            Text("Add due date")
+                                .font(PalmyFont.body.weight(.semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                            Spacer()
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add due date")
+                }
+                if viewModel.item.kind == .bill || viewModel.item.kind == .receipt {
+                    Perforation()
+                        .padding(.top, 8)
+                }
+            }
+            .padding(16)
+            .palmyCard()
+        }
+    }
+
+    /// "Content" — the note body on a hairlined card, collapsed to 8 lines.
+    @ViewBuilder private var contentSection: some View {
+        if viewModel.bodyText != nil || viewModel.displayRows.isEmpty {
+        sectionLabel("Content")
+        VStack(alignment: .leading, spacing: 0) {
+            if let body = viewModel.bodyText {
+                FormattedBody(text: body)
+            } else {
+                Text(viewModel.item.rawText.isEmpty
+                     ? String(localized: "No fields yet.") : viewModel.item.rawText)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .palmyCard()
-        .padding(.top, 8)
+        .background(PalmyTheme.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        }
+    }
+
+    /// "Files" — attachment pages + PDF tile in their own section.
+    @ViewBuilder private var filesSection: some View {
+        if !viewModel.attachments.isEmpty {
+            sectionLabel("Files")
+            attachmentsStrip
+                .padding(.top, 2)
+        }
+    }
+
+    private func sectionLabel(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .font(PalmyFont.caption)
+            .foregroundStyle(PalmyTheme.fgMuted)
+            .padding(.top, 18)
+            .padding(.bottom, 6)
     }
 
     /// Page thumbnails (strip when >1) plus the original-PDF tile when present.
@@ -512,46 +601,7 @@ struct ItemDetailView: View {
         }
     }
 
-    /// Between the card and the footer: "Remind me" pill, or the scheduled
-    /// reminder as a tappable row (edit / remove). The suggested state stays
-    /// in the Palmy peek above.
-    @ViewBuilder private var reminderArea: some View {
-        if let r = viewModel.scheduledReminder, let fire = r.fireAt {
-            Button { remindSheet = true } label: {
-                HStack(spacing: 8) {
-                    PalmyIcon(.bell, size: 16)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                    Text(reminderLine(fire))
-                        .font(PalmyFont.body.weight(.semibold))
-                        .foregroundStyle(PalmyTheme.fg)
-                        .tabular()
-                    Spacer()
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Reminder \(reminderLine(fire))")
-        } else if viewModel.suggestedReminder == nil {
-            Button { remindSheet = true } label: {
-                HStack(spacing: 8) {
-                    PalmyIcon(.bell, size: 16)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                    Text("Remind me")
-                        .font(PalmyFont.body.weight(.semibold))
-                        .foregroundStyle(PalmyTheme.fg)
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 1))
-            .accessibilityLabel("Remind me")
-        }
-    }
-
-    /// "Thu, 10 Dec · 09:00" for the scheduled-reminder row.
+    /// "Thu, 10 Dec · 09:00" for the scheduled-reminder button.
     private func reminderLine(_ d: Date) -> String {
         d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
             + " · " + d.formatted(.dateTime.hour().minute())
@@ -561,23 +611,6 @@ struct ItemDetailView: View {
         (r.fireAt ?? Date()).formatted(.dateTime.weekday(.wide))
     }
 
-    private var metaFooter: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 16) {
-                if viewModel.item.kind == .bill {
-                    Button("Mark paid") {
-                        Task { try? await viewModel.markPaid() }
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(PalmyTheme.fg)
-                }
-                Button("Delete", role: .destructive) { confirmDelete = true }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(PalmyTheme.danger)
-            }
-        }
-        .padding(.top, 18)
-    }
 }
 
 // MARK: - Field editor
