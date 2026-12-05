@@ -17,7 +17,7 @@ import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
   authGoogle, authLogout, deleteAccount, fileGet, filePut, me,
-  parseFilePath, syncPull, syncPush,
+  parseFilePath, purgeTombstones, syncPull, syncPush,
 } from "./userSync";
 import type { UserDeps } from "./userSync";
 
@@ -270,5 +270,9 @@ export default {
       now: () => new Date(),
       env,
     }).fetch(request);
+  },
+  /// Daily: drop tombstones older than 30 days.
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    if (env.DB) await purgeTombstones(env, Date.now());
   },
 } satisfies ExportedHandler<Env>;

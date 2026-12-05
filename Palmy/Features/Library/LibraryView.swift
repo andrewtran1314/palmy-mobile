@@ -573,6 +573,9 @@ struct LibraryView: View {
     private func delete(_ item: Item) {
         Task {
             let since = try? env.repo.softDeleteCascade(id: item.id)
+            if let since {
+                try? await env.syncEngine?.enqueuePendingPurge(since: since)
+            }
             await env.rescheduleNotifications()
             if let since { deletedInfo = (item.id, since) }
         }
@@ -985,10 +988,12 @@ struct LibraryView: View {
         guard !ids.isEmpty else { return }
         viewModel.selecting = false
         Task {
-            var lastSince = env.now()
+            let deleteStart = env.now()
+            var lastSince = deleteStart
             for id in ids {
                 lastSince = (try? env.repo.softDeleteCascade(id: id, now: env.now())) ?? lastSince
             }
+            try? await env.syncEngine?.enqueuePendingPurge(since: deleteStart)
             await env.rescheduleNotifications()
             if let first = ids.first {
                 await MainActor.run { deletedInfo = (id: first, since: lastSince) }

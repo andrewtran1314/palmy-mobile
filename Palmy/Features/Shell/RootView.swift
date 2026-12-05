@@ -369,6 +369,7 @@ struct RootView: View {
             case "reminders": pushedScreen = .reminders
             case "settings": pushedScreen = .settings
             case "account": pushedScreen = .account
+            case "subscriptions": pushedScreen = .subscriptions
             default: tab = .home
             }
         }

@@ -164,6 +164,120 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(after?.remoteKey, a.id.uuidString)
     }
 
+    /// Mutable wall clock for time-window tests.
+    final class Clock: @unchecked Sendable {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+    }
+
+    /// Full no-retention flow: delete → held during the Undo window → pushed
+    /// once it closes → acked → row and binaries gone, syncMeta stays.
+    func testDeleteHeldThenPushedThenPurgedLocally() async throws {
+        let clock = Clock()
+        var now: Date { clock.now }
+        let (engine, db, repo, t, filesDir) = try await makeStack()
+        _ = engine
+        let clocked = SyncEngine(db: db, repo: repo, transport: t,
+                                 filesDir: filesDir, deviceId: "dev",
+                                 now: { clock.now })
+        let i = Self.item(updated: Date(timeIntervalSince1970: 1_699_000_000))
+        let dir = filesDir.appendingPathComponent(i.id.uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fileURL = dir.appendingPathComponent("0.jpg")
+        try Data([1, 2, 3]).write(to: fileURL)
+        let a = Attachment(id: UUID(), createdAt: now, updatedAt: now,
+                           deletedAt: nil, deviceId: "dev", itemId: i.id,
+                           localPath: "\(i.id.uuidString)/0.jpg", mime: "image/jpeg",
+                           byteSize: 3, sha256: "x", pageIndex: 0,
+                           thumbnailPath: nil, remoteKey: nil)
+        try await db.queue.write { d in try i.insert(d); try a.insert(d) }
+        _ = try await clocked.sync() // pushes both, marks meta
+
+        clock.now += 1
+        let since = try repo.softDeleteCascade(id: i.id, now: clock.now)
+        try await clocked.enqueuePendingPurge(since: since)
+
+        // Inside the window: nothing leaves the device.
+        _ = try await clocked.sync()
+        XCTAssertFalse(t.pushed.flatMap { $0 }.contains { $0.deletedAt != nil },
+                       "tombstones wait for the Undo window")
+
+        // Window closed: tombstones push, then rows and files are purged.
+        clock.now += 10
+        _ = try await clocked.sync()
+        let pushedIds = Set(t.pushed.flatMap { $0 }
+            .filter { $0.deletedAt != nil }.map(\.id))
+        XCTAssertTrue(pushedIds.contains(i.id.uuidString))
+        XCTAssertTrue(pushedIds.contains(a.id.uuidString))
+        let row = try await db.queue.read { d in try Item.fetchOne(d, key: i.id) }
+        XCTAssertNil(row, "acked delete hard-deletes the local row")
+        let arow = try await db.queue.read { d in try Attachment.fetchOne(d, key: a.id) }
+        XCTAssertNil(arow)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path),
+                       "the binary is gone too")
+        let meta = try await db.queue.read { d in
+            try Int.fetchOne(d, sql:
+                "SELECT COUNT(*) FROM syncMeta WHERE tbl='item' AND id=?",
+                arguments: [i.id.uuidString]) ?? 0 }
+        XCTAssertEqual(meta, 1, "only the syncMeta tombstone-ack remains")
+    }
+
+    /// Undo inside the window: restore un-deletes, the held entries are
+    /// pruned, and no tombstone is ever pushed.
+    func testUndoWithinWindowPushesNoTombstone() async throws {
+        let clock = Clock()
+        let now = clock.now
+        let (_, db, repo, t, filesDir) = try await makeStack()
+        let clocked = SyncEngine(db: db, repo: repo, transport: t,
+                                 filesDir: filesDir, deviceId: "dev",
+                                 now: { clock.now })
+        let i = Self.item()
+        try await db.queue.write { d in try i.insert(d) }
+        _ = try await clocked.sync()
+
+        let since = try repo.softDeleteCascade(id: i.id, now: now)
+        try await clocked.enqueuePendingPurge(since: since)
+        clock.now += 1
+        try repo.restore(id: i.id, deletedSince: since, now: clock.now)
+        clock.now += 10
+        _ = try await clocked.sync()
+        XCTAssertFalse(t.pushed.flatMap { $0 }.contains { $0.deletedAt != nil })
+        let row = try await db.queue.read { d in try Item.fetchOne(d, key: i.id) }
+        XCTAssertNotNil(row?.updatedAt)
+        XCTAssertNil(row?.deletedAt)
+    }
+
+    /// A stale cursor gets {resync:true}: the engine re-pulls from 0 and
+    /// drops synced rows the server purged, keeping never-synced ones.
+    func testResyncDropsOrphans() async throws {
+        let (engine, db, _, t, _) = try await makeStack()
+        let synced = Self.item()
+        try await db.queue.write { d in try synced.insert(d) }
+        _ = try await engine.sync() // pushed + meta, pullCursor stored
+
+        let localOnly = Self.item()
+        try await db.queue.write { d in try localOnly.insert(d) } // never synced
+
+        // Pretend our cursor is beyond 0 and the server forgot `synced`.
+        try await db.queue.write { d in
+            try d.execute(sql:
+                "UPDATE syncState SET value='7' WHERE key='pullCursor'")
+        }
+        let other = Self.record(id: UUID(), updatedMs: 400_000)
+        t.pullPages = [
+            PullReply(records: [], nextCursor: 7, hasMore: false, resync: true),
+            PullReply(records: [other], nextCursor: 9, hasMore: false),
+        ]
+        _ = try await engine.sync()
+
+        let gone = try await db.queue.read { d in try Item.fetchOne(d, key: synced.id) }
+        XCTAssertNil(gone, "server-purged row is dropped")
+        let kept = try await db.queue.read { d in try Item.fetchOne(d, key: localOnly.id) }
+        XCTAssertNotNil(kept, "never-synced local row survives resync")
+        let applied = try await db.queue.read { d in
+            try Item.fetchOne(d, key: UUID(uuidString: other.id)!) }
+        XCTAssertNotNil(applied, "resync still applies live records")
+    }
+
     func testSessionInvalidNotifies() async throws {
         final class Flag: @unchecked Sendable { var value = false }
         let flag = Flag()

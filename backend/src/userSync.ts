@@ -222,7 +222,35 @@ export async function syncPush(request: Request, deps: UserDeps): Promise<Respon
     });
   }
   const result = await deps.syncStore.push(session.userId, records);
+  await removeAttachmentFiles(deps, session.userId, records, result.applied);
   return Response.json(result);
+}
+
+/// When a pushed attachment record is a tombstone, its binaries and the
+/// files index rows must go too — nothing of a deleted record is retained.
+/// Idempotent: re-pushing an already-deleted record lands in `stale`, not
+/// `applied`, so this only ever runs once per delete.
+async function removeAttachmentFiles(
+  deps: UserDeps, userId: string, records: PushRecord[], applied: string[]
+): Promise<void> {
+  const doomed = records.filter(
+    (r) => r.tbl === "attachment" && r.deletedAt != null && applied.includes(r.id)
+  );
+  if (!doomed.length) return;
+  if (deps.env.FILES) {
+    const keys = doomed.flatMap((r) => [
+      fileObjectKey(userId, r.id, false),
+      fileObjectKey(userId, r.id, true),
+    ]);
+    await deps.env.FILES.delete(keys);
+  }
+  const fileKeys = doomed.flatMap((r) => [r.id, `${r.id}/thumb`]);
+  await deps.env.DB
+    .prepare(
+      `DELETE FROM files WHERE user_id = ? AND key IN (${fileKeys.map(() => "?").join(",")})`
+    )
+    .bind(userId, ...fileKeys)
+    .run();
 }
 
 export async function syncPull(request: Request, deps: UserDeps): Promise<Response> {
@@ -235,8 +263,35 @@ export async function syncPull(request: Request, deps: UserDeps): Promise<Respon
   const url = new URL(request.url);
   const cursor = Math.max(0, Number(url.searchParams.get("cursor") ?? "0") || 0);
   const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") ?? "500") || 500));
+  // The client's cursor points at purged rows — it can never see the
+  // tombstones it missed, so it must resync from scratch and drop orphans.
+  if (cursor > 0 && cursor < (await deps.syncStore.purgedBeforeSeq(session.userId))) {
+    return Response.json({ resync: true });
+  }
   const result = await deps.syncStore.pull(session.userId, cursor, limit);
   return Response.json(result);
+}
+
+// ---------- tombstone purge (daily cron) ----------
+
+export const TOMBSTONE_TTL_MS = 30 * 24 * 3600 * 1000;
+
+/// Hard-delete tombstones older than 30 days and remember the highest
+/// server_seq dropped per user, so stale cursors can be told to resync.
+export async function purgeTombstones(env: Env, nowMs: number): Promise<void> {
+  const cutoff = nowMs - TOMBSTONE_TTL_MS;
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO user_sync_state (user_id, purged_before_seq) " +
+        "SELECT user_id, MAX(server_seq) FROM records " +
+        "WHERE deleted_at IS NOT NULL AND deleted_at < ? GROUP BY user_id " +
+        "ON CONFLICT (user_id) DO UPDATE SET " +
+        "purged_before_seq = MAX(user_sync_state.purged_before_seq, excluded.purged_before_seq)"
+    ).bind(cutoff),
+    env.DB.prepare(
+      "DELETE FROM records WHERE deleted_at IS NOT NULL AND deleted_at < ?"
+    ).bind(cutoff),
+  ]);
 }
 
 // ---------- files ----------

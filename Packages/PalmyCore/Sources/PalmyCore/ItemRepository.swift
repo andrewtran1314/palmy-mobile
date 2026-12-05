@@ -149,8 +149,9 @@ public struct ItemRepository: Sendable {
         }
     }
 
-    /// Soft-delete an item together with its reminders and attachments.
-    /// Returns the tombstone timestamp — pass it to `restore` to undo.
+    /// Soft-delete an item together with its fields, tags, attachments,
+    /// vectors and reminders. Returns the tombstone timestamp — pass it to
+    /// `restore` to undo.
     @discardableResult
     public func softDeleteCascade(id: UUID, now: Date = Date()) throws -> Date {
         try db.queue.write { db in
@@ -172,17 +173,40 @@ public struct ItemRepository: Sendable {
                 attachments[i].deletedAt = now
                 try attachments[i].update(db)
             }
+            var fields = try ExtractedField
+                .filter(Column("itemId") == id && Column("deletedAt") == nil)
+                .fetchAll(db)
+            for i in fields.indices {
+                fields[i].deletedAt = now
+                try fields[i].update(db)
+            }
+            var links = try ItemTag
+                .filter(Column("itemId") == id && Column("deletedAt") == nil)
+                .fetchAll(db)
+            for i in links.indices {
+                links[i].deletedAt = now
+                try links[i].update(db)
+            }
+            var vectors = try ItemVector
+                .filter(Column("itemId") == id && Column("deletedAt") == nil)
+                .fetchAll(db)
+            for i in vectors.indices {
+                vectors[i].deletedAt = now
+                try vectors[i].update(db)
+            }
             try db.execute(sql: "DELETE FROM itemSearch WHERE itemId = ?", arguments: [id])
             return now
         }
     }
 
     /// Undo of `softDeleteCascade` — restores the item and the rows it
-    /// tombstoned at `deletedSince`.
-    public func restore(id: UUID, deletedSince: Date) throws {
+    /// tombstoned at `deletedSince`. Restored rows get a fresh updatedAt so
+    /// sync re-pushes them over any tombstone that already left the device.
+    public func restore(id: UUID, deletedSince: Date, now: Date = Date()) throws {
         try db.queue.write { db in
             if var item = try Item.fetchOne(db, key: id) {
                 item.deletedAt = nil
+                item.updatedAt = now
                 try item.update(db)
             }
             var reminders = try Reminder
@@ -190,6 +214,7 @@ public struct ItemRepository: Sendable {
                 .fetchAll(db)
             for i in reminders.indices where reminders[i].deletedAt! >= deletedSince {
                 reminders[i].deletedAt = nil
+                reminders[i].updatedAt = now
                 try reminders[i].update(db)
             }
             var attachments = try Attachment
@@ -197,7 +222,32 @@ public struct ItemRepository: Sendable {
                 .fetchAll(db)
             for i in attachments.indices where attachments[i].deletedAt! >= deletedSince {
                 attachments[i].deletedAt = nil
+                attachments[i].updatedAt = now
                 try attachments[i].update(db)
+            }
+            var fields = try ExtractedField
+                .filter(Column("itemId") == id && Column("deletedAt") != nil)
+                .fetchAll(db)
+            for i in fields.indices where fields[i].deletedAt! >= deletedSince {
+                fields[i].deletedAt = nil
+                fields[i].updatedAt = now
+                try fields[i].update(db)
+            }
+            var links = try ItemTag
+                .filter(Column("itemId") == id && Column("deletedAt") != nil)
+                .fetchAll(db)
+            for i in links.indices where links[i].deletedAt! >= deletedSince {
+                links[i].deletedAt = nil
+                links[i].updatedAt = now
+                try links[i].update(db)
+            }
+            var vectors = try ItemVector
+                .filter(Column("itemId") == id && Column("deletedAt") != nil)
+                .fetchAll(db)
+            for i in vectors.indices where vectors[i].deletedAt! >= deletedSince {
+                vectors[i].deletedAt = nil
+                vectors[i].updatedAt = now
+                try vectors[i].update(db)
             }
             try updateSearchIndex(itemId: id, db: db)
         }

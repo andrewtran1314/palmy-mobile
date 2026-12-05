@@ -29,6 +29,15 @@ public struct PullReply: Codable, Sendable {
     public var records: [SyncedRecord]
     public var nextCursor: Int64
     public var hasMore: Bool
+    /// Set when tombstones were purged past our cursor — do a full re-pull
+    /// and drop local rows the server no longer knows.
+    public var resync: Bool?
+
+    public init(records: [SyncedRecord], nextCursor: Int64, hasMore: Bool,
+                resync: Bool? = nil) {
+        self.records = records; self.nextCursor = nextCursor
+        self.hasMore = hasMore; self.resync = resync
+    }
 }
 
 public protocol SyncTransport: Sendable {
@@ -52,6 +61,8 @@ public actor SyncEngine {
     private static let batchSize = 500
     private static let pullPageSize = 500
     private static let maxBackoff: TimeInterval = 300
+    /// Deleted rows are pushed only after the Undo window has closed.
+    public static let undoHold: TimeInterval = 5
 
     private let db: PalmyDatabase
     private let repo: ItemRepository
@@ -66,6 +77,9 @@ public actor SyncEngine {
 
     private var syncing = false
     private var failures = 0
+    /// Keys pushed this sync cycle — during a resync they count as known
+    /// to the server, so a fresh local row is never dropped as an orphan.
+    private var pushedKeys = Set<String>()
 
     public init(db: PalmyDatabase, repo: ItemRepository, transport: SyncTransport,
                 filesDir: URL, deviceId: String, now: @escaping @Sendable () -> Date = Date.init,
@@ -105,23 +119,37 @@ public actor SyncEngine {
 
     // MARK: - push
 
-    /// Rows whose updatedAt is newer than what the cloud has (or never pushed).
-    /// Soft-deleted rows are included — their deletedAt propagates.
+    /// Rows whose effective clock (max of updatedAt/deletedAt) is newer than
+    /// what the cloud has (or never pushed). Soft-deleted rows are included —
+    /// their deletedAt propagates — except ones still inside their Undo
+    /// window, which are held back in syncState's pendingPurge map.
     public func dirtyRecords() async throws -> [SyncedRecord] {
-        try await db.queue.read { d in
+        let nowMs = (now().timeIntervalSince1970 * 1000).rounded()
+        let (out, deletedKeys, pending) = try await db.queue.read {
+            d -> ([SyncedRecord], Set<String>, [String: Int64]) in
+            var deletedKeys = Set<String>()
             var meta: [String: Double] = [:]
             for row in try Row.fetchAll(
                 d, sql: "SELECT tbl, id, syncedUpdatedAt FROM syncMeta") {
                 let tbl: String = row["tbl"]; let id: String = row["id"]
                 meta["\(tbl)|\(id)"] = row["syncedUpdatedAt"]
             }
+            let pending = (try? Self.pendingPurgeMap(d)) ?? [:]
             var out: [SyncedRecord] = []
             func add<T: Encodable>(_ tbl: String, _ rows: [T],
                                    _ id: (T) -> UUID, _ upd: (T) -> Date,
                                    _ del: (T) -> Date?) {
                 for r in rows {
-                    let ms = (upd(r).timeIntervalSince1970 * 1000).rounded()
+                    let upMs = (upd(r).timeIntervalSince1970 * 1000).rounded()
+                    let delMs = del(r).map { ($0.timeIntervalSince1970 * 1000).rounded() }
+                    // A delete is itself a state change — its clock is the
+                    // tombstone time, so already-synced rows go dirty again.
+                    let ms = max(upMs, delMs ?? 0)
                     let key = "\(tbl)|\(id(r).uuidString)"
+                    if delMs != nil {
+                        deletedKeys.insert(key)
+                        if let until = pending[key], Double(until) > nowMs { continue }
+                    }
                     if let m = meta[key], m >= ms { continue }
                     out.append(Self.payload(tbl: tbl, model: r, id: id(r),
                                             updatedMs: Int64(ms),
@@ -138,11 +166,71 @@ public actor SyncEngine {
             add("reminder", try Reminder.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
             add("itemVector", try ItemVector.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
             add("subscription", try Subscription.fetchAll(d), \.id, \.updatedAt, \.deletedAt)
-            return out
+            return (out, deletedKeys, pending)
+        }
+        // Prune entries whose row was restored (Undo) or already purged.
+        let pruned = pending.filter { deletedKeys.contains($0.key) && Double($0.value) > nowMs }
+        if pruned.count != pending.count {
+            try? await setPendingPurge(pruned.isEmpty ? nil : pruned)
+        }
+        return out
+    }
+
+    // MARK: - pending purge (Undo window)
+
+    /// Holds back every row tombstoned at/after `since` for the Undo window,
+    /// so an Undo toast can fully cancel a delete before anything leaves the
+    /// device. Persisted in syncState — survives an app kill.
+    public func enqueuePendingPurge(since: Date,
+                                    hold: TimeInterval = SyncEngine.undoHold) async throws {
+        let map = try await db.queue.read { d in
+            var map = try Self.pendingPurgeMap(d)
+            for tbl in Self.syncableTables {
+                for row in try Row.fetchAll(d, sql:
+                    "SELECT id, deletedAt FROM \"\(tbl)\" WHERE deletedAt IS NOT NULL") {
+                    let id: UUID = row["id"]; let del: Date = row["deletedAt"]
+                    if del >= since {
+                        map["\(tbl)|\(id.uuidString)"] =
+                            Int64((del.timeIntervalSince1970 + hold) * 1000)
+                    }
+                }
+            }
+            return map
+        }
+        try await setPendingPurge(map)
+    }
+
+    private nonisolated static func pendingPurgeMap(
+        _ d: GRDB.Database) throws -> [String: Int64] {
+        guard let raw = try String.fetchOne(
+            d, sql: "SELECT value FROM syncState WHERE key = 'pendingPurge'"),
+            let data = raw.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Double]
+        else { return [:] }
+        return obj.mapValues { Int64($0.rounded()) }
+    }
+
+    private func setPendingPurge(_ map: [String: Int64]?) async throws {
+        var value: String? = nil
+        if let map,
+           let data = try? JSONSerialization.data(
+               withJSONObject: map.mapValues { Double($0) }) {
+            value = String(data: data, encoding: .utf8)
+        }
+        try await db.queue.write { [value] d in
+            if let value {
+                try d.execute(sql: """
+                    INSERT INTO syncState (key, value) VALUES ('pendingPurge', ?)
+                    ON CONFLICT (key) DO UPDATE SET value = excluded.value
+                    """, arguments: [value])
+            } else {
+                try d.execute(sql: "DELETE FROM syncState WHERE key = 'pendingPurge'")
+            }
         }
     }
 
     private func push() async throws {
+        pushedKeys = []
         var dirty = try await dirtyRecords()
         var touchedAttachments: [String] = []
         while !dirty.isEmpty {
@@ -150,6 +238,9 @@ public actor SyncEngine {
             dirty = Array(dirty.dropFirst(Self.batchSize))
             let reply = try await transport.push(batch)
             let marked = Set(reply.applied + reply.stale)
+            for r in batch where marked.contains(r.id) {
+                pushedKeys.insert("\(r.tbl)|\(r.id)")
+            }
             try await db.queue.write { d in
                 for r in batch where marked.contains(r.id) {
                     try d.execute(sql: """
@@ -161,8 +252,57 @@ public actor SyncEngine {
             touchedAttachments += reply.applied.filter { id in
                 batch.contains { $0.tbl == "attachment" && $0.id == id }
             }
+            // Once the cloud acknowledges a tombstone (applied or it already
+            // had newer state), nothing of the record is kept locally —
+            // only the syncMeta row, so pull can't resurrect it.
+            for r in batch where marked.contains(r.id) && r.deletedAt != nil {
+                try await purgeIfStillDeleted(tbl: r.tbl, id: r.id)
+            }
         }
         try await uploadPendingFiles(preferring: touchedAttachments)
+    }
+
+    /// Hard-deletes a soft-deleted local row after the cloud acked it.
+    /// Skipped when the row was un-deleted meanwhile (Undo raced the push).
+    private func purgeIfStillDeleted(tbl: String, id: String) async throws {
+        guard let uuid = UUID(uuidString: id) else { return }
+        let deleted = try await db.queue.read { d in
+            (try? Bool.fetchOne(d, sql:
+                "SELECT deletedAt IS NOT NULL FROM \"\(tbl)\" WHERE id = ?",
+                arguments: [uuid])) ?? false
+        }
+        if deleted { try await hardDelete(tbl: tbl, id: id) }
+    }
+
+    /// Deletes an attachment's local binary + thumb (row itself untouched).
+    private func removeAttachmentFiles(id: UUID) async throws {
+        let urls = try await db.queue.read { d -> [URL] in
+            guard let a = try Attachment.fetchOne(d, key: id) else { return [] }
+            var urls = [a.fileURL(filesDir: filesDir)]
+            if let t = a.thumbURL(filesDir: filesDir) { urls.append(t) }
+            return urls
+        }
+        for u in urls { try? FileManager.default.removeItem(at: u) }
+    }
+
+    /// Removes the row and any attachment binaries; the syncMeta entry stays.
+    private func hardDelete(tbl: String, id: String) async throws {
+        guard let uuid = UUID(uuidString: id) else { return }
+        let urls = try await db.queue.write { d -> [URL] in
+            var urls: [URL] = []
+            if tbl == "attachment",
+               let a = try Attachment.fetchOne(d, key: uuid) {
+                urls.append(a.fileURL(filesDir: filesDir))
+                if let t = a.thumbURL(filesDir: filesDir) { urls.append(t) }
+            }
+            try d.execute(sql: "DELETE FROM \"\(tbl)\" WHERE id = ?", arguments: [uuid])
+            return urls
+        }
+        for u in urls { try? FileManager.default.removeItem(at: u) }
+        var pending = try await db.queue.read { d in try Self.pendingPurgeMap(d) }
+        if pending.removeValue(forKey: "\(tbl)|\(id)") != nil {
+            try await setPendingPurge(pending.isEmpty ? nil : pending)
+        }
     }
 
     // MARK: - files
@@ -211,9 +351,20 @@ public actor SyncEngine {
     private func pull() async throws {
         var cursor = (try? await state("pullCursor")).flatMap(Int64.init) ?? 0
         var remindersChanged = false
+        var resyncing = false
+        var liveKeys = Set<String>()
         while true {
             let reply = try await transport.pull(cursor: cursor, limit: Self.pullPageSize)
+            if reply.resync == true && cursor != 0 {
+                // Our cursor points at purged tombstones — start over and
+                // remember what the server still knows.
+                resyncing = true
+                liveKeys = []
+                cursor = 0
+                continue
+            }
             for r in reply.records {
+                if resyncing { liveKeys.insert("\(r.tbl)|\(r.id)") }
                 if try await apply(r) && r.tbl == "reminder" { remindersChanged = true }
                 if let a = try? await attachmentForDownload(r) {
                     try? await prefetchThumb(a)
@@ -223,7 +374,38 @@ public actor SyncEngine {
             try await setState("pullCursor", String(cursor))
             if !reply.hasMore { break }
         }
+        if resyncing { try await dropOrphans(liveKeys: liveKeys.union(pushedKeys)) }
         if remindersChanged { await onRemindersChanged() }
+    }
+
+    /// After a resync: rows the server already forgot are dropped locally —
+    /// synced-clean rows only; dirty or never-synced rows must be kept.
+    private func dropOrphans(liveKeys: Set<String>) async throws {
+        let doomed = try await db.queue.read { d -> [(tbl: String, id: String)] in
+            var meta: [String: Double] = [:]
+            for row in try Row.fetchAll(
+                d, sql: "SELECT tbl, id, syncedUpdatedAt FROM syncMeta") {
+                let tbl: String = row["tbl"]; let id: String = row["id"]
+                meta["\(tbl)|\(id)"] = row["syncedUpdatedAt"]
+            }
+            var out: [(String, String)] = []
+            for tbl in Self.syncableTables {
+                for row in try Row.fetchAll(d, sql:
+                    "SELECT id, updatedAt, deletedAt FROM \"\(tbl)\"") {
+                    let id: UUID = row["id"]
+                    let key = "\(tbl)|\(id.uuidString)"
+                    guard let synced = meta[key], !liveKeys.contains(key) else { continue }
+                    let upd: Date = row["updatedAt"]
+                    let del: Date? = row["deletedAt"]
+                    let clock = max(
+                        (upd.timeIntervalSince1970 * 1000).rounded(),
+                        ((del?.timeIntervalSince1970 ?? 0) * 1000).rounded())
+                    if clock <= synced { out.append((tbl, id.uuidString)) }
+                }
+            }
+            return out
+        }
+        for o in doomed { try await hardDelete(tbl: o.tbl, id: o.id) }
     }
 
     /// Attachments whose binary lives only in the cloud → fetch thumb eagerly.
@@ -262,6 +444,20 @@ public actor SyncEngine {
             // still mark the meta row so the local copy doesn't push back
             try await markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt)
             return false
+        }
+        if r.deletedAt != nil && r.data.isEmpty {
+            // Content-free tombstone: flag the row deleted (its binaries go
+            // too) — or just the meta row when we no longer hold it at all.
+            let hadRow = localUpdatedMs != nil
+            try await db.queue.write { d in
+                try d.execute(sql: "UPDATE \"\(r.tbl)\" SET deletedAt = ? WHERE id = ?",
+                              arguments: [Date(timeIntervalSince1970: Double(r.deletedAt!) / 1000), id])
+            }
+            if hadRow, r.tbl == "attachment" {
+                try await removeAttachmentFiles(id: id)
+            }
+            try await markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt)
+            return hadRow
         }
         try await decode(r, id: id)
         try await markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt)

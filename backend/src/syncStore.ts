@@ -23,11 +23,16 @@ export interface PullResult {
   records: StoredRecord[];
   nextCursor: number;
   hasMore: boolean;
+  /// True when tombstones were purged past the client's cursor — the client
+  /// must do a full re-pull and drop orphans the server forgot.
+  resync?: boolean;
 }
 
 export interface SyncStore {
   push(userId: string, records: PushRecord[]): Promise<PushResult>;
   pull(userId: string, cursor: number, limit: number): Promise<PullResult>;
+  /// Lowest live server_seq for this user — cursors below it are stale.
+  purgedBeforeSeq(userId: string): Promise<number>;
 }
 
 /// Pure LWW decision shared by both implementations.
@@ -68,7 +73,8 @@ export class D1SyncStore implements SyncStore {
               "device_id = excluded.device_id, data = excluded.data, server_seq = excluded.server_seq"
           )
           .bind(userId, r.tbl, r.id, r.updatedAt, r.deletedAt,
-                r.deviceId ?? null, JSON.stringify(r.data), seq)
+                r.deviceId ?? null,
+                r.deletedAt == null ? JSON.stringify(r.data) : null, seq)
       );
       applied.push(r.id);
     }
@@ -87,7 +93,7 @@ export class D1SyncStore implements SyncStore {
       .all();
     const rows = (results ?? []) as unknown as {
       tbl: string; id: string; updated_at: number; deleted_at: number | null;
-      device_id: string | null; data: string; server_seq: number;
+      device_id: string | null; data: string | null; server_seq: number;
     }[];
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
@@ -98,18 +104,29 @@ export class D1SyncStore implements SyncStore {
         updatedAt: r.updated_at,
         deletedAt: r.deleted_at,
         deviceId: r.device_id ?? undefined,
-        data: JSON.parse(r.data),
+        // Tombstones carry no content — an empty payload + deletedAt is the
+        // wire shape the app reads as "delete locally".
+        data: r.data == null ? {} : JSON.parse(r.data),
         serverSeq: r.server_seq,
       })),
       nextCursor: page.length ? page[page.length - 1].server_seq : cursor,
       hasMore,
     };
   }
+
+  async purgedBeforeSeq(userId: string): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT purged_before_seq AS p FROM user_sync_state WHERE user_id = ?")
+      .bind(userId)
+      .first<{ p: number }>();
+    return row?.p ?? 0;
+  }
 }
 
 export class InMemorySyncStore implements SyncStore {
   private rows = new Map<string, Map<string, StoredRecord>>();
   private seqs = new Map<string, number>();
+  private purged = new Map<string, number>();
 
   async push(userId: string, records: PushRecord[]): Promise<PushResult> {
     const applied: string[] = [];
@@ -128,11 +145,40 @@ export class InMemorySyncStore implements SyncStore {
         continue;
       }
       seq += 1;
-      table.set(key, { ...r, serverSeq: seq });
+      // Deleted records keep only their tombstone — no content is stored.
+      table.set(key, {
+        ...r,
+        data: r.deletedAt == null ? r.data : null,
+        serverSeq: seq,
+      });
       applied.push(r.id);
     }
     this.seqs.set(userId, seq);
     return { applied, stale };
+  }
+
+  /// Test helper: hard-delete tombstones older than cutoff (mirrors the
+  /// D1 cron purge) and raise the user's purge watermark.
+  purgeTombstones(userId: string, cutoff: number): void {
+    const table = this.rows.get(userId);
+    if (!table) return;
+    let maxSeq = this.purged.get(userId) ?? 0;
+    for (const [k, r] of table) {
+      if (r.deletedAt != null && r.deletedAt < cutoff) {
+        maxSeq = Math.max(maxSeq, r.serverSeq);
+        table.delete(k);
+      }
+    }
+    this.purged.set(userId, maxSeq);
+  }
+
+  async purgedBeforeSeq(userId: string): Promise<number> {
+    return this.purged.get(userId) ?? 0;
+  }
+
+  /// Test helper: the raw stored row, NULL-data tombstones and all.
+  stored(userId: string, tbl: string, id: string): StoredRecord | undefined {
+    return this.rows.get(userId)?.get(`${tbl}|${id}`);
   }
 
   async pull(userId: string, cursor: number, limit: number): Promise<PullResult> {
@@ -141,7 +187,8 @@ export class InMemorySyncStore implements SyncStore {
       .sort((a, b) => a.serverSeq - b.serverSeq);
     const page = all.slice(0, limit);
     return {
-      records: page,
+      // Wire parity with D1: tombstones go over the wire as empty data.
+      records: page.map((r) => ({ ...r, data: r.data ?? {} })),
       nextCursor: page.length ? page[page.length - 1].serverSeq : cursor,
       hasMore: all.length > limit,
     };

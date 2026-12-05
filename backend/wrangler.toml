@@ -23,6 +23,9 @@ migrations_dir = "migrations"
 [ai]
 binding = "AI"
 
+[triggers]
+crons = ["17 4 * * *"]
+
 [vars]
 LLM_PROVIDER = "deepseek"
 APP_ATTEST_MODE = "off"
