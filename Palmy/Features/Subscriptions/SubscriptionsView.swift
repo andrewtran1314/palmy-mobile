@@ -318,6 +318,7 @@ struct SubscriptionForm: View {
                 notes = e.notes
             } else {
                 currency = defaultCurrency
+                remindDays = AppPrefs.renewalRemindDays
             }
         }
     }

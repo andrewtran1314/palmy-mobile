@@ -347,6 +347,22 @@
         }
       }
     },
+    "A long press opens the capture session instantly.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A long press opens the capture session instantly."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn giữ để mở phiên ghi ngay lập tức."
+          }
+        }
+      }
+    },
     "AI reads & searches: %lld of %lld": {
       "localizations": {
         "en": {
@@ -425,6 +441,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tài khoản sắp có. Hiện tại mọi thứ vẫn nằm trên iPhone này."
+          }
+        }
+      }
+    },
+    "Action Button": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Button"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Button"
+          }
+        }
+      }
+    },
+    "Action Button shortcut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Button shortcut"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phím tắt Action Button"
           }
         }
       }
@@ -752,6 +800,38 @@
         }
       }
     },
+    "Automatic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động"
+          }
+        }
+      }
+    },
+    "Automatic (device language)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic (device language)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động (ngôn ngữ thiết bị)"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "vi": {
@@ -863,6 +943,22 @@
         }
       }
     },
+    "Calendar, recording length, retention": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar, recording length, retention"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lịch, thời lượng ghi, thời gian lưu"
+          }
+        }
+      }
+    },
     "Camera": {
       "localizations": {
         "vi": {
@@ -905,6 +1001,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghi lại"
+          }
+        }
+      }
+    },
+    "Capture with Palmy from the Action Button": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture with Palmy from the Action Button"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi với Palmy từ Action Button"
           }
         }
       }
@@ -1214,6 +1326,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ngày"
+          }
+        }
+      }
+    },
+    "Default for the session mic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default for the session mic"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định cho micro trong phiên"
+          }
+        }
+      }
+    },
+    "Default reminder time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default reminder time"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giờ nhắc mặc định"
           }
         }
       }
@@ -1611,6 +1755,22 @@
         }
       }
     },
+    "English, Tiếng Việt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English, Tiếng Việt"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English, Tiếng Việt"
+          }
+        }
+      }
+    },
     "Every ": {
       "localizations": {
         "vi": {
@@ -1765,6 +1925,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toàn văn · Ẩn"
+          }
+        }
+      }
+    },
+    "General": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chung"
           }
         }
       }
@@ -2109,6 +2285,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đã xoá mục"
+          }
+        }
+      }
+    },
+    "Items and files sync to Palmy Cloud when you're signed in.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items and files sync to Palmy Cloud when you're signed in."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các mục và tệp đồng bộ lên Palmy Cloud khi bạn đăng nhập."
           }
         }
       }
@@ -2630,6 +2822,22 @@
         }
       }
     },
+    "Off — turn on in iPhone Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off — turn on in iPhone Settings"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tắt — bật trong Cài đặt iPhone"
+          }
+        }
+      }
+    },
     "Offline — searched by keyword.": {
       "localizations": {
         "vi": {
@@ -2673,6 +2881,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mở %@"
+          }
+        }
+      }
+    },
+    "Open Capture on launch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Capture on launch"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở Ghi khi khởi động"
           }
         }
       }
@@ -2955,6 +3179,22 @@
         }
       }
     },
+    "Privacy & data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy & data"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riêng tư & dữ liệu"
+          }
+        }
+      }
+    },
     "Purchases aren't available in this build": {
       "localizations": {
         "en": {
@@ -3199,6 +3439,22 @@
         }
       }
     },
+    "Reminder notifications": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminder notifications"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo nhắc"
+          }
+        }
+      }
+    },
     "Reminder · %@": {
       "localizations": {
         "vi": {
@@ -3329,6 +3585,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đổi tên thẻ"
+          }
+        }
+      }
+    },
+    "Renewal reminders": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewal reminders"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc gia hạn"
           }
         }
       }
@@ -3596,6 +3868,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tìm trong mọi thứ Palmy đã thấy."
+          }
+        }
+      }
+    },
+    "Search queries go to the AI when you search by meaning.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search queries go to the AI when you search by meaning."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truy vấn tìm kiếm gửi tới AI khi bạn tìm theo ý nghĩa."
           }
         }
       }
@@ -4081,6 +4369,22 @@
         }
       }
     },
+    "Text you save is sent to our AI so Palmy can read it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text you save is sent to our AI so Palmy can read it."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản bạn lưu được gửi tới AI để Palmy đọc."
+          }
+        }
+      }
+    },
     "This month": {
       "localizations": {
         "vi": {
@@ -4496,6 +4800,22 @@
         }
       }
     },
+    "Voice audio is never stored — dictation stays on-device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice audio is never stored — dictation stays on-device."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Âm thanh giọng nói không bao giờ được lưu — đọc chính tả ở trên thiết bị."
+          }
+        }
+      }
+    },
     "Voice capture": {
       "localizations": {
         "vi": {
@@ -4580,6 +4900,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn đang tìm gì?"
+          }
+        }
+      }
+    },
+    "What leaves your iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What leaves your iPhone"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dữ liệu rời khỏi iPhone của bạn"
           }
         }
       }
@@ -4763,6 +5099,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "tài liệu"
+          }
+        }
+      }
+    },
+    "iPhone Settings › Action Button › Shortcut → “Capture with Palmy”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone Settings › Action Button › Shortcut → “Capture with Palmy”."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt iPhone › Action Button › Shortcut → “Capture with Palmy”."
           }
         }
       }

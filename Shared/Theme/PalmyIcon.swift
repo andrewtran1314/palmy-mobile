@@ -15,6 +15,7 @@ public enum PalmyIconName: String, CaseIterable {
     case checkCircle = "check-circle"
     case checkRead = "check-read"
     case home, soundwave
+    case info
 }
 
 public struct PalmyIcon: View {

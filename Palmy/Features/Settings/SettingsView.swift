@@ -1,80 +1,54 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
-/// Settings — grouped list with native controls.
+/// Settings — grouped rows (title, subtitle, trailing value/chevron),
+/// Flow-style sections: General, Notifications, Notetaker, Privacy &
+/// data, About. Only rows that actually do something are listed.
 struct SettingsView: View {
     @State var viewModel: SettingsViewModel
     let onBack: () -> Void
     @State private var confirmDelete = false
     @State private var deleting = false
+    @State private var showAbout = false
+    @State private var showLeaves = false
+    @State private var showActionButton = false
+    @State private var showDictation = false
+
+    @AppStorage(AppPrefs.dictationLocaleKey) private var dictationLocale = ""
+    @AppStorage(AppPrefs.openCaptureKey) private var openCapture = false
+    @AppStorage(AppPrefs.renewalRemindDaysKey) private var renewalDays = 3
+    @AppStorage(AppPrefs.reminderMinutesKey) private var reminderMinutes = 9 * 60
+    @State private var reminderTime = Calendar.current.date(
+        bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
+    @State private var notifDenied = false
 
     var body: some View {
         VStack(spacing: 0) {
-            PushedHeader(title: "Settings") { onBack() }
+            PushedHeader(title: "Settings", onBack: onBack) {
+                Button { showAbout = true } label: {
+                    PalmyIcon(.info, size: 20)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("About Palmy")
+                .accessibilityIdentifier("settingsAbout")
+            }
             List {
-                Section {
-                    Button {
-                        UIApplication.shared.open(
-                            URL(string: UIApplication.openSettingsURLString)!)
-                    } label: {
-                        HStack(spacing: 12) {
-                            PalmyIcon(.globe, size: 20)
-                            Text("Language")
-                        }
-                        .foregroundStyle(PalmyTheme.fg)
-                    }
-                    .accessibilityIdentifier("settingsLanguage")
-                } footer: {
-                    Text("Palmy follows your iPhone's language. You can pick English or Tiếng Việt for Palmy here.")
-                }
-
-                Section {
-                    Button {
-                        UIApplication.shared.open(
-                            URL(string: UIApplication.openSettingsURLString)!)
-                    } label: {
-                        HStack {
-                            HStack(spacing: 12) {
-                                PalmyIcon(.bell, size: 20)
-                                Text("Notifications")
-                            }
-                            .foregroundStyle(PalmyTheme.fg)
-                            Spacer()
-                            Text("\(viewModel.pendingNotifications)")
-                                .foregroundStyle(PalmyTheme.fgMuted)
-                                .tabular()
-                        }
-                    }
-                    .accessibilityIdentifier("settingsNotifications")
-                }
-
-                Section {
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            PalmyIcon(.trash, size: 20, tint: PalmyTheme.danger)
-                            Text("Delete all data")
-                        }
-                    }
-                    .disabled(deleting)
-                    .accessibilityIdentifier("settingsDeleteAll")
-                }
-
-                Section {
-                    LabeledContent(String(localized: "Version"),
-                                   value: version)
-                    Text("Icons: Solar by 480 Design (CC BY 4.0)")
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                    Text("Font: Be Vietnam Pro (SIL Open Font License)")
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                } header: {
-                    Text("About")
-                }
+                generalSection
+                notificationsSection
+                notetakerSection
+                privacySection
             }
             .scrollContentBackground(.hidden)
         }
         .background(PalmyTheme.bg)
+        .sheet(isPresented: $showAbout) { aboutSheet }
+        .sheet(isPresented: $showLeaves) { leavesSheet }
+        .sheet(isPresented: $showActionButton) { actionButtonSheet }
+        .sheet(isPresented: $showDictation) { dictationSheet }
         .confirmationDialog(
             String(localized: "Delete everything?"),
             isPresented: $confirmDelete,
@@ -91,7 +65,266 @@ struct SettingsView: View {
         } message: {
             Text("Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.")
         }
-        .task { await viewModel.refresh() }
+        .task {
+            await viewModel.refresh()
+            let s = await UNUserNotificationCenter.current().notificationSettings()
+            notifDenied = s.authorizationStatus == .denied
+        }
+        .onAppear {
+            reminderTime = Calendar.current.date(
+                bySettingHour: reminderMinutes / 60,
+                minute: reminderMinutes % 60, second: 0, of: Date()) ?? reminderTime
+        }
+    }
+
+    // MARK: rows
+
+    /// Title + subtitle + trailing accessory, one consistent row shape.
+    private func row(_ title: String, subtitle: String? = nil,
+                     value: String? = nil, chevron: Bool = false,
+                     action: (() -> Void)? = nil) -> some View {
+        let inner = HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            if let value {
+                Text(value)
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        return Group {
+            if let action {
+                Button(action: action) { inner }.buttonStyle(.plain)
+            } else {
+                inner
+            }
+        }
+    }
+
+    // MARK: General
+
+    private var generalSection: some View {
+        Section {
+            row(String(localized: "Language"),
+                subtitle: String(localized: "English, Tiếng Việt"),
+                value: Locale.current.localizedString(
+                    forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en"),
+                chevron: true) {
+                UIApplication.shared.open(
+                    URL(string: UIApplication.openSettingsURLString)!)
+            }
+            .accessibilityIdentifier("settingsLanguage")
+
+            row(String(localized: "Dictation language"),
+                subtitle: String(localized: "Default for the session mic"),
+                value: dictationLocale.isEmpty
+                    ? String(localized: "Automatic")
+                    : (Locale.current.localizedString(forIdentifier: dictationLocale)
+                       ?? dictationLocale),
+                chevron: true) {
+                showDictation = true
+            }
+            .accessibilityIdentifier("settingsDictation")
+
+            DatePicker(String(localized: "Default reminder time"),
+                       selection: $reminderTime,
+                       displayedComponents: .hourAndMinute)
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .tint(PalmyTheme.accent)
+                .onChange(of: reminderTime) { _, t in
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: t)
+                    reminderMinutes = (c.hour ?? 9) * 60 + (c.minute ?? 0)
+                }
+                .accessibilityIdentifier("settingsReminderTime")
+
+            Toggle(String(localized: "Open Capture on launch"), isOn: $openCapture)
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .tint(PalmyTheme.accent)
+                .accessibilityIdentifier("settingsOpenCapture")
+
+            row(String(localized: "Action Button shortcut"),
+                subtitle: String(localized: "Capture with Palmy from the Action Button"),
+                chevron: true) {
+                showActionButton = true
+            }
+            .accessibilityIdentifier("settingsActionButton")
+        } header: {
+            Text("General")
+        }
+    }
+
+    // MARK: Notifications
+
+    private var notificationsSection: some View {
+        Section {
+            row(String(localized: "Reminder notifications"),
+                subtitle: notifDenied
+                    ? String(localized: "Off — turn on in iPhone Settings")
+                    : nil,
+                value: "\(viewModel.pendingNotifications)",
+                chevron: true) {
+                UIApplication.shared.open(
+                    URL(string: UIApplication.openSettingsURLString)!)
+            }
+            .accessibilityIdentifier("settingsNotifications")
+
+            Picker(String(localized: "Renewal reminders"), selection: $renewalDays) {
+                Text(String(localized: "1 day before")).tag(1)
+                Text(String(localized: "3 days before")).tag(3)
+                Text(String(localized: "7 days before")).tag(7)
+            }
+            .font(PalmyFont.body)
+            .foregroundStyle(PalmyTheme.fg)
+            .tint(PalmyTheme.accent)
+            .accessibilityIdentifier("settingsRenewalDays")
+        } header: {
+            Text("Notifications")
+        }
+    }
+
+    // MARK: Notetaker
+
+    private var notetakerSection: some View {
+        Section {
+            row(String(localized: "Coming soon"),
+                subtitle: String(localized: "Calendar, recording length, retention"))
+            .foregroundStyle(PalmyTheme.fgMuted)
+        } header: {
+            Text("Notetaker")
+        }
+    }
+
+    // MARK: Privacy & data
+
+    private var privacySection: some View {
+        Section {
+            row(String(localized: "What leaves your iPhone"),
+                chevron: true) {
+                showLeaves = true
+            }
+            .accessibilityIdentifier("settingsLeaves")
+
+            Button(role: .destructive) {
+                confirmDelete = true
+            } label: {
+                HStack(spacing: 12) {
+                    PalmyIcon(.trash, size: 20, tint: PalmyTheme.danger)
+                    Text("Delete all data")
+                }
+            }
+            .disabled(deleting)
+            .accessibilityIdentifier("settingsDeleteAll")
+        } header: {
+            Text("Privacy & data")
+        }
+    }
+
+    // MARK: sheets
+
+    private var aboutSheet: some View {
+        NavigationStack {
+            List {
+                LabeledContent(String(localized: "Version"), value: version)
+                Text("Icons: Solar by 480 Design (CC BY 4.0)")
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Text("Font: Be Vietnam Pro (SIL Open Font License)")
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            .navigationTitle(String(localized: "About"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "Done")) { showAbout = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var leavesSheet: some View {
+        NavigationStack {
+            List {
+                Text("Text you save is sent to our AI so Palmy can read it.")
+                Text("Search queries go to the AI when you search by meaning.")
+                Text("Items and files sync to Palmy Cloud when you're signed in.")
+                Text("Voice audio is never stored — dictation stays on-device.")
+            }
+            .navigationTitle(String(localized: "What leaves your iPhone"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "Done")) { showLeaves = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var actionButtonSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
+                Text("iPhone Settings › Action Button › Shortcut → “Capture with Palmy”.")
+                    .font(PalmyFont.body)
+                Text("A long press opens the capture session instantly.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Spacer()
+            }
+            .padding(PalmyTheme.Spacing.lg)
+            .navigationTitle(String(localized: "Action Button"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "Done")) { showActionButton = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var dictationSheet: some View {
+        NavigationStack {
+            List(DictationLocales.ordered(), id: \.0) { id, label in
+                Button {
+                    dictationLocale = id == "auto" ? "" : id
+                    showDictation = false
+                } label: {
+                    HStack {
+                        Text(label).foregroundStyle(PalmyTheme.fg)
+                        Spacer()
+                        if (dictationLocale.isEmpty && id == "auto")
+                            || dictationLocale == id {
+                            PalmyIcon(.checkCircle, size: 18)
+                                .foregroundStyle(PalmyTheme.accent)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .navigationTitle(String(localized: "Dictation language"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(String(localized: "Done")) { showDictation = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var version: String {

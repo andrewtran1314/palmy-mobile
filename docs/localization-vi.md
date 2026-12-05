@@ -464,3 +464,36 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Working…` | Đang xử lý… |
 | `%@ billed yearly. Cancel anytime.` | Thanh toán %@ mỗi năm. Hủy bất cứ lúc nào. |
 | `%@ billed monthly. Cancel anytime.` | Thanh toán %@ mỗi tháng. Hủy bất cứ lúc nào. |
+
+## Settings redesign
+
+| Key | Vietnamese |
+|---|---|
+| `General` | Chung |
+| `Language` | Ngôn ngữ |
+| `English, Tiếng Việt` | English, Tiếng Việt |
+| `Dictation language` | Ngôn ngữ đọc chính tả |
+| `Default for the session mic` | Mặc định cho micro trong phiên |
+| `Automatic` / `Automatic (device language)` | Tự động / Tự động (ngôn ngữ thiết bị) |
+| `Default reminder time` | Giờ nhắc mặc định |
+| `Open Capture on launch` | Mở Ghi khi khởi động |
+| `Action Button shortcut` | Phím tắt Action Button |
+| `Capture with Palmy from the Action Button` | Ghi với Palmy từ Action Button |
+| `Notifications` | Thông báo |
+| `Reminder notifications` | Thông báo nhắc |
+| `Off — turn on in iPhone Settings` | Đã tắt — bật trong Cài đặt iPhone |
+| `Renewal reminders` | Nhắc gia hạn |
+| `1/3/7 days before` | Trước 1/3/7 ngày |
+| `Notetaker` | Trợ lý ghi chú |
+| `Calendar, recording length, retention` | Lịch, thời lượng ghi, thời gian lưu |
+| `Privacy & data` | Riêng tư & dữ liệu |
+| `What leaves your iPhone` | Dữ liệu rời khỏi iPhone của bạn |
+| `Delete all data` | Xóa tất cả dữ liệu |
+| `About` | Giới thiệu |
+| `Done` | Xong |
+| `Text you save is sent to our AI so Palmy can read it.` | Văn bản bạn lưu được gửi tới AI để Palmy đọc. |
+| `Search queries go to the AI when you search by meaning.` | Truy vấn tìm kiếm gửi tới AI khi bạn tìm theo ý nghĩa. |
+| `Items and files sync to Palmy Cloud when you're signed in.` | Các mục và tệp đồng bộ lên Palmy Cloud khi bạn đăng nhập. |
+| `Voice audio is never stored — dictation stays on-device.` | Âm thanh giọng nói không bao giờ được lưu — đọc chính tả ở trên thiết bị. |
+| `iPhone Settings › Action Button › Shortcut → “Capture with Palmy”.` | Cài đặt iPhone › Action Button › Shortcut → “Capture with Palmy”. |
+| `A long press opens the capture session instantly.` | Nhấn giữ để mở phiên ghi ngay lập tức. |

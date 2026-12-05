@@ -1,0 +1,27 @@
+import Foundation
+
+/// UserDefaults keys shared between Settings and the features that read
+/// them (capture session, reminder picks, subscription defaults).
+enum AppPrefs {
+    /// Minutes since midnight for "Tomorrow morning"/suggestion times.
+    /// Default 09:00.
+    static let reminderMinutesKey = "palmy.reminderMinutes"
+    static var reminderMinutes: Int {
+        UserDefaults.standard.object(forKey: reminderMinutesKey) as? Int ?? 9 * 60
+    }
+
+    /// Dictation locale identifier; "" = device primary language.
+    static let dictationLocaleKey = "palmy.dictationLocale"
+
+    /// Launch straight into the capture session when true.
+    static let openCaptureKey = "palmy.openCaptureOnLaunch"
+    static var openCaptureOnLaunch: Bool {
+        UserDefaults.standard.bool(forKey: openCaptureKey)
+    }
+
+    /// Default days-before for renewal reminders (1/3/7).
+    static let renewalRemindDaysKey = "palmy.renewalRemindDays"
+    static var renewalRemindDays: Int {
+        UserDefaults.standard.object(forKey: renewalRemindDaysKey) as? Int ?? 3
+    }
+}

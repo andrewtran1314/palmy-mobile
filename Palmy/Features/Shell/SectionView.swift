@@ -1,9 +1,17 @@
 import SwiftUI
 
 /// Pushed-screen header: back chevron + title (the nav bar is hidden app-wide).
-struct PushedHeader: View {
+struct PushedHeader<Trailing: View>: View {
     let title: LocalizedStringKey
     let onBack: () -> Void
+    @ViewBuilder var trailing: Trailing
+
+    init(title: LocalizedStringKey, onBack: @escaping () -> Void,
+         @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.title = title
+        self.onBack = onBack
+        self.trailing = trailing()
+    }
 
     var body: some View {
         // The system navigation bar already provides Back (and the swipe
@@ -13,6 +21,7 @@ struct PushedHeader: View {
                 .font(PalmyFont.largeTitle)
                 .foregroundStyle(PalmyTheme.fg)
             Spacer()
+            trailing
         }
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .padding(.top, PalmyTheme.Spacing.sm)

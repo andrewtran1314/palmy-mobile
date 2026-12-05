@@ -131,6 +131,11 @@ struct RootView: View {
             for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .palmyOpenCapture)) { _ in
+            CaptureLaunchRequest.openCapture = false
+            sessionEntry = .idle
+        }
         .animation(.easeOut(duration: 0.2), value: savedToast != nil)
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
@@ -209,6 +214,11 @@ struct RootView: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
+            }
+            // "Open Capture on launch" setting + the Action Button intent.
+            if AppPrefs.openCaptureOnLaunch || CaptureLaunchRequest.openCapture {
+                CaptureLaunchRequest.openCapture = false
+                sessionEntry = .idle
             }
             #if DEBUG
             if args.contains("-PalmyResetOnboarding") { onboarded = false }

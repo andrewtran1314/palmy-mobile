@@ -711,29 +711,7 @@ struct CaptureSessionView: View {
 
     /// Preferred languages first, then every other supported locale.
     private var dictationLocales: [(String, String)] {
-        let supported = Array(SFSpeechRecognizer.supportedLocales())
-        let supportedIds = Set(supported.map(\.identifier))
-        var ordered: [String] = ["auto"]
-        for pref in Locale.preferredLanguages {
-            let code = Locale(identifier: pref).language.languageCode?.identifier
-            for loc in supported
-            where !ordered.contains(loc.identifier)
-                  && (loc.identifier == pref
-                      || loc.language.languageCode?.identifier == code) {
-                ordered.append(loc.identifier)
-            }
-        }
-        for loc in supported where !ordered.contains(loc.identifier) {
-            ordered.append(loc.identifier)
-        }
-        _ = supportedIds
-        return ordered.map { id in
-            if id == "auto" {
-                return (id, String(localized: "Auto (device language)"))
-            }
-            let name = Locale.current.localizedString(forIdentifier: id) ?? id
-            return (id, name)
-        }
+        DictationLocales.ordered()
     }
 
     /// Finger lifted or stream finished: swap the raw take for the cleaned

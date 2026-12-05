@@ -12,10 +12,18 @@ enum RemindMePicks {
     }
 
     /// Tomorrow 09:00.
+    /// "Tomorrow morning" fires at the user's default reminder time
+    /// (Settings › General, default 09:00).
+    private static var reminderTime: (hour: Int, minute: Int) {
+        let m = AppPrefs.reminderMinutes
+        return (m / 60, m % 60)
+    }
+
     static func tomorrowMorning(now: Date, calendar: Calendar) -> Date {
         let day = calendar.date(byAdding: .day, value: 1,
                                 to: calendar.startOfDay(for: now)) ?? now
-        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+        let t = reminderTime
+        return calendar.date(bySettingHour: t.hour, minute: t.minute, second: 0, of: day) ?? day
     }
 
     /// Next Monday 09:00 — always strictly after today.
@@ -24,8 +32,9 @@ enum RemindMePicks {
         cal.firstWeekday = 2
         guard let tomorrow = calendar.date(
             byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return now }
+        let t = reminderTime
         return cal.nextDate(after: tomorrow,
-                            matching: DateComponents(hour: 9, minute: 0, weekday: 2),
+                            matching: DateComponents(hour: t.hour, minute: t.minute, weekday: 2),
                             matchingPolicy: .nextTime) ?? tomorrow
     }
 }
