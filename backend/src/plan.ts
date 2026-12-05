@@ -93,6 +93,9 @@ export async function usageVoice(request: Request, env: Env, now: () => Date): P
 
 // ---------- plans upsert ----------
 
+/// 2100-01-01: sentinel for a non-expiring entitlement (expires_at is NOT NULL).
+const NON_EXPIRING_MS = Date.UTC(2100, 0, 1);
+
 /// `expiresAt` in the past reads as free (planFor checks it).
 async function upsertPlan(env: Env, userId: string, expiresAt: number): Promise<void> {
   await env.DB
@@ -150,14 +153,14 @@ export async function revenuecatWebhook(request: Request, env: Env): Promise<Res
       .prepare("INSERT INTO rc_events (id, at) VALUES (?, ?)")
       .bind(event.id, Date.now()).run();
   }
-  const expiresAt = Number(event.expiration_at_ms) || 0;
+  const expiresAt = event.expiration_at_ms ? Number(event.expiration_at_ms) : NON_EXPIRING_MS;
   if (event.type && RC_ACTIVE_EVENTS.has(event.type)) {
     await upsertPlan(env, userId, expiresAt);
   } else if (event.type && RC_GRACE_EVENTS.has(event.type)) {
     // Keep pro until the paid-through date; past → expired.
     if (expiresAt > Date.now()) await upsertPlan(env, userId, expiresAt);
   } else if (event.type === "EXPIRATION") {
-    await upsertPlan(env, userId, expiresAt || Date.now());
+    await upsertPlan(env, userId, event.expiration_at_ms ? Number(event.expiration_at_ms) : Date.now());
   }
   return Response.json({ ok: true });
 }
@@ -189,21 +192,25 @@ export async function refreshFromRevenueCat(
   // Entitlement id is "pro" by convention; match case-insensitively.
   const ents = body?.subscriber?.entitlements ?? {};
   const pro = Object.entries(ents).find(([k]) => k.toLowerCase() === "pro")?.[1];
-  const expires = pro?.expires_date ?? null;
-  const expiresAt = expires ? Date.parse(expires) : 0;
-  await upsertPlan(env, userId, Number.isFinite(expiresAt) ? expiresAt : 0);
+  // expires_date null = non-expiring entitlement → store NULL, not epoch 0
+  // (epoch reads as expired). No entitlement → drop the row so planFor
+  // reads free.
+  if (!pro) {
+    await env.DB.prepare("DELETE FROM plans WHERE user_id = ?").bind(userId).run();
+    return;
+  }
+  const expires = pro.expires_date ?? null;
+  const expiresAt = expires ? Date.parse(expires) : NON_EXPIRING_MS;
+  await upsertPlan(env, userId, Number.isFinite(expiresAt) ? expiresAt : NON_EXPIRING_MS);
 }
 
 export async function planRefresh(request: Request, env: Env,
                                   fetcher: Fetcher = fetch): Promise<Response> {
   const userId = await requireUserId(request, env);
   if (userId instanceof Response) return userId;
-  const row = await env.DB
-    .prepare("SELECT updated_at FROM plans WHERE user_id = ?")
-    .bind(userId).first<{ updated_at: number }>();
-  if (!row || row.updated_at < Date.now() - REFRESH_CACHE_MS) {
-    await refreshFromRevenueCat(env, userId, fetcher);
-  }
+  // Explicit refresh (post-purchase): always hit RevenueCat; the 10-minute
+  // cache only applies to the lazy path in GET /v1/usage.
+  await refreshFromRevenueCat(env, userId, fetcher);
   const plan = await planFor(env, userId);
   return Response.json({
     plan: plan.tier,

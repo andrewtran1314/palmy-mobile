@@ -306,7 +306,7 @@ describe("POST /v1/revenuecat/webhook", () => {
 });
 
 describe("POST /v1/plan/refresh", () => {
-  it("parses the pro entitlement from the subscribers API and caches 10 min", async () => {
+  it("parses the pro entitlement and always refetches (post-purchase)", async () => {
     const env = envWithDb();
     env.RC_SECRET_KEY = "sk_test";
     const token = await seedUserSession(env);
@@ -316,10 +316,23 @@ describe("POST /v1/plan/refresh", () => {
     }), { status: 200 }));
     let res = await planRefresh(authed("/v1/plan/refresh", {}, token), env, f);
     expect((await res.json() as any).plan).toBe("pro");
-    expect(f).toHaveBeenCalledTimes(1);
-    // within the cache window → no second fetch
+    // Explicit refresh is not cached: a purchase must not be masked by a
+    // stale pre-purchase row.
     res = await planRefresh(authed("/v1/plan/refresh", {}, token), env, f);
-    expect(f).toHaveBeenCalledTimes(1);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("null expires_date = non-expiring → pro", async () => {
+    const env = envWithDb();
+    env.RC_SECRET_KEY = "sk_test";
+    const token = await seedUserSession(env);
+    const f = vi.fn(async () => new Response(JSON.stringify({
+      subscriber: { entitlements: { pro: { expires_date: null } } },
+    }), { status: 200 }));
+    const res = await planRefresh(authed("/v1/plan/refresh", {}, token), env, f);
+    expect((await res.json() as any).plan).toBe("pro");
+    const row = await env.DB.prepare("SELECT expires_at FROM plans").first();
+    expect(row.expires_at).toBeGreaterThan(Date.now());
   });
 
   it("no entitlement → free; no secret → still works", async () => {
