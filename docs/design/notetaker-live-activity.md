@@ -82,3 +82,12 @@ Sources selectable at record start and switchable while recording: **Microphone*
 - **macOS (future Palmy for Mac)**: capture system audio with **ScreenCaptureKit** (macOS 13+, `SCStream` with `capturesAudio`) or **Core Audio process taps** (macOS 14.2+), plus the microphone, mixed or as separate speaker channels. This is the robust path for online meetings.
 
 Copy: "Record a meeting from your microphone, from other apps on this iPhone, or both. Ask everyone before you record."
+
+## Reference: how Granola does it (checked against docs.granola.ai)
+
+- macOS/Windows: captures system audio from meeting apps plus the mic; transcript bubbles are split by source (system = others, mic = you).
+- iPhone/Android: microphone only (built-in or Bluetooth). In-person meetings and sound from nearby devices. Their docs state phones don't let apps capture other apps' audio, so they do not transcribe Zoom/Meet calls on mobile; they recommend joining from the desktop.
+- Phone calls on iPhone: only outbound calls placed through Granola's own in-app dialer (likely a VoIP/telephony provider; not documented).
+- UX worth copying: Live Activity "taking notes" with timer and end control; calendar prompt to start, never auto-records; auto-stop after 15 min without audio; cached audio deleted after transcription.
+
+Palmy plan: ship mic capture with mute toggle, Live Activity and auto-stop on iPhone. Prototype ReplayKit system-audio capture and test it on device with Zoom/Meet/Teams before promising it; if it fails, guide users to speakerphone or the future Mac app. In-app dialer deferred.
