@@ -100,6 +100,19 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
     }
 
+    /// `POST /v1/stt-token` — short-lived Soniox key, or nil when the proxy
+    /// has no STT key configured (503) or any error — callers fall back.
+    public func sttToken() async throws -> String? {
+        let data: Data
+        do {
+            data = try await post("/v1/stt-token", body: [:])
+        } catch {
+            return nil
+        }
+        struct DTO: Decodable { let apiKey: String }
+        return (try? JSONDecoder().decode(DTO.self, from: data))?.apiKey
+    }
+
     /// `POST /v1/embed` — bge-m3 query/document vectors.
     public func embed(_ texts: [String]) async throws -> [[Float]] {
         let data = try await post("/v1/embed", body: ["texts": texts])

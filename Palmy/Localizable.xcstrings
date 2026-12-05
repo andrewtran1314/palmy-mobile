@@ -1157,6 +1157,36 @@
         }
       }
     },
+    "Dictation language": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngôn ngữ đọc"
+          }
+        }
+      }
+    },
+    "Auto (device language)": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động (ngôn ngữ thiết bị)"
+          }
+        }
+      }
+    },
+    "Wrapping up in 30 s — finishing this take.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp kết thúc trong 30 giây — đang hoàn tất đoạn này."
+          }
+        }
+      }
+    },
     "Due date": {
       "localizations": {
         "vi": {

@@ -1,33 +1,36 @@
-import Foundation
-import Speech
 import AVFoundation
+import Foundation
 import Observation
+import Speech
 
-/// On-device speech-to-text for the voice capture sheet.
-/// Streams transcript + audio level; prefers on-device recognition.
+/// Facade the capture view drives: picks Soniox when the proxy mints a token,
+/// else Apple on-device — silently. Streams transcript + audio level.
 @Observable
-final class SpeechTranscriber: NSObject {
+final class SpeechTranscriber {
     private(set) var finalText = ""
     private(set) var unfinalText = ""
     private(set) var level: Float = 0
     private(set) var isRunning = false
-    /// Seconds captured in the current/last session.
     private(set) var recordedSeconds: Double = 0
-    private var startedAt: Date?
-    var locale: Locale = Locale(identifier: "vi-VN")
+    /// True once the per-take cap is 30 s away.
+    private(set) var capWarning = false
+    var locale: Locale
+    /// Supplies top tags + title words as contextual strings.
+    var contextProvider: () async -> [String] = { [] }
+    /// POST /v1/stt-token — nil in tests or when unconfigured.
+    var tokenFetcher: () async -> String? = { nil }
 
-    private let engine = AVAudioEngine()
-    private var recognizer: SFSpeechRecognizer?
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
+    @ObservationIgnored private var engine: (any TranscriptionEngine)?
+    @ObservationIgnored private var mirrorTimer: Timer?
 
-    /// DEBUG: stream a canned transcript when the arg `-PalmyFakeTranscript <text>` is set.
+    /// DEBUG: stream a canned transcript when `-PalmyFakeTranscript <text>` is set.
     private var fakeWords: [String]?
     var isFake: Bool { fakeWords != nil }
     private var fakeTimer: Timer?
+    private var startedAt: Date?
 
-    override init() {
-        super.init()
+    init(locale: Locale = Locale(identifier: "vi-VN")) {
+        self.locale = locale
         #if DEBUG
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyFakeTranscript"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
@@ -51,47 +54,59 @@ final class SpeechTranscriber: NSObject {
 
     func start() {
         isRunning = true
+        capWarning = false
         startedAt = Date()
         recordedSeconds = 0
         if let fakeWords {
             streamFake(fakeWords)
             return
         }
-        recognizer = SFSpeechRecognizer(locale: locale)
-        guard let recognizer, recognizer.isAvailable else { return }
-        request = SFSpeechAudioBufferRecognitionRequest()
-        guard let request else { return }
-        request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
+        // Engine choice happens off the main thread: Soniox needs a token
+        // round-trip first, Apple starts without one.
+        Task { @MainActor in
+            let ctx = await contextProvider()
+            if let key = await tokenFetcher() {
+                let s = SonioxEngine(apiKey: key,
+                                     languageHints: Self.languageHints(for: locale),
+                                     contextTerms: ctx)
+                adopt(s)
+            } else {
+                let a = AppleSpeechEngine(locale: locale)
+                a.contextualStrings = ctx
+                adopt(a)
+            }
         }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try? session.setActive(true, options: .notifyOthersOnDeactivation)
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+    }
+
+    /// Two-letter language hints from the dictation locale, preferred first.
+    static func languageHints(for locale: Locale) -> [String] {
+        var hints = [locale.language.languageCode?.identifier ?? "en"]
+        let extra = Locale.preferredLanguages
+            .compactMap { Locale(identifier: $0).language.languageCode?.identifier }
+            .filter { !hints.contains($0) }
+        hints.append(contentsOf: extra)
+        return Array(hints.prefix(3))
+    }
+
+    private func adopt(_ e: any TranscriptionEngine) {
+        guard isRunning else { e.stop(); return }
+        engine = e
+        e.onEvent = { [weak self] event in
             guard let self else { return }
-            self.request?.append(buffer)
-            if let channel = buffer.floatChannelData?[0] {
-                var sum: Float = 0
-                for i in 0..<Int(buffer.frameLength) { sum += abs(channel[i]) }
-                let avg = sum / max(Float(buffer.frameLength), 1)
-                DispatchQueue.main.async { self.level = min(avg * 8, 1) }
+            switch event {
+            case .capWarning: self.capWarning = true
+            case .finished: self.stop()
+            case .textChanged: break  // mirror timer picks it up
             }
         }
-        task = recognizer.recognitionTask(with: request) { [weak self] result, _ in
-            guard let self, let result else { return }
-            DispatchQueue.main.async {
-                self.finalText = result.bestTranscription.formattedString
-                if !result.isFinal {
-                    self.unfinalText = ""
-                } else {
-                    self.unfinalText = ""
-                }
-            }
+        e.start()
+        // Cheap mirror: copy engine outputs into the @Observable surface.
+        mirrorTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self, let engine = self.engine else { return }
+            self.finalText = engine.finalText
+            self.unfinalText = engine.unfinalText
+            self.level = engine.level
         }
-        try? engine.start()
     }
 
     private func streamFake(_ words: [String]) {
@@ -115,16 +130,16 @@ final class SpeechTranscriber: NSObject {
     func stop() {
         if let startedAt { recordedSeconds = Date().timeIntervalSince(startedAt) }
         isRunning = false
-        self.startedAt = nil
+        startedAt = nil
         fakeTimer?.invalidate(); fakeTimer = nil
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
-        request?.endAudio()
-        task?.cancel()
-        request = nil
-        task = nil
+        mirrorTimer?.invalidate(); mirrorTimer = nil
+        engine?.stop()
+        if let engine {
+            finalText = engine.finalText
+            unfinalText = ""
+        }
+        engine = nil
         level = 0
-        unfinalText = ""
     }
 
     var transcript: String { (finalText + " " + unfinalText).trimmingCharacters(in: .whitespaces) }

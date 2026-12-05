@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import PalmyCore
+import Speech
 
 /// Capture session = exactly ONE item. A scrolling thread of the user's turns
 /// (text bubbles, attachment thumbnails) plus one live "Palmy" bubble that
@@ -422,6 +423,7 @@ struct CaptureSessionView: View {
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .tabular()
                 }
+                dictationChip
                 // Typing wins over the mic: tapping the transcript stops
                 // listening and raises the keyboard with the cleaned text.
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -480,7 +482,14 @@ struct CaptureSessionView: View {
         .background(PalmyTheme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .padding(.horizontal, PalmyTheme.Spacing.lg)
-        .padding(.bottom, micDenied ? 4 : 8)
+        .padding(.bottom, micDenied || liveTranscriber.capWarning ? 4 : 8)
+        if liveTranscriber.capWarning {
+            Text("Wrapping up in 30 s — finishing this take.")
+                .font(.system(size: 13))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.bottom, 4)
+        }
         if micDenied { micOffNote }
     }
 
@@ -635,14 +644,99 @@ struct CaptureSessionView: View {
         fieldFocused = true
     }
 
+    /// Dictation language: persisted choice, default = device primary.
+    @AppStorage("palmy.dictationLocale") private var dictationLocale = ""
+
     private func startListening() {
         vm?.listening = true
         vm?.entrySource = .voice
         listenStart = Date()
         let t = liveTranscriber
-        let vi = Locale.current.identifier.hasPrefix("vi")
-        t.locale = Locale(identifier: vi ? "vi-VN" : "en-US")
+        let id = dictationLocale.isEmpty ? Locale.current.identifier : dictationLocale
+        t.locale = Locale(identifier: id)
+        // Soniox if the proxy mints a token, Apple silently otherwise.
+        t.tokenFetcher = { try? await env.extraction.sttToken() ?? nil }
+        let repo = env.repo
+        t.contextProvider = {
+            let tags = (try? repo.allTags(limit: 100).map(\.name)) ?? []
+            var words: [String] = []
+            if let items = try? repo.recent(limit: 60) {
+                for item in items {
+                    for w in item.title.split(whereSeparator: {
+                        $0.isWhitespace || $0.isPunctuation }) {
+                        let word = String(w)
+                        if word.count >= 4 && !words.contains(word) { words.append(word) }
+                    }
+                }
+            }
+            return Array((tags + words).prefix(150))
+        }
         if !t.isRunning { t.start() }
+    }
+
+    /// "EN ▾" chip in the composer while listening — picks among recognizer
+    /// locales, the device's preferred languages first.
+    private var dictationChip: some View {
+        Menu {
+            ForEach(dictationLocales, id: \.0) { id, label in
+                Button {
+                    dictationLocale = id
+                } label: {
+                    if id == (dictationLocale.isEmpty ? "auto" : dictationLocale) {
+                        Label(label, systemImage: "checkmark")
+                    } else {
+                        Text(label)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(currentDictationLabel)
+                    .font(.system(size: 12, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(PalmyTheme.fgMuted)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(PalmyTheme.surfaceRaised, in: Capsule())
+            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Dictation language")
+    }
+
+    private var currentDictationLabel: String {
+        let id = dictationLocale.isEmpty ? Locale.current.identifier : dictationLocale
+        return (Locale(identifier: id).language.languageCode?.identifier ?? "en")
+            .uppercased()
+    }
+
+    /// Preferred languages first, then every other supported locale.
+    private var dictationLocales: [(String, String)] {
+        let supported = Array(SFSpeechRecognizer.supportedLocales())
+        let supportedIds = Set(supported.map(\.identifier))
+        var ordered: [String] = ["auto"]
+        for pref in Locale.preferredLanguages {
+            let code = Locale(identifier: pref).language.languageCode?.identifier
+            for loc in supported
+            where !ordered.contains(loc.identifier)
+                  && (loc.identifier == pref
+                      || loc.language.languageCode?.identifier == code) {
+                ordered.append(loc.identifier)
+            }
+        }
+        for loc in supported where !ordered.contains(loc.identifier) {
+            ordered.append(loc.identifier)
+        }
+        _ = supportedIds
+        return ordered.map { id in
+            if id == "auto" {
+                return (id, String(localized: "Auto (device language)"))
+            }
+            let name = Locale.current.localizedString(forIdentifier: id) ?? id
+            return (id, name)
+        }
     }
 
     /// Finger lifted or stream finished: swap the raw take for the cleaned

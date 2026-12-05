@@ -9,6 +9,7 @@ export const LIMITS: Record<string, number> = {
   ocr: 50,
   parse: 200,
   embed: 300,
+  stt: 60,
 };
 
 export function utcDay(now: Date): string {
@@ -73,6 +74,7 @@ export const GLOBAL_LIMITS: Record<string, number> = {
   ocr: 300,
   parse: 1000,
   embed: 3000,
+  stt: 600,
 };
 
 export function globalLimit(bucket: string, env: Env): number {

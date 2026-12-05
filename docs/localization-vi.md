@@ -395,3 +395,6 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Full text · Hide` | Toàn văn · Ẩn |
 | `Related by meaning` | Liên quan theo nghĩa |
 | `Looking for meaning…` | Đang tìm theo nghĩa… |
+| `Dictation language` | Ngôn ngữ đọc |
+| `Auto (device language)` | Tự động (ngôn ngữ thiết bị) |
+| `Wrapping up in 30 s — finishing this take.` | Sắp kết thúc trong 30 giây — đang hoàn tất đoạn này. |

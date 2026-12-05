@@ -1,0 +1,185 @@
+import AVFoundation
+import Foundation
+
+/// Soniox realtime transcription over `wss://stt-rt.soniox.com/transcribe-websocket`.
+/// First message is the JSON config, then binary PCM16 mono 16 kHz frames
+/// (~120 ms = 1,920 samples). An empty frame finishes the stream.
+///
+/// Inactive until the proxy's /v1/stt-token returns a key — the caller falls
+/// back to AppleSpeechEngine on 503 or any token failure.
+@Observable
+final class SonioxEngine: TranscriptionEngine {
+    private(set) var finalText = ""
+    private(set) var unfinalText = ""
+    private(set) var level: Float = 0
+    private(set) var isRunning = false
+    private(set) var recordedSeconds: Double = 0
+    var onEvent: (@Sendable (TranscriptionEvent) -> Void)?
+
+    private let wsURL = URL(string: "wss://stt-rt.soniox.com/transcribe-websocket")!
+    private let apiKey: String
+    private let languageHints: [String]
+    private let contextTerms: [String]
+    private var task: URLSessionWebSocketTask?
+    private var engine = AVAudioEngine()
+    private var converter: AVAudioConverter?
+    private var startedAt: Date?
+    /// Max 5 minutes per take; warn 30 s before.
+    private let capSeconds: TimeInterval = 300
+    private var capTimer: Timer?
+
+    init(apiKey: String, languageHints: [String] = ["vi", "en"],
+         contextTerms: [String] = []) {
+        self.apiKey = apiKey
+        self.languageHints = languageHints
+        self.contextTerms = contextTerms
+    }
+
+    /// The config JSON sent as the first WebSocket message. Field names follow
+    /// docs.soniox.com/stt/rt/real-time-transcription.
+    func configMessage() -> [String: Any] {
+        var cfg: [String: Any] = [
+            "api_key": apiKey,
+            "model": "stt-rt-v6",
+            "audio_format": "pcm_s16le",
+            "sample_rate": 16000,
+            "num_channels": 1,
+            "language_hints": languageHints,
+            "enable_language_identification": true,
+            "enable_endpoint_detection": true,
+        ]
+        if !contextTerms.isEmpty { cfg["context"] = ["terms": contextTerms] }
+        return cfg
+    }
+
+    /// Parse one server message: tokens → appended final / replaced non-final.
+    static func applyTokens(_ tokens: [[String: Any]],
+                            final: inout String, unfinal: inout String) {
+        let finalPart = tokens
+            .filter { ($0["is_final"] as? Bool) == true }
+            .compactMap { $0["text"] as? String }
+            .joined()
+        let unfinalPart = tokens
+            .filter { ($0["is_final"] as? Bool) == false }
+            .compactMap { $0["text"] as? String }
+            .joined()
+        if !finalPart.isEmpty {
+            final = TranscriptStitcher.append(existing: final, segment: finalPart)
+        }
+        unfinal = unfinalPart
+    }
+
+    /// Response body of GET the proxy's stt token endpoint.
+    struct TokenResponse: Decodable {
+        let apiKey: String
+        let expiresAt: String?
+    }
+
+    func start() {
+        isRunning = true
+        startedAt = Date()
+        let t = URLSession.shared.webSocketTask(with: wsURL)
+        task = t
+        let cfg = try? JSONSerialization.data(withJSONObject: configMessage())
+        t.resume()
+        t.send(.string(String(data: cfg ?? Data(), encoding: .utf8) ?? "{}")) { _ in }
+        receive()
+        startAudio()
+        capTimer = Timer.scheduledTimer(withTimeInterval: capSeconds - 30, repeats: false) { [weak self] _ in
+            self?.onEvent?(.capWarning)
+            self?.capTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+                self?.stop()
+                self?.onEvent?(.finished)
+            }
+        }
+    }
+
+    private func receive() {
+        task?.receive { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(.string(let str)):
+                if let data = str.data(using: .utf8),
+                   let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let tokens = msg["tokens"] as? [[String: Any]] {
+                    DispatchQueue.main.async {
+                        var f = self.finalText, u = self.unfinalText
+                        SonioxEngine.applyTokens(tokens, final: &f, unfinal: &u)
+                        self.finalText = f; self.unfinalText = u
+                        self.onEvent?(.textChanged)
+                    }
+                }
+                if let data = str.data(using: .utf8),
+                   let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   msg["finished"] as? Bool == true {
+                    DispatchQueue.main.async { self.onEvent?(.finished) }
+                }
+                self.receive()
+            case .success:
+                self.receive()
+            case .failure:
+                DispatchQueue.main.async { self.onEvent?(.finished) }
+            }
+        }
+    }
+
+    private func startAudio() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        try? session.setActive(true, options: .notifyOthersOnDeactivation)
+        let input = engine.inputNode
+        let inFormat = input.outputFormat(forBus: 0)
+        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
+                                            sampleRate: 16000, channels: 1,
+                                            interleaved: true) else { return }
+        converter = AVAudioConverter(from: inFormat, to: outFormat)
+        input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
+            guard let self else { return }
+            self.send(pcm: self.convert(buffer))
+            if let ch = buffer.floatChannelData?[0] {
+                var sum: Float = 0
+                for i in 0..<Int(buffer.frameLength) { sum += abs(ch[i]) }
+                let avg = sum / max(Float(buffer.frameLength), 1)
+                DispatchQueue.main.async { self.level = min(avg * 8, 1) }
+            }
+        }
+        try? engine.start()
+    }
+
+    /// Downmix/resample to PCM16 mono 16 kHz (~120 ms per send).
+    private func convert(_ buffer: AVAudioPCMBuffer) -> Data {
+        guard let converter,
+              let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat,
+                                         frameCapacity: 1920) else { return Data() }
+        var error: NSError?
+        var consumed = false
+        converter.convert(to: out, error: &error) { _, status in
+            if consumed { status.pointee = .endOfStream; return nil }
+            consumed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, out.frameLength > 0,
+              let data = out.int16ChannelData else { return Data() }
+        return Data(bytes: data[0], count: Int(out.frameLength) * 2)
+    }
+
+    private func send(pcm: Data) {
+        guard !pcm.isEmpty else { return }
+        task?.send(.data(pcm)) { _ in }
+    }
+
+    func stop() {
+        if let startedAt { recordedSeconds = Date().timeIntervalSince(startedAt) }
+        isRunning = false
+        startedAt = nil
+        capTimer?.invalidate(); capTimer = nil
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        // Empty frame ends the stream, then close.
+        task?.send(.data(Data())) { _ in }
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
+        level = 0
+    }
+}

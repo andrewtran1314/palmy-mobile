@@ -90,7 +90,9 @@ export function createHandler(deps: HandlerDeps) {
               ? "parse"
               : url.pathname === "/v1/embed"
                 ? "embed"
-                : null;
+                : url.pathname === "/v1/stt-token"
+                  ? "stt"
+                  : null;
       if (bucket === null) return jsonError(404, "not_found");
 
       const now = deps.now();
@@ -113,6 +115,7 @@ export function createHandler(deps: HandlerDeps) {
       try {
         if (url.pathname === "/v1/extract") return await extract(request, deps);
         if (url.pathname === "/v1/embed") return await embed(request, deps);
+        if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey);
         if (url.pathname === "/v1/parse") return await parse(request, deps);
         return await ocr(request, deps);
       } catch (e) {
@@ -226,6 +229,31 @@ async function ocr(request: Request, deps: HandlerDeps): Promise<Response> {
   const output = (await visionCompletion(deps.env, deps.fetch, dataUrl)) as { text: string };
   const text = output.text.trim();
   return Response.json({ text, confidence: text.length > 0 ? 0.9 : 0 });
+}
+
+/// Mint a short-lived Soniox WebSocket key. 503 when no key is configured —
+/// the app silently falls back to on-device recognition.
+async function sttToken(request: Request, deps: HandlerDeps, deviceKey: string): Promise<Response> {
+  if (!deps.env.SONIOX_API_KEY) return jsonError(503, "stt_not_configured");
+  const res = await deps.fetch("https://api.soniox.com/v1/auth/temporary-api-key", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${deps.env.SONIOX_API_KEY}`,
+    },
+    body: JSON.stringify({
+      usage_type: "transcribe_websocket",
+      expires_in_seconds: 60,
+      client_reference_id: deviceKey,
+    }),
+  });
+  if (!res.ok) return jsonError(502, "stt_upstream_error");
+  const data = (await res.json().catch(() => null)) as
+    | { api_key?: string; token?: string; expires_at?: string }
+    | null;
+  const key = data?.api_key ?? data?.token;
+  if (!key) return jsonError(502, "stt_upstream_error");
+  return Response.json({ apiKey: key, expiresAt: data?.expires_at ?? null });
 }
 
 function toBase64(bytes: Uint8Array): string {
