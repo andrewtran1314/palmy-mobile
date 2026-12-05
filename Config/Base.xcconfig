@@ -1,8 +1,8 @@
 // Shared defaults; machine-specific values live in Local.xcconfig (gitignored).
 PALMY_PROXY_URL = http:/$()/localhost:8787
 PALMY_CLIENT_KEY =
-PALMY_GOOGLE_CLIENT_ID = 199447497137-0i4to12fb0rldm7mp7siladr6g3pn917.apps.googleusercontent.com
-PALMY_GOOGLE_SCHEME = com.googleusercontent.apps.199447497137-0i4to12fb0rldm7mp7siladr6g3pn917
+PALMY_GOOGLE_CLIENT_ID = 199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n.apps.googleusercontent.com
+PALMY_GOOGLE_SCHEME = com.googleusercontent.apps.199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n
 // Signing + release: fill PALMY_TEAM_ID in Local.xcconfig for archives.
 PALMY_TEAM_ID =
 PALMY_BUILD_NUMBER = 1
