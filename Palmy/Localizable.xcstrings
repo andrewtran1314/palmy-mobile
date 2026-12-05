@@ -31,6 +31,48 @@
         }
       }
     },
+    "%@ and %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ và %@"
+          }
+        }
+      }
+    },
+    "%@ billed monthly. Cancel anytime.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ billed monthly. Cancel anytime."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thanh toán %@ mỗi tháng. Hủy bất cứ lúc nào."
+          }
+        }
+      }
+    },
+    "%@ billed yearly. Cancel anytime.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ billed yearly. Cancel anytime."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thanh toán %@ mỗi năm. Hủy bất cứ lúc nào."
+          }
+        }
+      }
+    },
     "%@ is due %@. I'll remind you %@ at 9.": {
       "localizations": {
         "vi": {
@@ -41,12 +83,66 @@
         }
       }
     },
+    "%@ — I'll read them after you save.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — mình sẽ đọc sau khi bạn lưu."
+          }
+        }
+      }
+    },
+    "%lld files": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files"
+                }
+              }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tệp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld items waiting for a connection": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "%lld mục đang chờ kết nối"
+          }
+        }
+      }
+    },
+    "%lld months": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tháng"
           }
         }
       }
@@ -87,6 +183,16 @@
         }
       }
     },
+    "%lld selected": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chọn %lld"
+          }
+        }
+      }
+    },
     "%lld things due this week": {
       "localizations": {
         "en": {
@@ -99,6 +205,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld việc đến hạn tuần này"
+          }
+        }
+      }
+    },
+    "%lld weeks": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tuần"
+          }
+        }
+      }
+    },
+    "%lld years": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld năm"
+          }
+        }
+      }
+    },
+    "/ month": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/ tháng"
+          }
+        }
+      }
+    },
+    "/ year": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/ năm"
+          }
+        }
+      }
+    },
+    "/month": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/month"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "/tháng"
+          }
+        }
+      }
+    },
+    "1 day before": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trước 1 ngày"
           }
         }
       }
@@ -129,6 +301,16 @@
         }
       }
     },
+    "1 selected": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã chọn 1"
+          }
+        }
+      }
+    },
     "1 thing due this week": {
       "localizations": {
         "en": {
@@ -141,6 +323,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 việc đến hạn tuần này"
+          }
+        }
+      }
+    },
+    "3 days before": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trước 3 ngày"
+          }
+        }
+      }
+    },
+    "7 days before": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trước 7 ngày"
+          }
+        }
+      }
+    },
+    "AI reads & searches: %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI reads & searches: %lld of %lld"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI đọc & tìm kiếm: %lld/%lld"
+          }
+        }
+      }
+    },
+    "AI reads & searches: —": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI reads & searches: —"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI đọc & tìm kiếm: —"
           }
         }
       }
@@ -195,6 +429,16 @@
         }
       }
     },
+    "Active": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang hoạt động"
+          }
+        }
+      }
+    },
     "Add": {
       "localizations": {
         "vi": {
@@ -231,6 +475,33 @@
         }
       }
     },
+    "Add renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add renewal"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm gia hạn"
+          }
+        }
+      }
+    },
+    "Add subscription": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm gói đăng ký"
+          }
+        }
+      }
+    },
     "Add tag": {
       "localizations": {
         "en": {
@@ -259,6 +530,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thêm thẻ…"
+          }
+        }
+      }
+    },
+    "Add the services you pay for — Palmy reminds you before they renew.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm các dịch vụ bạn trả tiền — Palmy sẽ nhắc trước khi gia hạn."
           }
         }
       }
@@ -349,12 +630,44 @@
         }
       }
     },
+    "Annual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annual"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hàng năm"
+          }
+        }
+      }
+    },
     "Any time": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Mọi lúc"
+          }
+        }
+      }
+    },
+    "As of ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As of "
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật "
           }
         }
       }
@@ -415,6 +728,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hỏi về hoá đơn, chuyến đi và ghi chú của bạn."
+          }
+        }
+      }
+    },
+    "At ": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lúc "
+          }
+        }
+      }
+    },
+    "Auto (device language)": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động (ngôn ngữ thiết bị)"
           }
         }
       }
@@ -546,6 +879,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Huỷ"
+          }
+        }
+      }
+    },
+    "Cancelled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hủy"
           }
         }
       }
@@ -726,6 +1069,16 @@
         }
       }
     },
+    "Content": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nội dung"
+          }
+        }
+      }
+    },
     "Continue": {
       "localizations": {
         "vi": {
@@ -749,6 +1102,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tiếp tục với Google"
+          }
+        }
+      }
+    },
+    "Continue with Palmy Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue with Palmy Pro"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục với Palmy Pro"
           }
         }
       }
@@ -809,12 +1178,32 @@
         }
       }
     },
+    "Currency": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiền tệ"
+          }
+        }
+      }
+    },
     "Custom range…": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Khoảng tuỳ chọn…"
+          }
+        }
+      }
+    },
+    "Cycle": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chu kỳ"
           }
         }
       }
@@ -957,6 +1346,16 @@
         }
       }
     },
+    "Details": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi tiết"
+          }
+        }
+      }
+    },
     "Dictate": {
       "localizations": {
         "vi": {
@@ -973,6 +1372,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đọc lời nhắc"
+          }
+        }
+      }
+    },
+    "Dictation and transcripts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dictation and transcripts"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc chính tả và bản ghi"
           }
         }
       }
@@ -1077,556 +1492,6 @@
         }
       }
     },
-    "Details": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chi tiết"
-          }
-        }
-      }
-    },
-    "Content": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nội dung"
-          }
-        }
-      }
-    },
-    "Nothing due this week": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tuần này không có gì đến hạn"
-          }
-        }
-      }
-    },
-    "You're all caught up": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bạn đã xong hết"
-          }
-        }
-      }
-    },
-    "Full text": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toàn văn"
-          }
-        }
-      }
-    },
-    "Full text · Hide": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toàn văn · Ẩn"
-          }
-        }
-      }
-    },
-    "Related by meaning": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liên quan theo nghĩa"
-          }
-        }
-      }
-    },
-    "Looking for meaning…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tìm theo nghĩa…"
-          }
-        }
-      }
-    },
-    "Auto (device language)": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tự động (ngôn ngữ thiết bị)"
-          }
-        }
-      }
-    },
-    "Wrapping up in 30 s — finishing this take.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sắp kết thúc trong 30 giây — đang hoàn tất đoạn này."
-          }
-        }
-      }
-    },
-    "Show as list": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hiển thị dạng danh sách"
-          }
-        }
-      }
-    },
-    "Show files grid": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hiển thị lưới tệp"
-          }
-        }
-      }
-    },
-    "Select": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chọn"
-          }
-        }
-      }
-    },
-    "Load more": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tải thêm"
-          }
-        }
-      }
-    },
-    "Recent searches": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tìm kiếm gần đây"
-          }
-        }
-      }
-    },
-    "Top tags": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thẻ phổ biến"
-          }
-        }
-      }
-    },
-    "Types": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loại"
-          }
-        }
-      }
-    },
-    "1 selected": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã chọn 1"
-          }
-        }
-      }
-    },
-    "%lld selected": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã chọn %lld"
-          }
-        }
-      }
-    },
-    "Tag": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tag"
-          }
-        }
-      }
-    },
-    "Subscriptions": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gói đăng ký"
-          }
-        }
-      }
-    },
-    "Add the services you pay for — Palmy reminds you before they renew.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thêm các dịch vụ bạn trả tiền — Palmy sẽ nhắc trước khi gia hạn."
-          }
-        }
-      }
-    },
-    "Renewing soon": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sắp gia hạn"
-          }
-        }
-      }
-    },
-    "Trials": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang dùng thử"
-          }
-        }
-      }
-    },
-    "Active": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang hoạt động"
-          }
-        }
-      }
-    },
-    "Cancelled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã hủy"
-          }
-        }
-      }
-    },
-    "trial ends ": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hết dùng thử "
-          }
-        }
-      }
-    },
-    "/ month": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "/ tháng"
-          }
-        }
-      }
-    },
-    "/ year": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "/ năm"
-          }
-        }
-      }
-    },
-    "week": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "tuần"
-          }
-        }
-      }
-    },
-    "%lld weeks": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld tuần"
-          }
-        }
-      }
-    },
-    "month": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "tháng"
-          }
-        }
-      }
-    },
-    "%lld months": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld tháng"
-          }
-        }
-      }
-    },
-    "year": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "năm"
-          }
-        }
-      }
-    },
-    "%lld years": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld năm"
-          }
-        }
-      }
-    },
-    "Mark cancelled": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đánh dấu đã hủy"
-          }
-        }
-      }
-    },
-    "Add subscription": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thêm gói đăng ký"
-          }
-        }
-      }
-    },
-    "Edit subscription": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sửa gói đăng ký"
-          }
-        }
-      }
-    },
-    "Name": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tên"
-          }
-        }
-      }
-    },
-    "Currency": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tiền tệ"
-          }
-        }
-      }
-    },
-    "Cycle": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chu kỳ"
-          }
-        }
-      }
-    },
-    "Week": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tuần"
-          }
-        }
-      }
-    },
-    "Month": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tháng"
-          }
-        }
-      }
-    },
-    "Year": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Năm"
-          }
-        }
-      }
-    },
-    "Every ": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mỗi "
-          }
-        }
-      }
-    },
-    "Next renewal": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gia hạn tiếp theo"
-          }
-        }
-      }
-    },
-    "Free trial": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dùng thử miễn phí"
-          }
-        }
-      }
-    },
-    "Trial ends": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hết dùng thử"
-          }
-        }
-      }
-    },
-    "Remind": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhắc"
-          }
-        }
-      }
-    },
-    "1 day before": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trước 1 ngày"
-          }
-        }
-      }
-    },
-    "3 days before": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trước 3 ngày"
-          }
-        }
-      }
-    },
-    "7 days before": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trước 7 ngày"
-          }
-        }
-      }
-    },
-    "At ": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lúc "
-          }
-        }
-      }
-    },
-    "Track as subscription": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theo dõi gói đăng ký"
-          }
-        }
-      }
-    },
-    "Looks like a subscription — Track it?": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trông giống gói đăng ký — theo dõi không?"
-          }
-        }
-      }
-    },
     "Due date": {
       "localizations": {
         "vi": {
@@ -1653,6 +1518,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đến hạn ngày mai"
+          }
+        }
+      }
+    },
+    "Early access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Early access"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trải nghiệm sớm"
           }
         }
       }
@@ -1693,12 +1574,65 @@
         }
       }
     },
+    "Edit renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit renewal"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa gia hạn"
+          }
+        }
+      }
+    },
+    "Edit subscription": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sửa gói đăng ký"
+          }
+        }
+      }
+    },
     "English": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "English"
+          }
+        }
+      }
+    },
+    "Every ": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mỗi "
+          }
+        }
+      }
+    },
+    "Every scan, note and file": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every scan, note and file"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mọi bản quét, ghi chú và tệp"
           }
         }
       }
@@ -1743,6 +1677,22 @@
         }
       }
     },
+    "Find things by what they meant": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find things by what they meant"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm theo điều bạn định nói"
+          }
+        }
+      }
+    },
     "Flight": {
       "localizations": {
         "vi": {
@@ -1763,12 +1713,58 @@
         }
       }
     },
+    "Free": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Miễn phí"
+          }
+        }
+      }
+    },
+    "Free trial": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng thử miễn phí"
+          }
+        }
+      }
+    },
     "From": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Từ"
+          }
+        }
+      }
+    },
+    "Full text": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toàn văn"
+          }
+        }
+      }
+    },
+    "Full text · Hide": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toàn văn · Ẩn"
           }
         }
       }
@@ -1785,6 +1781,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghi lại"
+          }
+        }
+      }
+    },
+    "Go unlimited with Palmy Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go unlimited with Palmy Pro"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc và ghi âm không giới hạn với Palmy Pro"
           }
         }
       }
@@ -1837,40 +1849,6 @@
         }
       }
     },
-    "Got %lld photos": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Got %lld photo"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Got %lld photos"
-                }
-              }
-            }
-          }
-        },
-        "vi": {
-          "variations": {
-            "plural": {
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Có %lld ảnh"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Got %lld files": {
       "localizations": {
         "en": {
@@ -1905,7 +1883,7 @@
         }
       }
     },
-    "%lld files": {
+    "Got %lld photos": {
       "localizations": {
         "en": {
           "variations": {
@@ -1913,13 +1891,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld file"
+                  "value": "Got %lld photo"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld files"
+                  "value": "Got %lld photos"
                 }
               }
             }
@@ -1931,30 +1909,10 @@
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld tệp"
+                  "value": "Có %lld ảnh"
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%@ and %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ và %@"
-          }
-        }
-      }
-    },
-    "%@ — I'll read them after you save.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ — mình sẽ đọc sau khi bạn lưu."
           }
         }
       }
@@ -2225,12 +2183,69 @@
         }
       }
     },
+    "Load more": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải thêm"
+          }
+        }
+      }
+    },
     "Location": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Địa điểm"
+          }
+        }
+      }
+    },
+    "Looking for meaning…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm theo nghĩa…"
+          }
+        }
+      }
+    },
+    "Looks like a renewal — Track it?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks like a renewal — Track it?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trông giống khoản gia hạn — theo dõi không?"
+          }
+        }
+      }
+    },
+    "Looks like a subscription — Track it?": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trông giống gói đăng ký — theo dõi không?"
+          }
+        }
+      }
+    },
+    "Mark cancelled": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đánh dấu đã hủy"
           }
         }
       }
@@ -2285,12 +2300,64 @@
         }
       }
     },
+    "Month": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tháng"
+          }
+        }
+      }
+    },
+    "Monthly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hàng tháng"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tên"
+          }
+        }
+      }
+    },
     "Never miss a due date": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Không bao giờ trễ hạn"
+          }
+        }
+      }
+    },
+    "New features first": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New features first"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tính năng mới trước tiên"
           }
         }
       }
@@ -2311,6 +2378,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lời nhắc mới"
+          }
+        }
+      }
+    },
+    "Next renewal": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gia hạn tiếp theo"
           }
         }
       }
@@ -2391,6 +2468,22 @@
         }
       }
     },
+    "Not signed in": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not signed in"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đăng nhập"
+          }
+        }
+      }
+    },
     "Note": {
       "localizations": {
         "vi": {
@@ -2427,6 +2520,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghi chú cuộc họp"
+          }
+        }
+      }
+    },
+    "Nothing due this week": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần này không có gì đến hạn"
           }
         }
       }
@@ -2852,22 +2955,28 @@
         }
       }
     },
+    "Purchases aren't available in this build": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purchases aren't available in this build"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản dựng này chưa hỗ trợ mua hàng"
+          }
+        }
+      }
+    },
     "Reading %lld items…": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Đang đọc %lld mục…"
-          }
-        }
-      }
-    },
-    "Reading…": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang đọc…"
           }
         }
       }
@@ -2888,6 +2997,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đang đọc bản quét…"
+          }
+        }
+      }
+    },
+    "Reading…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đọc…"
           }
         }
       }
@@ -2918,6 +3037,16 @@
         }
       }
     },
+    "Recent searches": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm kiếm gần đây"
+          }
+        }
+      }
+    },
     "Record a meeting and Palmy will keep the transcript, a summary and the to-dos.": {
       "localizations": {
         "vi": {
@@ -2934,6 +3063,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giới thiệu cho bạn bè"
+          }
+        }
+      }
+    },
+    "Related by meaning": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liên quan theo nghĩa"
           }
         }
       }
@@ -2964,6 +3103,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thả ra để gửi · Vuốt trái để huỷ"
+          }
+        }
+      }
+    },
+    "Remind": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhắc"
           }
         }
       }
@@ -3040,26 +3189,6 @@
         }
       }
     },
-    "Remove %@": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa %@"
-          }
-        }
-      }
-    },
-    "Remove photo": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa ảnh"
-          }
-        }
-      }
-    },
     "Reminder": {
       "localizations": {
         "vi": {
@@ -3116,6 +3245,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gỡ"
+          }
+        }
+      }
+    },
+    "Remove %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa %@"
+          }
+        }
+      }
+    },
+    "Remove photo": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa ảnh"
           }
         }
       }
@@ -3184,6 +3333,81 @@
         }
       }
     },
+    "Renewals": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewals"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gia hạn"
+          }
+        }
+      }
+    },
+    "Renewing soon": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp gia hạn"
+          }
+        }
+      }
+    },
+    "Resets ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resets "
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mới vào "
+          }
+        }
+      }
+    },
+    "Resets Monday": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resets Monday"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mới vào thứ Hai"
+          }
+        }
+      }
+    },
+    "Restore purchase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore purchase"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khôi phục mua hàng"
+          }
+        }
+      }
+    },
     "Results": {
       "localizations": {
         "vi": {
@@ -3220,6 +3444,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lưu"
+          }
+        }
+      }
+    },
+    "Save %lld%": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save %lld%"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiết kiệm %lld%"
           }
         }
       }
@@ -3334,6 +3574,22 @@
         }
       }
     },
+    "Search by meaning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search by meaning"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tìm theo ý nghĩa"
+          }
+        }
+      }
+    },
     "Search everything Palmy has seen.": {
       "localizations": {
         "vi": {
@@ -3390,12 +3646,39 @@
         }
       }
     },
+    "Select": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn"
+          }
+        }
+      }
+    },
     "Send": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Gửi"
+          }
+        }
+      }
+    },
+    "Services you pay for": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services you pay for"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dịch vụ bạn đang trả phí"
           }
         }
       }
@@ -3436,6 +3719,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chia sẻ"
+          }
+        }
+      }
+    },
+    "Show as list": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị dạng danh sách"
+          }
+        }
+      }
+    },
+    "Show files grid": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiển thị lưới tệp"
           }
         }
       }
@@ -3593,6 +3896,16 @@
         }
       }
     },
+    "Subscriptions": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gói đăng ký"
+          }
+        }
+      }
+    },
     "Suggested": {
       "localizations": {
         "vi": {
@@ -3616,6 +3929,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đang đồng bộ…"
+          }
+        }
+      }
+    },
+    "Tag": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tag"
           }
         }
       }
@@ -3710,6 +4033,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chạm để nói"
+          }
+        }
+      }
+    },
+    "Tap to talk or type": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to talk or type"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chạm để nói hoặc gõ"
           }
         }
       }
@@ -3889,6 +4229,43 @@
         }
       }
     },
+    "Top tags": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thẻ phổ biến"
+          }
+        }
+      }
+    },
+    "Track as renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track as renewal"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi gia hạn"
+          }
+        }
+      }
+    },
+    "Track as subscription": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo dõi gói đăng ký"
+          }
+        }
+      }
+    },
     "Transcript. Tap to type instead": {
       "localizations": {
         "vi": {
@@ -3905,6 +4282,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Du lịch"
+          }
+        }
+      }
+    },
+    "Trial ends": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hết dùng thử"
+          }
+        }
+      }
+    },
+    "Trials": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang dùng thử"
           }
         }
       }
@@ -3969,12 +4366,54 @@
         }
       }
     },
+    "Types": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loại"
+          }
+        }
+      }
+    },
     "Undo": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Hoàn tác"
+          }
+        }
+      }
+    },
+    "Unlimited AI reads": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited AI reads"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc bằng AI không giới hạn"
+          }
+        }
+      }
+    },
+    "Unlimited voice capture": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlimited voice capture"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi âm không giới hạn"
           }
         }
       }
@@ -4005,6 +4444,22 @@
         }
       }
     },
+    "Upgrade to Pro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade to Pro"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nâng cấp lên Pro"
+          }
+        }
+      }
+    },
     "Vendor": {
       "localizations": {
         "vi": {
@@ -4025,6 +4480,22 @@
         }
       }
     },
+    "Voice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giọng nói"
+          }
+        }
+      }
+    },
     "Voice capture": {
       "localizations": {
         "vi": {
@@ -4035,12 +4506,70 @@
         }
       }
     },
+    "Voice: %lld of %lld words · %lld of %lld min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice: %lld of %lld words · %lld of %lld min"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giọng nói: %lld/%lld từ · %lld/%lld phút"
+          }
+        }
+      }
+    },
+    "Voice: —": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice: —"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giọng nói: —"
+          }
+        }
+      }
+    },
     "Waiting for a connection · saved": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Đang chờ kết nối · đã lưu"
+          }
+        }
+      }
+    },
+    "Week": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuần"
+          }
+        }
+      }
+    },
+    "Weekly": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hàng tuần"
           }
         }
       }
@@ -4112,6 +4641,42 @@
         }
       }
     },
+    "Working…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang xử lý…"
+          }
+        }
+      }
+    },
+    "Wrapping up in 30 s — finishing this take.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sắp kết thúc trong 30 giây — đang hoàn tất đoạn này."
+          }
+        }
+      }
+    },
+    "Year": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Năm"
+          }
+        }
+      }
+    },
     "Yes": {
       "localizations": {
         "vi": {
@@ -4138,6 +4703,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn"
+          }
+        }
+      }
+    },
+    "You're all caught up": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã xong hết"
           }
         }
       }
@@ -4222,6 +4797,16 @@
         }
       }
     },
+    "month": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tháng"
+          }
+        }
+      }
+    },
     "note": {
       "localizations": {
         "vi": {
@@ -4272,6 +4857,16 @@
         }
       }
     },
+    "trial ends ": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hết dùng thử "
+          }
+        }
+      }
+    },
     "trip": {
       "localizations": {
         "vi": {
@@ -4292,121 +4887,22 @@
         }
       }
     },
-    "Renewals": {
-      "extractionState": "manual",
+    "week": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renewals"
-          }
-        },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gia hạn"
+            "value": "tuần"
           }
         }
       }
     },
-    "Services you pay for": {
-      "extractionState": "manual",
+    "year": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Services you pay for"
-          }
-        },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dịch vụ bạn đang trả phí"
-          }
-        }
-      }
-    },
-    "Add renewal": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add renewal"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thêm gia hạn"
-          }
-        }
-      }
-    },
-    "Edit renewal": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit renewal"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sửa gia hạn"
-          }
-        }
-      }
-    },
-    "Track as renewal": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Track as renewal"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theo dõi gia hạn"
-          }
-        }
-      }
-    },
-    "Looks like a renewal — Track it?": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Looks like a renewal — Track it?"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trông giống khoản gia hạn — theo dõi không?"
-          }
-        }
-      }
-    },
-    "Tap to talk or type": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap to talk or type"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chạm để nói hoặc gõ"
+            "value": "năm"
           }
         }
       }

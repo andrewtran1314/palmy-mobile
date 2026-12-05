@@ -104,6 +104,9 @@ final class LibraryViewModel {
     /// Semantic-only hits below the keyword list — never reorders `items`.
     private(set) var semanticItems: [Item] = []
     private(set) var semanticLoading = false
+    /// The server 402'd a query embed: keyword results stay, this row
+    /// offers the upgrade. Cleared on the next successful (or fresh) search.
+    private(set) var semanticPausedUntil: Date? = nil
 
     var query = "" { didSet { scheduleSearch() } }
     var selectedTags: Set<String> = [] { didSet { scheduleSearch() } }
@@ -289,6 +292,7 @@ final class LibraryViewModel {
         semanticTask?.cancel()
         semanticItems = []
         semanticLoading = false
+        semanticPausedUntil = nil
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, let sem = semantic, sem.isOnline() else { return }
         let words = q.split(whereSeparator: { $0.isWhitespace }).count
@@ -302,8 +306,19 @@ final class LibraryViewModel {
             await MainActor.run { self.semanticLoading = true }
             var vec = try? sem.cache.vector(for: q)
             if vec == nil {
-                vec = try? await sem.embed([q]).first
-                if let vec { try? sem.cache.store(q, vector: vec) }
+                do {
+                    vec = try await sem.embed([q]).first
+                    if let vec { try? sem.cache.store(q, vector: vec) }
+                } catch ProviderError.quotaExceeded(_, let resetsAt) {
+                    await MainActor.run {
+                        self.semanticLoading = false
+                        self.semanticPausedUntil = resetsAt
+                    }
+                    return
+                } catch {
+                    await MainActor.run { self.semanticLoading = false }
+                    return
+                }
             }
             guard let vec, !Task.isCancelled else {
                 await MainActor.run { self.semanticLoading = false }

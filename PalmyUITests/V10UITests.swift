@@ -187,4 +187,96 @@ final class V10UITests: XCTestCase {
         shoot("renewals-list-light.png")
         app.terminate()
     }
+
+    /// Server quota paths: a saved note whose extract 402s shows the
+    /// "waiting for quota" caption, and a paused semantic search shows the
+    /// upgrade row. Needs the device subject forced to the free cap in D1;
+    /// screenshot-only (no assertions) so it passes either way.
+    func testQuotaPaths() throws {
+        let app = launch(extra: ["-PalmyOpenCapture"])
+        let field = app.textViews["sessionComposer"].exists
+            ? app.textViews["sessionComposer"] : app.textFields["sessionComposer"]
+        if field.waitForExistence(timeout: 10) {
+            field.tap()
+            field.typeText("EVN electricity bill for November")
+            let save = app.buttons["sessionSave"]
+            if save.waitForExistence(timeout: 5) {
+                save.tap()
+                sleep(6)
+                shoot("quota-waiting-light.png")
+            }
+        }
+        app.terminate()
+
+        let lib = launch(extra: demo + ["-PalmyOpenSection", "library"])
+        openLibrary(lib)
+        let search = lib.textFields["Search"].firstMatch
+        if search.waitForExistence(timeout: 5) {
+            search.tap()
+            search.typeText("coffee receipt november")
+            sleep(3)
+            shoot("quota-semantic-paused-light.png")
+        }
+        lib.terminate()
+    }
+
+    /// Live Test Store check: minted session → paywall → purchase → Pro.
+    /// Needs PALMY_REVENUECAT_KEY_DEBUG (test_…) in Local.xcconfig and a
+    /// token minted into remote D1 at /tmp/rc_token.
+    func testPaywallTestStore() throws {
+        guard let token = try? String(contentsOfFile: "/tmp/rc_token", encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else { return }
+        let app = launch(extra: ["-PalmyTestSession", token, "-PalmyOpenDrawer"])
+        sleep(3)
+        // Usage block → paywall.
+        if app.staticTexts["This week"].waitForExistence(timeout: 8) {
+            app.staticTexts["This week"].tap()
+        }
+        let cont = app.buttons["paywallContinue"]
+        guard cont.waitForExistence(timeout: 10) else {
+            // Already Pro → paywall stays closed; still shoot Account.
+            app.terminate()
+            let acc0 = launch(extra: ["-PalmyTestSession", token, "-PalmyOpenDrawer"])
+            sleep(3)
+            if acc0.staticTexts["Account"].waitForExistence(timeout: 8) {
+                acc0.staticTexts["Account"].tap()
+            }
+            sleep(3)
+            shoot("account-after-purchase.png")
+            acc0.terminate()
+            return
+        }
+        sleep(1)
+        shoot("paywall-teststore-light.png")
+        if cont.isEnabled { cont.tap() }
+        // RevenueCat Test Store confirms via an alert/sheet — accept it.
+        sleep(3)
+        shoot("paywall-teststore-sheet.png")
+        for _ in 0..<10 {
+            let valid = app.buttons["Test valid purchase"].firstMatch
+            let confirm = app.buttons["Purchase"].firstMatch
+            let buy = app.buttons["Buy"].firstMatch
+            let subscribe = app.buttons["Subscribe"].firstMatch
+            let ok = app.buttons["OK"].firstMatch
+            if valid.exists { valid.tap(); sleep(3); continue }
+            if confirm.exists { confirm.tap(); sleep(2); continue }
+            if buy.exists { buy.tap(); sleep(2); continue }
+            if subscribe.exists { subscribe.tap(); sleep(2); continue }
+            if ok.exists { ok.tap(); sleep(1); continue }
+            break
+        }
+        sleep(3)
+        shoot("paywall-teststore-after.png")
+        app.terminate()
+
+        // Account → badge should read Pro after the refresh.
+        let acc = launch(extra: ["-PalmyTestSession", token, "-PalmyOpenDrawer"])
+        sleep(3)
+        if acc.staticTexts["Account"].waitForExistence(timeout: 8) {
+            acc.staticTexts["Account"].tap()
+        }
+        sleep(3)
+        shoot("account-after-purchase.png")
+        acc.terminate()
+    }
 }

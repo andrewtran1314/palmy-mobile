@@ -12,6 +12,10 @@ interface Env {
   GLOBAL_EMBED_CAP?: string;
   SONIOX_API_KEY?: string;
   GOOGLE_CLIENT_IDS?: string;
+  /// RevenueCat: Authorization-header secret for /v1/revenuecat/webhook and
+  /// the REST secret key for /v1/plan/refresh. Unset → everyone stays Free.
+  RC_WEBHOOK_SECRET?: string;
+  RC_SECRET_KEY?: string;
   USAGE_COUNTER: DurableObjectNamespace;
   DB: D1Database;
   FILES?: R2Bucket;

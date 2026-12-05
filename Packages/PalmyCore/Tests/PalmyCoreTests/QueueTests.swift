@@ -11,7 +11,7 @@ final class StubExtractionProvider: ExtractionProvider, @unchecked Sendable {
     var results: [Result<ExtractionResult, Error>] = []
     var calls = 0
 
-    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
         calls += 1
         let r = results.isEmpty ? .failure(ProviderError.server(status: 500)) : results.removeFirst()
         return try r.get()

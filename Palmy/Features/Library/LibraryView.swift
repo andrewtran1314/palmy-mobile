@@ -13,6 +13,8 @@ struct LibraryView: View {
     let onOpenItem: (Item) -> Void
     /// Opens Ask with a question already sent ("" → just open).
     let onAsk: (String) -> Void
+    /// Opens the paywall (quota-paused semantic search, usage meters).
+    var onUpgrade: () -> Void = {}
 
     @FocusState private var searchFocused: Bool
     @State private var showDateSheet = false
@@ -188,6 +190,23 @@ struct LibraryView: View {
     /// Semantic-only hits below the keyword results — keyword order untouched.
     @ViewBuilder private var semanticSection: some View {
         Section {
+            if let until = viewModel.semanticPausedUntil, !env.isPro {
+                Button { onUpgrade() } label: {
+                    HStack(spacing: 10) {
+                        PalmyIcon(.search, size: 18)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Text("Search by meaning is paused until \(until.formatted(.dateTime.weekday(.wide))) — Upgrade")
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.accent)
+                            .lineLimit(2)
+                        Spacer()
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .listRowSeparator(.hidden)
+                .accessibilityIdentifier("semanticPausedRow")
+            }
             if viewModel.semanticLoading {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -726,7 +745,8 @@ struct LibraryView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     }
-                    if viewModel.semanticLoading || !viewModel.semanticItems.isEmpty {
+                    if viewModel.semanticLoading || !viewModel.semanticItems.isEmpty
+                        || viewModel.semanticPausedUntil != nil {
                         semanticSection
                     }
                     if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

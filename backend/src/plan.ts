@@ -1,0 +1,212 @@
+/// Plan + usage endpoints: GET /v1/usage, POST /v1/usage/voice,
+/// POST /v1/revenuecat/webhook (RevenueCat → plans), POST /v1/plan/refresh
+/// (pulls the subscriber from the RevenueCat REST API).
+import { jsonError } from "./auth";
+import { sha256Hex, isSessionLive } from "./userSync";
+import {
+  PLAN_LIMITS, VOICE_MAX_SECONDS_PER_CALL, VOICE_MAX_WORDS_PER_CALL,
+  addUsage, planFor, quotaError, readUsage, resolveSubject,
+  validTimeZone, weekInfo,
+} from "./usage";
+
+/// Session when present; unlike requireSession this doesn't 401 — device
+/// subjects need the same endpoints. `null` = signed out.
+async function optionalUserId(request: Request, env: Env): Promise<string | null> {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  if (!token) return null;
+  const row = await env.DB
+    .prepare("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?")
+    .bind(await sha256Hex(token))
+    .first<{ user_id: string; expires_at: number }>();
+  return row && isSessionLive(row.expires_at, Date.now()) ? row.user_id : null;
+}
+
+async function requireUserId(request: Request, env: Env): Promise<string | Response> {
+  const uid = await optionalUserId(request, env);
+  return uid ?? jsonError(401, "session_invalid");
+}
+
+// ---------- GET /v1/usage ----------
+
+export async function usageGet(request: Request, env: Env, now: () => Date): Promise<Response> {
+  const subject = await resolveSubject(request, env);
+  if (!subject.userId && subject.subject === "device:") {
+    return jsonError(401, "missing_device_token");
+  }
+  // Lazy plan refresh: no row yet (or stale) and the secret is configured.
+  if (subject.userId && env.RC_SECRET_KEY) {
+    const row = await env.DB
+      .prepare("SELECT updated_at FROM plans WHERE user_id = ?")
+      .bind(subject.userId)
+      .first<{ updated_at: number }>();
+    if (!row || row.updated_at < Date.now() - REFRESH_CACHE_MS) {
+      await refreshFromRevenueCat(env, subject.userId);
+    }
+  }
+  const info = weekInfo(now(), validTimeZone(request.headers.get("X-Time-Zone")));
+  const plan = await planFor(env, subject.userId);
+  const limits = PLAN_LIMITS[plan.tier];
+  const usage = await readUsage(env, subject.subject, info.week);
+  return Response.json({
+    plan: plan.tier,
+    expiresAt: plan.expiresAt ? new Date(plan.expiresAt).toISOString() : null,
+    week: { start: info.start, resetsAt: info.resetsAt },
+    ai: { used: usage.ai, limit: limits.ai },
+    voice: {
+      words: usage.voice_words, wordLimit: limits.voiceWords,
+      seconds: usage.voice_seconds, secondLimit: limits.voiceSeconds,
+    },
+  });
+}
+
+// ---------- POST /v1/usage/voice ----------
+
+export async function usageVoice(request: Request, env: Env, now: () => Date): Promise<Response> {
+  const subject = await resolveSubject(request, env);
+  if (!subject.userId && subject.subject === "device:") {
+    return jsonError(401, "missing_device_token");
+  }
+  let body: { words?: unknown; seconds?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  const words = Math.min(VOICE_MAX_WORDS_PER_CALL,
+    Math.max(0, Math.floor(Number(body.words) || 0)));
+  const seconds = Math.min(VOICE_MAX_SECONDS_PER_CALL,
+    Math.max(0, Math.floor(Number(body.seconds) || 0)));
+  const info = weekInfo(now(), validTimeZone(request.headers.get("X-Time-Zone")));
+  const plan = await planFor(env, subject.userId);
+  const limits = PLAN_LIMITS[plan.tier];
+  const row = await addUsage(env, subject.subject, info.week, 0, words, seconds);
+  if (row.voice_words > limits.voiceWords || row.voice_seconds > limits.voiceSeconds) {
+    return quotaError("voice", info.resetsAt);
+  }
+  return Response.json({
+    voice: {
+      words: row.voice_words, wordLimit: limits.voiceWords,
+      seconds: row.voice_seconds, secondLimit: limits.voiceSeconds,
+    },
+  });
+}
+
+// ---------- plans upsert ----------
+
+/// `expiresAt` in the past reads as free (planFor checks it).
+async function upsertPlan(env: Env, userId: string, expiresAt: number): Promise<void> {
+  await env.DB
+    .prepare(
+      "INSERT INTO plans (user_id, tier, expires_at, original_transaction_id, environment, updated_at) " +
+        "VALUES (?, 'pro', ?, NULL, 'revenuecat', ?) " +
+        "ON CONFLICT (user_id) DO UPDATE SET " +
+        "tier = 'pro', expires_at = excluded.expires_at, " +
+        "environment = excluded.environment, updated_at = excluded.updated_at"
+    )
+    .bind(userId, expiresAt, Date.now())
+    .run();
+}
+
+// ---------- POST /v1/revenuecat/webhook ----------
+
+const RC_ACTIVE_EVENTS = new Set([
+  "INITIAL_PURCHASE", "RENEWAL", "UNCANCELLATION", "PRODUCT_CHANGE", "TRANSFER",
+]);
+/// Still-active-until-expiry events: keep pro while expiration_at_ms is
+/// in the future (CANCELLATION is a cancel, not a refund; BILLING_ISSUE
+/// keeps pro through the grace period).
+const RC_GRACE_EVENTS = new Set(["CANCELLATION", "BILLING_ISSUE"]);
+
+interface RcEvent {
+  id?: string;
+  type?: string;
+  app_user_id?: string;
+  expiration_at_ms?: number | null;
+}
+
+export async function revenuecatWebhook(request: Request, env: Env): Promise<Response> {
+  if (!env.RC_WEBHOOK_SECRET) return jsonError(503, "webhook_not_configured");
+  if (request.headers.get("Authorization") !== env.RC_WEBHOOK_SECRET) {
+    return jsonError(401, "webhook_unauthorized");
+  }
+  let body: { event?: RcEvent };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  const event = body.event ?? {};
+  const userId = event.app_user_id ?? "";
+  if (!userId || userId.startsWith("$RCAnonymousID:")) {
+    return Response.json({ ok: true, ignored: true });
+  }
+  // Idempotent by event id.
+  if (event.id) {
+    const seen = await env.DB
+      .prepare("SELECT id FROM rc_events WHERE id = ?").bind(event.id)
+      .first<{ id: string }>();
+    if (seen) return Response.json({ ok: true, duplicate: true });
+    await env.DB
+      .prepare("INSERT INTO rc_events (id, at) VALUES (?, ?)")
+      .bind(event.id, Date.now()).run();
+  }
+  const expiresAt = Number(event.expiration_at_ms) || 0;
+  if (event.type && RC_ACTIVE_EVENTS.has(event.type)) {
+    await upsertPlan(env, userId, expiresAt);
+  } else if (event.type && RC_GRACE_EVENTS.has(event.type)) {
+    // Keep pro until the paid-through date; past → expired.
+    if (expiresAt > Date.now()) await upsertPlan(env, userId, expiresAt);
+  } else if (event.type === "EXPIRATION") {
+    await upsertPlan(env, userId, expiresAt || Date.now());
+  }
+  return Response.json({ ok: true });
+}
+
+// ---------- POST /v1/plan/refresh ----------
+
+const REFRESH_CACHE_MS = 10 * 60 * 1000;
+
+type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
+
+/// GET the RevenueCat subscriber and upsert plans. No secret configured →
+/// a no-op, so self-hosted/dev builds behave as Free without crashing.
+export async function refreshFromRevenueCat(
+  env: Env, userId: string, fetcher: Fetcher = fetch
+): Promise<void> {
+  if (!env.RC_SECRET_KEY) return;
+  let res: Response;
+  try {
+    res = await fetcher(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(userId)}`, {
+      headers: { Authorization: `Bearer ${env.RC_SECRET_KEY}` },
+    });
+  } catch {
+    return;
+  }
+  if (!res.ok) return;
+  const body = await res.json().catch(() => null) as {
+    subscriber?: { entitlements?: Record<string, { expires_date?: string | null } | null> | null };
+  } | null;
+  // Entitlement id is "pro" by convention; match case-insensitively.
+  const ents = body?.subscriber?.entitlements ?? {};
+  const pro = Object.entries(ents).find(([k]) => k.toLowerCase() === "pro")?.[1];
+  const expires = pro?.expires_date ?? null;
+  const expiresAt = expires ? Date.parse(expires) : 0;
+  await upsertPlan(env, userId, Number.isFinite(expiresAt) ? expiresAt : 0);
+}
+
+export async function planRefresh(request: Request, env: Env,
+                                  fetcher: Fetcher = fetch): Promise<Response> {
+  const userId = await requireUserId(request, env);
+  if (userId instanceof Response) return userId;
+  const row = await env.DB
+    .prepare("SELECT updated_at FROM plans WHERE user_id = ?")
+    .bind(userId).first<{ updated_at: number }>();
+  if (!row || row.updated_at < Date.now() - REFRESH_CACHE_MS) {
+    await refreshFromRevenueCat(env, userId, fetcher);
+  }
+  const plan = await planFor(env, userId);
+  return Response.json({
+    plan: plan.tier,
+    expiresAt: plan.expiresAt ? new Date(plan.expiresAt).toISOString() : null,
+  });
+}

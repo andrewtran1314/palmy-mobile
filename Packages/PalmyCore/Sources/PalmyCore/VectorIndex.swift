@@ -4,7 +4,7 @@ import GRDB
 
 /// Query-side embeddings through `POST /v1/embed` on the proxy.
 public protocol EmbeddingProvider: Sendable {
-    func embed(_ texts: [String]) async throws -> [[Float]]
+    func embed(_ texts: [String], purpose: String) async throws -> [[Float]]
 }
 
 /// In-memory cosine index over every stored itemVector. bge-m3 vectors are

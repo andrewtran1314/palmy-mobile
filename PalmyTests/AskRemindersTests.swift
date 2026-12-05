@@ -10,7 +10,7 @@ private final class Clock: @unchecked Sendable {
 }
 
 fileprivate struct ThrowingProvider: ExtractionProvider {
-    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
         throw ProviderError.offline
     }
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
@@ -23,7 +23,7 @@ fileprivate struct ThrowingProvider: ExtractionProvider {
 
 /// "remind me 3 hours before the flight" → anchored to flightAt, −10800s.
 fileprivate struct AnchorProvider: ExtractionProvider {
-    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
         throw ProviderError.offline
     }
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {

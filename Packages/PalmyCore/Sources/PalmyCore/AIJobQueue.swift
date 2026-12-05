@@ -23,13 +23,27 @@ public actor AIJobQueue {
         self.calendar = calendar
     }
 
-    public func enqueueExtract(itemId: UUID) async throws {
+    public func enqueueExtract(itemId: UUID, backfill: Bool = false) async throws {
         let now = self.now()
         let job = AIJob(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                         deviceId: try await deviceId(for: itemId) ?? "", itemId: itemId,
-                        type: .extract, state: .queued, attempts: 0,
+                        type: backfill ? .extractBackfill : .extract,
+                        state: .queued, attempts: 0,
                         lastError: nil, nextAttemptAt: now)
         try await repo.db.queue.write { db in try job.insert(db) }
+    }
+
+    /// Plan upgraded: quota-paused jobs become runnable immediately.
+    public func retryQuotaJobs() async throws {
+        try await repo.db.queue.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE aiJob SET nextAttemptAt = ?, lastError = NULL,
+                           updatedAt = ?
+                    WHERE state = ? AND lastError LIKE 'quotaExceeded%'
+                    """,
+                arguments: [now(), now(), AIJobState.queued.rawValue])
+        }
     }
 
     public func drain() async {
@@ -77,9 +91,10 @@ public actor AIJobQueue {
         do {
             let locale = Locale(identifier: item.language ?? "vi")
             let knownTags = ((try? repo.allTags(limit: 40)) ?? []).map(\.name)
-            let result = try await provider.extract(text: item.rawText, locale: locale,
-                                                    source: item.source,
-                                                    knownTags: knownTags)
+            let result = try await provider.extract(
+                text: item.rawText, locale: locale,
+                source: item.source, knownTags: knownTags,
+                purpose: job.type == .extractBackfill ? "backfill" : nil)
             let (fields, status) = validator.validate(result, now: now)
 
             let run = ExtractionRun(id: UUID(), createdAt: now, updatedAt: now,
@@ -173,6 +188,14 @@ public actor AIJobQueue {
                 job.lastError = "rateLimited"
                 job.nextAttemptAt = retryAfter.map { now.addingTimeInterval($0) }
                     ?? nextLocalMidnight(after: now)
+                try? await update(job)
+                try? await setItemStatus(&item, .captured)
+            case .quotaExceeded(let kind, let resetsAt):
+                // Weekly plan cap: stay queued until the quota resets (or the
+                // plan upgrades — the app re-drains the queue on that event).
+                job.state = .queued
+                job.lastError = "quotaExceeded:\(kind)"
+                job.nextAttemptAt = resetsAt ?? nextLocalMidnight(after: now)
                 try? await update(job)
                 try? await setItemStatus(&item, .captured)
             default:

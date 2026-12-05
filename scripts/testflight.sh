@@ -21,6 +21,13 @@ fi
 PREFIX=$(sed -n 's/^PALMY_BUNDLE_PREFIX *= *//p' Config/Base.xcconfig | tr -d ' \n')
 echo "build number: $BUILD_NUM  team: $TEAM  bundle: $PREFIX"
 
+# A Test Store key can never ship: it crashes Release launches.
+RC_KEY=$(sed -n 's/^PALMY_REVENUECAT_KEY *= *//p' Config/Base.xcconfig "$LOCAL" 2>/dev/null | tail -1 | tr -d ' \n')
+if [[ "$RC_KEY" == test_* ]]; then
+    echo "error: PALMY_REVENUECAT_KEY is a Test Store key — Release builds need the appl_… key" >&2
+    exit 1
+fi
+
 # ExportOptions.plist is generated — the team ID stays in Local.xcconfig.
 mkdir -p build
 cat > build/ExportOptions.plist <<PLIST

@@ -20,6 +20,9 @@ import {
   parseFilePath, purgeTombstones, syncPull, syncPush,
 } from "./userSync";
 import type { UserDeps } from "./userSync";
+import { countAi, quotaError, usageGate, voiceExceeded } from "./usage";
+import type { UsageGate } from "./usage";
+import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
 
 export { UsageCounterDO };
 
@@ -50,6 +53,18 @@ export function createHandler(deps: HandlerDeps) {
       const path = url.pathname;
       if (path === "/v1/auth/google" && request.method === "POST") {
         return authGoogle(request, userDeps);
+      }
+      if (path === "/v1/plan/refresh" && request.method === "POST") {
+        return planRefresh(request, deps.env);
+      }
+      if (path === "/v1/revenuecat/webhook" && request.method === "POST") {
+        return revenuecatWebhook(request, deps.env);
+      }
+      if (path === "/v1/usage" && request.method === "GET") {
+        return usageGet(request, deps.env, deps.now);
+      }
+      if (path === "/v1/usage/voice" && request.method === "POST") {
+        return usageVoice(request, deps.env, deps.now);
       }
       if (path === "/v1/auth/logout" && request.method === "POST") {
         return authLogout(request, userDeps);
@@ -112,11 +127,13 @@ export function createHandler(deps: HandlerDeps) {
         );
       }
 
+      // Weekly plan quota: the increment is the check, before any model call.
+      const gate: UsageGate | null = deps.env.DB ? await usageGate(request, deps.env, deps.now) : null;
       try {
-        if (url.pathname === "/v1/extract") return await extract(request, deps);
-        if (url.pathname === "/v1/embed") return await embed(request, deps);
-        if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey);
-        if (url.pathname === "/v1/parse") return await parse(request, deps);
+        if (url.pathname === "/v1/extract") return await extract(request, deps, gate);
+        if (url.pathname === "/v1/embed") return await embed(request, deps, gate);
+        if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey, gate);
+        if (url.pathname === "/v1/parse") return await parse(request, deps, gate);
         return await ocr(request, deps);
       } catch (e) {
         if (e instanceof LLMError) {
@@ -142,10 +159,15 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
   return body as Record<string, unknown>;
 }
 
-async function extract(request: Request, deps: HandlerDeps): Promise<Response> {
+async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | null): Promise<Response> {
   const body = await readJson(request);
   if (body instanceof Response) return body;
   if (typeof body.text !== "string") return jsonError(400, "missing_text");
+  // purpose "backfill" (old-format re-extracts) is free.
+  if (gate && body.purpose !== "backfill") {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
 
   const output = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: EXTRACT_SYSTEM },
@@ -177,11 +199,16 @@ async function extract(request: Request, deps: HandlerDeps): Promise<Response> {
   return Response.json(o);
 }
 
-async function embed(request: Request, deps: HandlerDeps): Promise<Response> {
+async function embed(request: Request, deps: HandlerDeps, gate: UsageGate | null): Promise<Response> {
   const body = await readJson(request);
   if (body instanceof Response) return body;
   if (!Array.isArray(body.texts) || body.texts.length === 0 || body.texts.length > 16) {
     return jsonError(400, "invalid_texts");
+  }
+  // purpose "index" (item vectors) is free; "query" (search) counts.
+  if (gate && body.purpose !== "index") {
+    const over = await countAi(gate);
+    if (over) return over;
   }
   const texts = (body.texts as unknown[]).map((t) => (typeof t === "string" ? t.trim() : ""));
   if (texts.some((t) => t.length === 0 || t.length > 2000)) {
@@ -192,12 +219,17 @@ async function embed(request: Request, deps: HandlerDeps): Promise<Response> {
   return Response.json({ vectors });
 }
 
-async function parse(request: Request, deps: HandlerDeps): Promise<Response> {
+async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null): Promise<Response> {
   const body = await readJson(request);
   if (body instanceof Response) return body;
   if (typeof body.text !== "string") return jsonError(400, "missing_text");
   const mode = body.mode;
   if (mode !== "query" && mode !== "reminder") return jsonError(400, "invalid_mode");
+  // Ask Palmy counts; the capture-session reminder parse is free.
+  if (gate && mode === "query") {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
 
   const output = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: mode === "query" ? PARSE_QUERY_SYSTEM : PARSE_REMINDER_SYSTEM },
@@ -233,8 +265,13 @@ async function ocr(request: Request, deps: HandlerDeps): Promise<Response> {
 
 /// Mint a short-lived Soniox WebSocket key. 503 when no key is configured —
 /// the app silently falls back to on-device recognition.
-async function sttToken(request: Request, deps: HandlerDeps, deviceKey: string): Promise<Response> {
+async function sttToken(request: Request, deps: HandlerDeps, deviceKey: string,
+                        gate: UsageGate | null): Promise<Response> {
   if (!deps.env.SONIOX_API_KEY) return jsonError(503, "stt_not_configured");
+  // Refuse new voice sessions once the weekly voice limit is reached.
+  if (gate && await voiceExceeded(gate)) {
+    return quotaError("voice", gate.info.resetsAt);
+  }
   const res = await deps.fetch("https://api.soniox.com/v1/auth/temporary-api-key", {
     method: "POST",
     headers: {

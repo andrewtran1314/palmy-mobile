@@ -30,6 +30,7 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         if let key = clientKey, !key.isEmpty {
             req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
         }

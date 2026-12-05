@@ -18,6 +18,10 @@ struct DrawerView: View {
             .padding(.bottom, PalmyTheme.Spacing.lg)
 
             usage
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if !env.isPro { onNavigate(.paywall) }
+                }
 
             VStack(spacing: 0) {
                 Button { onNavigate(.subscriptions) } label: {
@@ -158,15 +162,19 @@ struct DrawerView: View {
         return String(localized: "Backed up to Palmy Cloud")
     }
 
-    /// "AI reads today" — real extraction-run count from AIJobQueue.
+    /// Weekly server meters (GET /v1/usage): AI reads & searches, voice.
+    /// Tapping opens the paywall while on Free.
     private var usage: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let u = env.usageStatus
+        let aiUsed = u?.ai.used ?? 0
+        let aiLimit = u?.ai.limit ?? 50
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("AI reads today")
+                Text("This week")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fg)
                 Spacer()
-                Text("\(readsToday) of \(dailyCap)")
+                Text("\(aiUsed) of \(aiLimit)")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .tabular()
@@ -175,14 +183,24 @@ struct DrawerView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(PalmyTheme.border)
                     Capsule().fill(PalmyTheme.accent)
-                        .frame(width: geo.size.width * min(1, CGFloat(readsToday) / CGFloat(max(1, dailyCap))))
+                        .frame(width: geo.size.width * min(1, CGFloat(aiUsed) / CGFloat(max(1, aiLimit))))
                 }
             }
             .frame(height: 4)
+            HStack {
+                Text("Voice")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Spacer()
+                Text("\(u?.voice.seconds ?? 0 / 60) min")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .tabular()
+            }
         }
         .padding(.horizontal, PalmyTheme.Spacing.md)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("AI reads today, \(readsToday) of \(dailyCap)"))
+        .task { await env.refreshUsage() }
     }
 
     private func row(_ screen: RootView.PushedScreen, icon: PalmyIconName,

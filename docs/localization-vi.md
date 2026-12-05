@@ -424,3 +424,43 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `Got %lld photos` / `Got %lld files` / `%lld files` | Có %lld ảnh / Có %lld tệp / %lld tệp |
 | `%@ and %@` | %@ và %@ |
 | `%@ — I'll read them after you save.` | %@ — mình sẽ đọc sau khi bạn lưu. |
+
+## Account, usage & paywall (server-side plan)
+
+| Key | Vietnamese |
+|---|---|
+| `Account` | Tài khoản |
+| `You` | Bạn |
+| `This week` | Tuần này |
+| `Resets Monday` | Làm mới vào thứ Hai |
+| `Resets ` | Làm mới vào  |
+| `As of ` | Cập nhật  |
+| `Upgrade to Pro` | Nâng cấp lên Pro |
+| `Not signed in` | Chưa đăng nhập |
+| `AI reads & searches: %lld of %lld` | AI đọc & tìm kiếm: %lld/%lld |
+| `Voice: %lld of %lld words · %lld of %lld min` | Giọng nói: %lld/%lld từ · %lld/%lld phút |
+| `Voice` | Giọng nói |
+| `Free` | Miễn phí |
+| `Pro` | Pro |
+| `Go unlimited with Palmy Pro` | Đọc và ghi âm không giới hạn với Palmy Pro |
+| `Monthly` | Hàng tháng |
+| `Annual` | Hàng năm |
+| `Save %lld%` | Tiết kiệm %lld% |
+| `Unlimited AI reads` | Đọc bằng AI không giới hạn |
+| `Every scan, note and file` | Mọi bản quét, ghi chú và tệp |
+| `Unlimited voice capture` | Ghi âm không giới hạn |
+| `Dictation and transcripts` | Đọc chính tả và bản ghi |
+| `Weekly` | Hàng tuần |
+| `Search by meaning` | Tìm theo ý nghĩa |
+| `Find things by what they meant` | Tìm theo điều bạn định nói |
+| `Notetaker` | Trợ lý ghi chú |
+| `Coming soon` | Sắp ra mắt |
+| `Early access` | Trải nghiệm sớm |
+| `New features first` | Tính năng mới trước tiên |
+| `/month` | /tháng |
+| `Continue with Palmy Pro` | Tiếp tục với Palmy Pro |
+| `Restore purchase` | Khôi phục mua hàng |
+| `Purchases aren't available in this build` | Bản dựng này chưa hỗ trợ mua hàng |
+| `Working…` | Đang xử lý… |
+| `%@ billed yearly. Cancel anytime.` | Thanh toán %@ mỗi năm. Hủy bất cứ lúc nào. |
+| `%@ billed monthly. Cancel anytime.` | Thanh toán %@ mỗi tháng. Hủy bất cứ lúc nào. |

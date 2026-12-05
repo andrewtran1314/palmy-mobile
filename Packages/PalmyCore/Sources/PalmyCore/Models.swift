@@ -32,7 +32,7 @@ public enum ReminderState: String, Codable, Sendable {
 }
 
 public enum AIJobType: String, Codable, Sendable {
-    case extract, parseQuery
+    case extract, extractBackfill, parseQuery
 }
 
 public enum AIJobState: String, Codable, Sendable {

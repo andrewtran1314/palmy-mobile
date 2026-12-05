@@ -15,6 +15,8 @@ final class CaptureCoordinator {
     var reschedule: () async -> Void = {}
     var celebrate: () -> Void = {}
     var onDroppedIn: (UUID) -> Void = { _ in }
+    /// Report a saved dictation take to the server usage meters.
+    var reportVoice: (Int, Int) -> Void = { _, _ in }
 
     init(db: PalmyDatabase, repo: ItemRepository, capture: CaptureService,
          queue: AIJobQueue, deviceId: String, now: @escaping () -> Date) {
@@ -31,6 +33,7 @@ final class CaptureCoordinator {
                   queue: env.queue, deviceId: env.deviceId, now: env.now)
         reschedule = { await env.rescheduleNotifications() }
         celebrate = { env.celebrate() }
+        reportVoice = { words, seconds in env.reportVoiceUsage(words: words, seconds: seconds) }
     }
 
     private func afterSave(_ itemId: UUID?) {
@@ -130,6 +133,8 @@ final class CaptureCoordinator {
     func saveVoice(draft: ReminderDraft, transcript: String, durationSeconds: Double = 0) {
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        reportVoice(text.split(whereSeparator: { $0.isWhitespace }).count,
+                    Int(durationSeconds))
         Task {
             if let fireAt = draft.fireAt {
                 let title = draft.title.isEmpty ? String(text.prefix(60)) : draft.title

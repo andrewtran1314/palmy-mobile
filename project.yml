@@ -12,6 +12,9 @@ settings:
 packages:
   PalmyCore:
     path: Packages/PalmyCore
+  RevenueCat:
+    url: https://github.com/RevenueCat/purchases-ios-spm.git
+    exactVersion: 5.105.0
 targets:
   Palmy:
     type: application
@@ -25,6 +28,8 @@ targets:
     dependencies:
       - package: PalmyCore
         product: PalmyCore
+      - package: RevenueCat
+        product: RevenueCat
       - target: PalmyShare
         embed: true
     entitlements:
@@ -39,6 +44,8 @@ targets:
         PalmyProxyURL: $(PALMY_PROXY_URL)
         PalmyClientKey: $(PALMY_CLIENT_KEY)
         PalmyGoogleClientID: $(PALMY_GOOGLE_CLIENT_ID)
+        PalmyRevenueCatKey: $(PALMY_RC_KEY)
+        PalmyRcEntitlement: $(PALMY_RC_ENTITLEMENT)
         PalmyAppGroup: $(PALMY_APP_GROUP)
         ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -60,6 +67,15 @@ targets:
           UIColorName: LaunchBackground
           UIImageName: mascot-launch
           UIImageRespectsSafeAreaInsets: true
+    # RevenueCat Test Store keys crash Release builds — hard-fail early.
+    preBuildScripts:
+      - name: Guard RevenueCat test key
+        script: |
+          if [ "$CONFIGURATION" = "Release" ] && [[ "$PALMY_RC_KEY" == test_* ]]; then
+            echo "error: PALMY_RC_KEY is a Test Store key in a Release build" >&2
+            exit 1
+          fi
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PALMY_BUNDLE_PREFIX)
@@ -68,7 +84,10 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
       configs:
+        Debug:
+          PALMY_RC_KEY: $(PALMY_REVENUECAT_KEY_DEBUG)
         Release:
+          PALMY_RC_KEY: $(PALMY_REVENUECAT_KEY)
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Palmy AppStore
@@ -159,6 +178,7 @@ schemes:
         PalmyUITests: [test]
     run:
       config: Debug
+      storeKitConfiguration: Palmy/Palmy.storekit
     test:
       config: Debug
       targets:

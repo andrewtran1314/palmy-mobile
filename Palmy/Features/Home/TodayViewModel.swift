@@ -50,7 +50,9 @@ final class TodayViewModel {
                 .order(Column("createdAt").desc).fetchAll(d)
             let fields = try ExtractedField.filter(Column("deletedAt") == nil).fetchAll(d)
             let reminders = try Reminder.filter(Column("deletedAt") == nil).fetchAll(d)
-            let jobs = try AIJob.filter(Column("type") == AIJobType.extract.rawValue).fetchAll(d)
+            let jobs = try AIJob.filter(
+                Column("type") == AIJobType.extract.rawValue
+                    || Column("type") == AIJobType.extractBackfill.rawValue).fetchAll(d)
             let itemTags = try ItemTag.filter(Column("deletedAt") == nil).fetchAll(d)
             let tags = try Tag.filter(Column("deletedAt") == nil).fetchAll(d)
             let attachments = try Attachment.filter(Column("deletedAt") == nil).fetchAll(d)
@@ -171,6 +173,9 @@ final class TodayViewModel {
     /// offline (or a missing network) is waiting, not reading.
     func pendingKind(_ item: Item) -> PendingKind {
         if let job = jobsByItem[item.id], job.state == .queued {
+            if let last = job.lastError, last.hasPrefix("quotaExceeded") {
+                return .waitingQuota(job.nextAttemptAt)
+            }
             if job.lastError == "rateLimited" { return .rateLimited }
             if job.lastError == "offline" || !isOnline() { return .waitingConnection }
         }
@@ -201,6 +206,9 @@ final class TodayViewModel {
             return String(localized: "Waiting for a connection · saved")
         case .rateLimited:
             return String(localized: "Palmy will read this tomorrow · saved")
+        case .waitingQuota(let resetsAt):
+            let day = resetsAt.formatted(.dateTime.weekday(.wide))
+            return String(localized: "Palmy will read this after \(day) · saved")
         }
     }
 

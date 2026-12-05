@@ -2,6 +2,7 @@ import Foundation
 import Network
 import PalmyCore
 import GRDB
+import RevenueCat
 
 /// Builds and owns the app's services. App Group container first,
 /// Application Support as a simulator fallback when the group is unavailable.
@@ -139,7 +140,8 @@ public final class AppEnvironment {
         extraction = ProxyExtractionProvider(baseURL: proxyBase,
                                              deviceToken: { token },
                                              session: .shared,
-                                             clientKey: clientKey)
+                                             clientKey: clientKey,
+                                             sessionToken: { Keychain.sessionToken })
         queue = AIJobQueue(repo: repo, provider: extraction,
                            validator: ExtractionValidator(), now: Date.init)
 
@@ -163,12 +165,20 @@ public final class AppEnvironment {
         monitor.start(queue: DispatchQueue(label: "palmy.net"))
         pathMonitor = monitor
 
+        // Last known server usage — shown offline with an "as of …" stamp.
+        if let data = UserDefaults.standard.data(forKey: Self.usageCacheKey),
+           let cached = try? JSONDecoder().decode(UsageStatus.self, from: data) {
+            usageStatus = cached
+            usageFetchedAt = UserDefaults.standard
+                .object(forKey: Self.usageFetchedAtKey) as? Date
+        }
+
         let extractionProvider = extraction
         let repository = repo
         semanticSearch = SemanticSearch(
             index: vectorIndex,
             cache: QueryVectorCache(db: db),
-            embed: { texts in try await extractionProvider.embed(texts) },
+            embed: { texts in try await extractionProvider.embed(texts, purpose: "query") },
             isOnline: { [weak self] in self?.isOnline ?? false },
             reloadIndex: { [vectorIndex] in
                 try? await vectorIndex.reload(repo: repository)
@@ -244,6 +254,7 @@ public final class AppEnvironment {
             if let key = clientKey, !key.isEmpty {
                 req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
             }
+            req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
             if let token = Keychain.sessionToken {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
@@ -252,6 +263,9 @@ public final class AppEnvironment {
                let me = try? JSONDecoder().decode(MeReply.self, from: data) {
                 cloudUser = CloudUser(id: me.user.id, email: me.user.email,
                                       name: me.user.name)
+                if revenueCatAvailable {
+                    _ = try? await Purchases.shared.logIn(me.user.id)
+                }
             }
         }
         startDirtyObserver()
@@ -267,6 +281,9 @@ public final class AppEnvironment {
                                                    deviceID: deviceId)
         Keychain.setSessionToken(result.sessionToken)
         cloudUser = CloudUser(id: result.userId, email: result.email, name: result.name)
+        if revenueCatAvailable {
+            _ = try? await Purchases.shared.logIn(result.userId)
+        }
         syncEngine = makeEngine()
         startDirtyObserver()
         scheduleSync(after: 0)  // full push or pull happens naturally
@@ -275,6 +292,9 @@ public final class AppEnvironment {
     /// Local-only sign-out — keeps data, stops syncing. Called on session_invalid too.
     @MainActor
     public func signOutLocally() {
+        if revenueCatAvailable {
+            Task { _ = try? await Purchases.shared.logOut() }
+        }
         Keychain.setSessionToken(nil)
         cloudUser = nil
         syncEngine = nil
@@ -289,6 +309,7 @@ public final class AppEnvironment {
         if let key = clientKey, !key.isEmpty {
             req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
         }
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         if let token = Keychain.sessionToken {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -304,6 +325,7 @@ public final class AppEnvironment {
         if let key = clientKey, !key.isEmpty {
             req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
         }
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         if let token = Keychain.sessionToken {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -392,7 +414,7 @@ public final class AppEnvironment {
             guard let items = try? repo.itemsNeedingBackfill(limit: remaining),
                   !items.isEmpty else { return }
             for item in items {
-                try? await queue.enqueueExtract(itemId: item.id)
+                try? await queue.enqueueExtract(itemId: item.id, backfill: true)
             }
             defaults.set(done + items.count, forKey: countKey)
             await queue.drain()
@@ -406,6 +428,93 @@ public final class AppEnvironment {
         }
         db.queue.add(transactionObserver: observer)
         dirtyObserver = observer
+    }
+
+    // MARK: - usage + plan
+
+    /// Server-side weekly usage (`GET /v1/usage`). Refreshed on appear,
+    /// after saves and on foreground; the last value is cached for offline.
+    public private(set) var usageStatus: UsageStatus?
+    public private(set) var usageFetchedAt: Date?
+    /// Purchase verified locally but not yet on the server (signed out).
+    public private(set) var localPro = false
+    /// Semantic search paused when the server 402s a query embed.
+    public private(set) var semanticQuotaPaused = false
+
+    public var isPro: Bool {
+        (usageStatus?.isPro == true) || localPro
+    }
+
+    private static let usageCacheKey = "palmy.usage.cache"
+    private static let usageFetchedAtKey = "palmy.usage.fetchedAt"
+
+    public func refreshUsage() async {
+        guard isOnline else { return }
+        guard let status = try? await extraction.usage() else { return }
+        usageStatus = status
+        usageFetchedAt = Date()
+        if let data = try? JSONEncoder().encode(status) {
+            UserDefaults.standard.set(data, forKey: Self.usageCacheKey)
+            UserDefaults.standard.set(usageFetchedAt, forKey: Self.usageFetchedAtKey)
+        }
+        if status.isPro { localPro = false }
+    }
+
+    /// Voice meters are reported by the app after each dictation take.
+    public func reportVoiceUsage(words: Int, seconds: Int) {
+        Task {
+            await extraction.reportVoice(words: words, seconds: seconds)
+            await refreshUsage()
+        }
+    }
+
+    /// After a RevenueCat purchase/restore or an entitlement update: ask
+    /// the Worker to pull the subscriber (POST /v1/plan/refresh), then
+    /// refresh the meters and retry anything parked on the quota.
+    @MainActor
+    public func planUpdated() async {
+        if cloudUser != nil {
+            _ = try? await extraction.refreshPlan()
+        }
+        // The entitlement is verified by RevenueCat locally — reflect Pro
+        // even before (or without) server-side confirmation.
+        localPro = true
+        await refreshUsage()
+        try? await queue.retryQuotaJobs()
+        await queue.drain()
+    }
+
+    /// Public RevenueCat iOS SDK key from Config/Base.xcconfig →
+    /// Info.plist. Empty means purchases are off for this build.
+    public var revenueCatAvailable: Bool { !revenueCatKey.isEmpty }
+    /// RevenueCat entitlement id ("Pro" in the wizard — matched
+    /// case-insensitively when reading customerInfo).
+    @ObservationIgnored public var rcEntitlement: String {
+        (Bundle.main.object(forInfoDictionaryKey: "PalmyRcEntitlement") as? String ?? "pro")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    @ObservationIgnored private var revenueCatKey: String {
+        (Bundle.main.object(forInfoDictionaryKey: "PalmyRevenueCatKey") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var purchasesConfigured = false
+    /// Configure the SDK once at launch when a key exists.
+    public func configurePurchases() {
+        guard revenueCatAvailable, !purchasesConfigured else { return }
+        Purchases.configure(withAPIKey: revenueCatKey)
+        purchasesConfigured = true
+        // A purchase that already completed shows up in customerInfo —
+        // reflect it locally even before the server confirms.
+        Task { [weak self] in
+            guard let self,
+                  let info = try? await Purchases.shared.customerInfo(),
+                  info.entitlements.all.first(where: {
+                      $0.key.lowercased() == self.rcEntitlement.lowercased()
+                  })?.value.isActive == true else { return }
+            await MainActor.run { self.localPro = true }
+            await self.refreshUsage()
+        }
     }
 
     /// Resolves an attachment to a local file URL, downloading lazily when

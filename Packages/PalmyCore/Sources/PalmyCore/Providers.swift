@@ -17,6 +17,9 @@ public struct ReminderDraft: Sendable {
 public enum ProviderError: Error, Sendable {
     case unauthorized
     case rateLimited(retryAfter: TimeInterval?)
+    /// 402 quota_exceeded — the weekly plan cap; `resetsAt` is the next
+    /// Monday 00:00 in the requester's time zone.
+    case quotaExceeded(kind: String, resetsAt: Date?)
     case invalidResponse
     case server(status: Int)
     case offline
@@ -24,8 +27,10 @@ public enum ProviderError: Error, Sendable {
 
 public protocol ExtractionProvider: Sendable {
     /// `knownTags` biases the model toward the user's existing tags.
+    /// `purpose`: "backfill" re-extracts don't count against the weekly
+    /// quota; nil (a fresh read) does.
     func extract(text: String, locale: Locale, source: ItemSource?,
-                 knownTags: [String]) async throws -> ExtractionResult
+                 knownTags: [String], purpose: String?) async throws -> ExtractionResult
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery
     func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft
 }
@@ -41,7 +46,13 @@ public struct OCRResult: Sendable, Equatable {
 
 public extension ExtractionProvider {
     func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
-        try await extract(text: text, locale: locale, source: source, knownTags: [])
+        try await extract(text: text, locale: locale, source: source,
+                          knownTags: [], purpose: nil)
+    }
+    func extract(text: String, locale: Locale, source: ItemSource?,
+                 knownTags: [String]) async throws -> ExtractionResult {
+        try await extract(text: text, locale: locale, source: source,
+                          knownTags: knownTags, purpose: nil)
     }
 }
 
@@ -76,22 +87,26 @@ public struct OCRRouter: OCRProvider {
 public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     let baseURL: URL
     let deviceToken: @Sendable () async -> String
+    let sessionToken: @Sendable () -> String?
     let clientKey: String?
     let session: URLSession
 
     public init(baseURL: URL, deviceToken: @escaping @Sendable () async -> String,
-                session: URLSession, clientKey: String? = nil) {
+                session: URLSession, clientKey: String? = nil,
+                sessionToken: @escaping @Sendable () -> String? = { nil }) {
         self.baseURL = baseURL
         self.deviceToken = deviceToken
+        self.sessionToken = sessionToken
         self.clientKey = clientKey
         self.session = session
     }
 
     public func extract(text: String, locale: Locale, source: ItemSource?,
-                        knownTags: [String] = []) async throws -> ExtractionResult {
+                        knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
         var body: [String: Any] = ["text": text, "locale": locale.identifier]
         if let source { body["source"] = source.rawValue }
         if !knownTags.isEmpty { body["knownTags"] = knownTags }
+        if let purpose { body["purpose"] = purpose }
         let data = try await post("/v1/extract", body: body)
         do {
             return try JSONDecoder().decode(ExtractionResult.self, from: data)
@@ -113,9 +128,10 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         return (try? JSONDecoder().decode(DTO.self, from: data))?.apiKey
     }
 
-    /// `POST /v1/embed` — bge-m3 query/document vectors.
-    public func embed(_ texts: [String]) async throws -> [[Float]] {
-        let data = try await post("/v1/embed", body: ["texts": texts])
+    /// `POST /v1/embed` — bge-m3 vectors. `purpose` "query" counts against
+    /// the weekly quota, "index" (item vectors) is free.
+    public func embed(_ texts: [String], purpose: String = "query") async throws -> [[Float]] {
+        let data = try await post("/v1/embed", body: ["texts": texts, "purpose": purpose])
         struct DTO: Decodable { let vectors: [[Double]] }
         guard let dto = try? JSONDecoder().decode(DTO.self, from: data),
               dto.vectors.count == texts.count else {
@@ -191,15 +207,55 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                              offsetSeconds: dto.offsetSeconds, fireAt: fireAt)
     }
 
+    /// `GET /v1/usage` — plan + weekly meters for the requester's subject.
+    public func usage() async throws -> UsageStatus {
+        let data = try await requestData("/v1/usage", method: "GET", body: nil)
+        do {
+            return try JSONDecoder().decode(UsageStatus.self, from: data)
+        } catch {
+            throw ProviderError.invalidResponse
+        }
+    }
+
+    /// `POST /v1/usage/voice` — report a finished dictation take.
+    /// Best-effort: callers ignore errors.
+    public func reportVoice(words: Int, seconds: Int) async {
+        _ = try? await requestData("/v1/usage/voice", method: "POST",
+                                   body: ["words": words, "seconds": seconds])
+    }
+
+    /// `POST /v1/plan/refresh` — the Worker pulls the RevenueCat
+    /// subscriber and upserts the plan. Needs a session.
+    public func refreshPlan() async throws -> String {
+        let data = try await requestData("/v1/plan/refresh", method: "POST", body: [:])
+        struct DTO: Decodable { let plan: String }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return dto.plan
+    }
+
     private func post(_ path: String, body: [String: Any]) async throws -> Data {
+        try await requestData(path, method: "POST", body: body)
+    }
+
+    private func requestData(_ path: String, method: String,
+                             body: [String: Any]?) async throws -> Data {
         var request = URLRequest(url: baseURL.appendingPathComponent(path))
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(await deviceToken(), forHTTPHeaderField: "X-Device-Token")
+        // Quota weeks are keyed on the requester's local Monday boundary.
+        request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
+        if let token = sessionToken(), !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         if let clientKey, !clientKey.isEmpty {
             request.setValue(clientKey, forHTTPHeaderField: "X-Palmy-Key")
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
 
         let (data, response): (Data, URLResponse)
         do {
@@ -220,11 +276,48 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             return data
         case 401:
             throw ProviderError.unauthorized
+        case 402:
+            struct Quota: Decodable { let kind: String?; let resetsAt: String? }
+            let q = try? JSONDecoder().decode(Quota.self, from: data)
+            let resetsAt = q?.resetsAt.flatMap {
+                ISO8601DateFormatter().date(from: $0)
+            }
+            throw ProviderError.quotaExceeded(kind: q?.kind ?? "ai", resetsAt: resetsAt)
         case 429:
             let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
             throw ProviderError.rateLimited(retryAfter: retryAfter)
         default:
             throw ProviderError.server(status: http.statusCode)
         }
+    }
+}
+
+/// `GET /v1/usage` reply — plan, week window and both meters.
+public struct UsageStatus: Codable, Sendable, Equatable {
+    public struct WeekWindow: Codable, Sendable, Equatable {
+        public var start: String
+        public var resetsAt: String
+    }
+    public struct AiMeter: Codable, Sendable, Equatable {
+        public var used: Int
+        public var limit: Int
+    }
+    public struct VoiceMeter: Codable, Sendable, Equatable {
+        public var words: Int
+        public var wordLimit: Int
+        public var seconds: Int
+        public var secondLimit: Int
+    }
+    public var plan: String
+    public var expiresAt: String?
+    public var week: WeekWindow
+    public var ai: AiMeter
+    public var voice: VoiceMeter
+
+    public var isPro: Bool { plan == "pro" }
+    /// The closer voice limit drives the meter.
+    public var voiceFraction: Double {
+        max(Double(voice.words) / Double(max(1, voice.wordLimit)),
+            Double(voice.seconds) / Double(max(1, voice.secondLimit)))
     }
 }

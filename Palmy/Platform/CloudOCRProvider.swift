@@ -32,6 +32,7 @@ public struct CloudOCRProvider: OCRProvider {
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.setValue(await deviceToken(), forHTTPHeaderField: "X-Device-Token")
+        request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         if let clientKey, !clientKey.isEmpty {
             request.setValue(clientKey, forHTTPHeaderField: "X-Palmy-Key")
         }

@@ -49,6 +49,10 @@
 	<string>$(PALMY_GOOGLE_CLIENT_ID)</string>
 	<key>PalmyProxyURL</key>
 	<string>$(PALMY_PROXY_URL)</string>
+	<key>PalmyRcEntitlement</key>
+	<string>$(PALMY_RC_ENTITLEMENT)</string>
+	<key>PalmyRevenueCatKey</key>
+	<string>$(PALMY_RC_KEY)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BeVietnamPro-Regular.ttf</string>

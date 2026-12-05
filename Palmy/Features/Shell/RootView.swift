@@ -7,7 +7,7 @@ import PalmyCore
 /// App shell: tab bar (Home | Library | Notetaker) + floating mic + account drawer.
 struct RootView: View {
     /// Screens pushed from the bell or the account drawer.
-    enum PushedScreen: String, Hashable { case reminders, settings, account, subscriptions }
+    enum PushedScreen: String, Hashable { case reminders, settings, account, subscriptions, paywall }
 
     @Environment(AppEnvironment.self) private var env
     /// Bottom tab selection, persisted across sessions.
@@ -89,9 +89,12 @@ struct RootView: View {
                         SettingsView(viewModel: settingsViewModel(),
                                      onBack: { pushedScreen = nil })
                     case .account:
-                        AccountView(onBack: { pushedScreen = nil })
+                        AccountView(onBack: { pushedScreen = nil },
+                                     onUpgrade: { pushedScreen = .paywall })
                     case .subscriptions:
                         SubscriptionsView(onBack: { pushedScreen = nil })
+                    case .paywall:
+                        PaywallView(onBack: { pushedScreen = nil })
                     }
                 }
             }
@@ -277,7 +280,8 @@ struct RootView: View {
                                 askContext = nil
                                 askQuestion = question.isEmpty ? nil : question
                                 showAsk = true
-                            })
+                            },
+                            onUpgrade: { pushedScreen = .paywall })
                     .opacity(tab == .library ? 1 : 0)
                     .allowsHitTesting(tab == .library)
                     .accessibilityHidden(tab != .library)

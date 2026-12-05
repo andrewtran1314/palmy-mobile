@@ -92,6 +92,7 @@ enum GoogleSignIn {
         var areq = URLRequest(url: proxyURL.appendingPathComponent("/v1/auth/google"))
         areq.httpMethod = "POST"
         areq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        areq.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         if let key = clientKey, !key.isEmpty {
             areq.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
         }

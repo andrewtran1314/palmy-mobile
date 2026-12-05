@@ -52,6 +52,7 @@ enum PendingKind: Equatable {
     case reading            // job running or freshly queued
     case waitingConnection  // queued with an offline error, or no network
     case rateLimited        // queued until the rate limit resets
+    case waitingQuota(Date) // queued until the weekly plan quota resets
 }
 
 /// Collapsed row shown when several items are pending at once.

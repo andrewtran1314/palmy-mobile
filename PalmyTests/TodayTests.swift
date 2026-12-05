@@ -10,7 +10,7 @@ private final class Clock: @unchecked Sendable {
 }
 
 fileprivate struct FailingProvider: ExtractionProvider {
-    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
         throw ProviderError.server(status: 503)
     }
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
@@ -22,7 +22,7 @@ fileprivate struct FailingProvider: ExtractionProvider {
 }
 
 fileprivate struct OfflineProvider: ExtractionProvider {
-    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = []) async throws -> ExtractionResult {
+    func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
         throw ProviderError.offline
     }
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {

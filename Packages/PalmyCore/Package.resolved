@@ -1,5 +1,5 @@
 {
-  "originHash" : "6de5cc0d04e8dedb921c7b7e8ffb763ee62257eb6d9518c72151edb85d0c64c8",
+  "originHash" : "0a398bf65d2110c962af269edefa89bdc7d6e896ad4a4e1367e97bf99b786cc6",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "92a554cd0d5e8d67cb18993c6054e73fe42c066c",
         "version" : "7.12.0"
+      }
+    },
+    {
+      "identity" : "purchases-ios-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/RevenueCat/purchases-ios-spm.git",
+      "state" : {
+        "revision" : "351a5a8d3105398993d33a6e2794392973f63fbd",
+        "version" : "5.105.0"
       }
     }
   ],

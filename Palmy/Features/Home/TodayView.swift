@@ -258,13 +258,16 @@ struct TodayView: View {
         }
     }
 
-    /// Small spinner + caption shown on a row whose item is still being read.
-    private var readingBadge: some View {
+    /// Small spinner + caption shown on a row whose item is still being
+    /// read — the caption names the real sub-state ("Reading…", waiting
+    /// for a connection, or paused until the weekly quota resets).
+    private func readingBadge(_ item: Item) -> some View {
         HStack(spacing: 4) {
             ProgressView().controlSize(.mini)
-            Text("Reading…")
+            Text(viewModel.pendingTitle(item))
                 .font(.system(size: 11))
                 .foregroundStyle(PalmyTheme.fgMuted)
+                .lineLimit(1)
         }
     }
 
@@ -341,7 +344,7 @@ struct TodayView: View {
                 }
                 HStack(spacing: 6) {
                     if viewModel.dropState(item) == .processing {
-                        readingBadge
+                        readingBadge(item)
                     }
                     let tags = viewModel.tagsByItem[item.id] ?? []
                     ForEach(tags.prefix(2), id: \.id) { tag in

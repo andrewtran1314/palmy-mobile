@@ -6,6 +6,7 @@ import { AuthError, verifyGoogleIdToken } from "./googleAuth";
 import { retryAfterSeconds, utcDay } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import type { SyncStore, PushRecord } from "./syncStore";
+import { mergeDeviceUsage } from "./usage";
 
 export const SESSION_TTL_MS = 90 * 24 * 3600 * 1000;
 export const MAX_PUSH_RECORDS = 500;
@@ -134,6 +135,10 @@ export async function authGoogle(request: Request, deps: UserDeps): Promise<Resp
     )
     .bind(hash, userId, deviceId, now, now + SESSION_TTL_MS)
     .run();
+  // Fold the device subject's current-week usage into the user subject.
+  await mergeDeviceUsage(
+    deps.env, deviceId ?? request.headers.get("X-Device-Token"), userId,
+    request.headers.get("X-Time-Zone"), deps.now);
   const user = await deps.env.DB
     .prepare("SELECT id, email, name FROM users WHERE id = ?")
     .bind(userId)
