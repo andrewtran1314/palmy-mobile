@@ -162,8 +162,8 @@ struct CaptureSessionView: View {
 
     // MARK: thread
 
-    /// The Capture-tab open: nothing started — mascot prompt and a big
-    /// "Tap to talk" mic until the user picks talk or type.
+    /// The Capture-tab open: nothing started — a big mic and
+    /// "Tap to talk or type" until the user picks talk or type.
     private var showIdle: Bool {
         guard case .idle = entry, let vm else { return false }
         return !vm.hasContent && !vm.listening && !fieldFocused
@@ -172,11 +172,6 @@ struct CaptureSessionView: View {
 
     private var idlePrompt: some View {
         VStack(spacing: 14) {
-            PalmyMascot(state: .idle, size: 72)
-            Text("Talk or type — I'll keep it.")
-                .font(PalmyFont.speech)
-                .foregroundStyle(PalmyTheme.fg)
-                .multilineTextAlignment(.center)
             Button { micTapped() } label: {
                 PalmyIcon(.mic, size: 28)
                     .foregroundStyle(PalmyTheme.onAccent)
@@ -185,9 +180,8 @@ struct CaptureSessionView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .padding(.top, 6)
             .accessibilityLabel("Tap to talk")
-            Text("Tap to talk")
+            Text("Tap to talk or type")
                 .font(PalmyFont.caption)
                 .foregroundStyle(PalmyTheme.fgMuted)
         }

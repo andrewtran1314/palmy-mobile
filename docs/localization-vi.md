@@ -365,8 +365,7 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | Key | Vietnamese |
 |---|---|
 | `Capture` | Ghi lại |
-| `Talk or type — I'll keep it.` | Nói hoặc gõ — mình giữ giúp. |
-| `Tap to talk` | Chạm để nói |
+| `Tap to talk or type` | Chạm để nói hoặc gõ |
 | `Or type here…` | Hoặc gõ ở đây… |
 ## Home v9
 
@@ -410,17 +409,18 @@ The share extension has one key (`Saved to Palmy` → `Đã lưu vào Palmy`) in
 | `1 selected` | Đã chọn 1 |
 | `%lld selected` | Đã chọn %lld |
 | `Tag` | Thẻ |
-| `Subscriptions` | Gói đăng ký |
+| `Renewals` | Gia hạn |
+| `Services you pay for` | Dịch vụ bạn đang trả phí |
 | `Add the services you pay for — Palmy reminds you before they renew.` | Thêm các dịch vụ bạn trả tiền — Palmy sẽ nhắc trước khi gia hạn. |
 | `Renewing soon` / `Trials` / `Active` / `Cancelled` | Sắp gia hạn / Đang dùng thử / Đang hoạt động / Đã hủy |
 | `trial ends ` | hết dùng thử |
 | `/ month` · `/ year` | / tháng · / năm |
 | `week/month/year` (+plurals) | tuần/tháng/năm |
 | `Mark cancelled` | Đánh dấu đã hủy |
-| `Add/Edit subscription` | Thêm/Sửa gói đăng ký |
+| `Add/Edit renewal` | Thêm/Sửa gia hạn |
 | `Name, Amount, Currency, Cycle, Week, Month, Year, Every , Next renewal, Free trial, Trial ends, Remind, 1/3/7 days before, At , Notes` | Tên, Số tiền, Tiền tệ, Chu kỳ, Tuần, Tháng, Năm, Mỗi, Gia hạn tiếp theo, Dùng thử miễn phí, Hết dùng thử, Nhắc, Trước 1/3/7 ngày, Lúc, Ghi chú |
-| `Track as subscription` | Theo dõi gói đăng ký |
-| `Looks like a subscription — Track it?` | Trông giống gói đăng ký — theo dõi không? |
+| `Track as renewal` | Theo dõi gia hạn |
+| `Looks like a renewal — Track it?` | Trông giống khoản gia hạn — theo dõi không? |
 | `Got %lld photos` / `Got %lld files` / `%lld files` | Có %lld ảnh / Có %lld tệp / %lld tệp |
 | `%@ and %@` | %@ và %@ |
 | `%@ — I'll read them after you save.` | %@ — mình sẽ đọc sau khi bạn lưu. |
