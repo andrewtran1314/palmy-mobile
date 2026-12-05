@@ -23,7 +23,7 @@ struct VoiceCaptureView: View {
                 .padding(.top, 10)
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
-                    levelRing(i)
+                    VoiceLevelRing(index: i, level: transcriber.level, baseDiameter: 148, step: 36)
                 }
                 PalmyMascot(state: .listening, size: 120)
             }
@@ -49,20 +49,6 @@ struct VoiceCaptureView: View {
                 finishListening()
             }
         }
-    }
-
-    private func levelRing(_ i: Int) -> some View {
-        let level = Double(transcriber.level)
-        let index = Double(i)
-        let diameter: CGFloat = 148 + CGFloat(i) * 36
-        let opacity: Double = max(0.10, 0.20 + level * 0.15 - index * 0.05)
-        let scale: CGFloat = CGFloat(0.9 + level * 0.18 + index * 0.02)
-        return Circle()
-            .strokeBorder(PalmyTheme.accent, lineWidth: 2)
-            .frame(width: diameter, height: diameter)
-            .opacity(opacity)
-            .scaleEffect(scale)
-            .animation(.easeOut(duration: 0.25), value: transcriber.level)
     }
 
     private var transcriptBlock: some View {
