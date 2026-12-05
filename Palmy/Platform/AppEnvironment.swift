@@ -16,6 +16,35 @@ public final class AppEnvironment {
     public let notifications: NotificationAdapter
     public let deviceId: String
     public let filesDir: URL
+    /// Copies Palmy.sqlite + files/ from Application Support into `base`
+    /// when they exist there but not in `base`. No-op when base IS
+    /// Application Support (sim builds without the group entitlement).
+    private static func migrateLegacyBase(into base: URL) {
+        guard base.path.contains("AppGroup") else { return }
+        guard let legacy = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: base, withIntermediateDirectories: true)
+        for name in ["Palmy.sqlite", "Palmy.sqlite-wal", "Palmy.sqlite-shm", "files"] {
+            let src = legacy.appendingPathComponent(name)
+            let dst = base.appendingPathComponent(name)
+            guard fm.fileExists(atPath: src.path),
+                  !fm.fileExists(atPath: dst.path) else { continue }
+            if name == "files" {
+                try? fm.copyItem(at: src, to: dst)
+            } else {
+                try? fm.moveItem(at: src, to: dst)
+            }
+        }
+    }
+
+    /// App Group ID — from Info.plist so PALMY_BUNDLE_PREFIX drives it.
+    public static var appGroupId: String {
+        Bundle.main.object(forInfoDictionaryKey: "PalmyAppGroup") as? String
+            ?? "group.com.palmy.app"
+    }
+
     /// App clock — fixed when `-PalmyNow <ISO8601>` is passed (DEBUG/demo).
     public let now: @Sendable () -> Date
     /// Brief window where the header mascot plays `happy` after a capture.
@@ -45,9 +74,12 @@ public final class AppEnvironment {
 
     public convenience init() {
         var base = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: "group.com.palmy.app")
+            .containerURL(forSecurityApplicationGroupIdentifier: AppEnvironment.appGroupId)
             ?? FileManager.default
                 .urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        // Move legacy data into the App Group on first launch after the
+        // entitlement resolves (unsigned sim builds used App Support).
+        Self.migrateLegacyBase(into: base)
         #if DEBUG
         // UI tests get a throwaway store so they never touch the real one.
         if ProcessInfo.processInfo.arguments.contains("-PalmyTempStore") {

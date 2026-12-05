@@ -26,9 +26,16 @@ public struct InboxPayload: Codable, Sendable, Equatable {
 public struct Inbox: Sendable {
     public let dir: URL
 
+    /// App Group ID — from the host's Info.plist `PalmyAppGroup` so a
+    /// PALMY_BUNDLE_PREFIX change needs no code edit.
+    public static var defaultAppGroupId: String {
+        Bundle.main.object(forInfoDictionaryKey: "PalmyAppGroup") as? String
+            ?? "group.com.palmy.app"
+    }
+
     /// Production: App Group container (app-support fallback when the group
     /// isn't available, e.g. unsigned simulator builds).
-    public init(appGroupId: String = "group.com.palmy.app") {
+    public init(appGroupId: String = Inbox.defaultAppGroupId) {
         if let c = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroupId) {
             dir = c.appendingPathComponent("inbox", isDirectory: true)

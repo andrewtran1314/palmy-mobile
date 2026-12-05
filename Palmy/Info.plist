@@ -21,7 +21,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -32,13 +32,17 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Palmy needs the camera to scan bills and documents.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Palmy needs the microphone to hear your notes and reminders.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Palmy turns what you say into notes and reminders, on your iPhone.</string>
+	<key>PalmyAppGroup</key>
+	<string>$(PALMY_APP_GROUP)</string>
 	<key>PalmyClientKey</key>
 	<string>$(PALMY_CLIENT_KEY)</string>
 	<key>PalmyGoogleClientID</key>

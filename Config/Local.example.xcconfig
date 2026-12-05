@@ -2,3 +2,5 @@
 // gitignored — real keys never enter the repo.
 PALMY_PROXY_URL = http:/$()/localhost:8787
 PALMY_CLIENT_KEY =
+// Apple Developer team ID (required for TestFlight archives).
+PALMY_TEAM_ID =

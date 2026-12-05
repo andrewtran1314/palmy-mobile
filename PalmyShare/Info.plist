@@ -41,6 +41,8 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 	</dict>
+	<key>PalmyAppGroup</key>
+	<string>$(PALMY_APP_GROUP)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BeVietnamPro-Regular.ttf</string>

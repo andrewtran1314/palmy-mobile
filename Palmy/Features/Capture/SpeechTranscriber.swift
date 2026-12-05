@@ -28,11 +28,13 @@ final class SpeechTranscriber: NSObject {
 
     override init() {
         super.init()
+        #if DEBUG
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyFakeTranscript"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
             fakeWords = ProcessInfo.processInfo.arguments[idx + 1]
                 .components(separatedBy: .whitespaces).filter { !$0.isEmpty }
         }
+        #endif
     }
 
     static func requestPermissions() async -> Bool {

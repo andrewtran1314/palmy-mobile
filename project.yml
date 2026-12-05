@@ -6,9 +6,9 @@ settings:
   base:
     TARGETED_DEVICE_FAMILY: "1"
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: $(PALMY_BUILD_NUMBER)
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: $(PALMY_TEAM_ID)
 packages:
   PalmyCore:
     path: Packages/PalmyCore
@@ -36,6 +36,10 @@ targets:
         PalmyProxyURL: $(PALMY_PROXY_URL)
         PalmyClientKey: $(PALMY_CLIENT_KEY)
         PalmyGoogleClientID: $(PALMY_GOOGLE_CLIENT_ID)
+        PalmyAppGroup: $(PALMY_APP_GROUP)
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - $(PALMY_GOOGLE_SCHEME)
@@ -55,13 +59,16 @@ targets:
           UIImageRespectsSafeAreaInsets: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app
+        PRODUCT_BUNDLE_IDENTIFIER: $(PALMY_BUNDLE_PREFIX)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
   PalmyShare:
     type: app-extension
     platform: iOS
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     sources:
       - PalmyShare
       - Shared
@@ -90,31 +97,38 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsFileWithMaxCount: 10
+        PalmyAppGroup: $(PALMY_APP_GROUP)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.share
+        PRODUCT_BUNDLE_IDENTIFIER: $(PALMY_BUNDLE_PREFIX).share
         GENERATE_INFOPLIST_FILE: NO
   PalmyTests:
     type: bundle.unit-test
     platform: iOS
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     sources:
       - PalmyTests
     dependencies:
       - target: Palmy
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(PALMY_BUNDLE_PREFIX).tests
         GENERATE_INFOPLIST_FILE: YES
   PalmyUITests:
     type: bundle.ui-testing
     platform: iOS
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     sources:
       - PalmyUITests
     dependencies:
       - target: Palmy
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.palmy.app.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: $(PALMY_BUNDLE_PREFIX).uitests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
   Palmy:
