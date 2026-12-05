@@ -23,12 +23,7 @@ struct VoiceCaptureView: View {
                 .padding(.top, 10)
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .strokeBorder(PalmyTheme.accent, lineWidth: 2)
-                        .frame(width: 148 + CGFloat(i) * 36, height: 148 + CGFloat(i) * 36)
-                        .opacity(max(0.10, 0.20 + Double(transcriber.level) * 0.15 - Double(i) * 0.05))
-                        .scaleEffect(0.9 + CGFloat(transcriber.level) * 0.18 + CGFloat(i) * 0.02)
-                        .animation(.easeOut(duration: 0.25), value: transcriber.level)
+                    VoiceLevelRing(index: i, level: transcriber.level, baseDiameter: 148, step: 36)
                 }
                 PalmyMascot(state: .listening, size: 120)
             }

@@ -318,12 +318,7 @@ struct AskPalmyView: View {
             Spacer()
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .strokeBorder(PalmyTheme.accent, lineWidth: 2)
-                        .frame(width: 84 + CGFloat(i) * 24, height: 84 + CGFloat(i) * 24)
-                        .opacity(max(0.10, 0.20 + Double(transcriber.level) * 0.15 - Double(i) * 0.05))
-                        .scaleEffect(0.9 + CGFloat(transcriber.level) * 0.18 + CGFloat(i) * 0.02)
-                        .animation(.easeOut(duration: 0.25), value: transcriber.level)
+                    VoiceLevelRing(index: i, level: transcriber.level, baseDiameter: 84, step: 24)
                 }
                 PalmyMascot(state: .listening, size: 64)
             }
