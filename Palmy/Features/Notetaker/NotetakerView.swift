@@ -113,10 +113,16 @@ struct NotetakerView: View {
                 .foregroundStyle(PalmyTheme.fg)
             Spacer()
             if let rec = session.recorder {
-                Text(String(format: "%d:%02d", Int(rec.elapsed) / 60, Int(rec.elapsed) % 60))
-                    .font(PalmyFont.footnote)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                    .tabular()
+                if rec.phase == .paused {
+                    Text(String(format: "%d:%02d", Int(rec.elapsed) / 60, Int(rec.elapsed) % 60))
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                } else if let started = rec.startedAt {
+                    Text(timerInterval: started...Date.distantFuture, countsDown: false)
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
             }
         }
         .contentShape(Rectangle())

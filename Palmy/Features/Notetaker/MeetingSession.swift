@@ -39,6 +39,10 @@ final class MeetingSession {
         }
     }
 
+    /// Last time the Live Activity got a transcript-line refresh — lines
+    /// repost at most every 10 s, phase changes always push.
+    @ObservationIgnored private var lastActivityLinePush = Date.distantPast
+
     /// Poll the recorder: keep the Live Activity in sync and run the
     /// finish→save flow as soon as the meeting stops — works even when the
     /// recording screen is minimized or stopped from the pill.
@@ -46,6 +50,7 @@ final class MeetingSession {
         guard let rec = recorder else { monitor?.invalidate(); monitor = nil; return }
         if rec.phase != lastPhase {
             lastPhase = rec.phase
+            lastActivityLinePush = Date()
             switch rec.phase {
             case .stopped:
                 activity.saving()
@@ -55,7 +60,9 @@ final class MeetingSession {
             default:
                 activity.update(recorder: rec)
             }
-        } else if rec.phase == .recording || rec.phase == .paused {
+        } else if rec.phase == .recording || rec.phase == .paused,
+                  Date().timeIntervalSince(lastActivityLinePush) >= 10 {
+            lastActivityLinePush = Date()
             activity.update(recorder: rec)
         }
     }
@@ -99,7 +106,7 @@ struct RecordingPill: View {
             Circle()
                 .fill(recorder.phase == .paused ? PalmyTheme.fgMuted : PalmyTheme.danger)
                 .frame(width: 8, height: 8)
-            Text(label)
+            clock
                 .font(PalmyFont.footnote.monospacedDigit())
                 .foregroundStyle(PalmyTheme.fg)
             Button { recorder.stop() } label: {
@@ -123,11 +130,17 @@ struct RecordingPill: View {
         .accessibilityIdentifier("recordingPill")
     }
 
-    private var label: String {
-        let s = Int(recorder.elapsed)
-        let t = String(format: "%d:%02d", s / 60, s % 60)
-        return recorder.phase == .paused
-            ? String(localized: "Paused · \(t)")
-            : String(localized: "Recording · \(t)")
+    /// Ticking "Recording · m:ss" from a timerInterval Text (no state ticks
+    /// needed) or a frozen "Paused · m:ss" from the banked elapsed.
+    @ViewBuilder private var clock: some View {
+        if recorder.phase == .paused {
+            let s = Int(recorder.elapsed)
+            Text("Paused · \(String(format: "%d:%02d", s / 60, s % 60))")
+        } else if let started = recorder.startedAt {
+            Text("Recording · ") + Text(timerInterval: started...Date.distantFuture,
+                                       countsDown: false)
+        } else {
+            Text("Recording · 0:00")
+        }
     }
 }

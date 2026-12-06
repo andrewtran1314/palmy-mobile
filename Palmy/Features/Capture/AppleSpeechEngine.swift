@@ -28,6 +28,9 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
 
     private let engine = AVAudioEngine()
     private var recognizer: SFSpeechRecognizer?
+    /// Cached at start(): reading it hits the speech daemon over a
+    /// synchronous XPC — doing it per task restart stalls the main thread.
+    private var onDeviceSupported = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var startedAt: Date?
@@ -68,6 +71,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
                 self.stop()
                 self.onEvent?(.finished)
             }
+        onDeviceSupported = recognizer.supportsOnDeviceRecognition
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         meterState = AudioLevelMeter()
@@ -109,7 +113,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
         req.addsPunctuation = true
         req.taskHint = .dictation
         if !contextualStrings.isEmpty { req.contextualStrings = contextualStrings }
-        if recognizer.supportsOnDeviceRecognition {
+        if onDeviceSupported {
             req.requiresOnDeviceRecognition = true
         }
         request = req

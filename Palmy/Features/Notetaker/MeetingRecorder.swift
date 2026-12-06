@@ -7,21 +7,44 @@ import PalmyCore
 /// AppleSpeechEngine takes, splits the transcript into `[mm:ss]` segments,
 /// supports pause/resume/mute, auto-stops after 15 min of silence and at the
 /// configured max length. Audio is never written to disk.
+/// What the recording screen renders: rolling level history for the
+/// waveform/glow, the timestamped transcript and the live line. Lives in a
+/// separate observable so the session/pill never observe the ~20 Hz churn —
+/// the recorder only mirrors into it while the screen is visible.
+@Observable
+final class RecorderViewState {
+    var level: Float = 0
+    var levels: [Float] = Array(repeating: 0, count: 24)
+    var segments: [MeetingSegment] = []
+    var liveLine = ""
+    var elapsed: TimeInterval = 0
+}
+
 @Observable
 final class MeetingRecorder {
     enum Phase { case idle, recording, paused, stopped }
 
     private(set) var phase: Phase = .idle
-    private(set) var level: Float = 0
+    /// High-rate state is untracked; RecordingView reads the mirror in
+    /// `viewState` instead, published only while the screen is up.
+    @ObservationIgnored private(set) var level: Float = 0
     /// Rolling 24-sample history of the smoothed mic level (~20 Hz) — the
     /// waveform bars and listening glow animate from it.
-    private(set) var levels: [Float] = Array(repeating: 0, count: 24)
+    @ObservationIgnored private(set) var levels: [Float] = Array(repeating: 0, count: 24)
     /// Timestamped finalized segments.
-    private(set) var segments: [MeetingSegment] = []
+    @ObservationIgnored private(set) var segments: [MeetingSegment] = []
     /// The in-flight line (latest partial) for the rolling transcript.
-    private(set) var liveLine = ""
-    private(set) var elapsed: TimeInterval = 0
+    @ObservationIgnored private(set) var liveLine = ""
+    @ObservationIgnored private(set) var elapsed: TimeInterval = 0
     private(set) var muted = false
+
+    /// Observed only by RecordingView; written at ~20 Hz (levels) / ~2 Hz
+    /// (transcript, timer) while visible, never while hidden.
+    let viewState = RecorderViewState()
+    /// Set by RecordingView onAppear/onDisappear. While hidden the timers
+    /// still run (commands, auto-stop, banking utterances) but nothing
+    /// publishes into viewState — the rest of the app sees no invalidations.
+    @ObservationIgnored var visible = false
 
     /// Wall clock of the current run segment (pause-aware).
     private(set) var startedAt: Date?
@@ -162,9 +185,24 @@ final class MeetingRecorder {
         liveLine = ""
     }
 
+    /// Push the internal transcript/elapsed into the observable mirror.
+    /// Called only when a publish is needed and only while visible.
+    private func mirrorTranscript() {
+        viewState.segments = segments
+        viewState.liveLine = liveLine
+        viewState.elapsed = elapsed
+    }
+
+    /// Catch-up when the screen reappears after being minimized.
+    func becameVisible() {
+        viewState.levels = levels
+        mirrorTranscript()
+    }
+
     private func onTick() {
         guard phase == .recording else { return }
         if let startedAt { elapsed = accumulated + Date().timeIntervalSince(startedAt) }
+        if visible { viewState.elapsed = elapsed }
         // Live Activity buttons poll through the App Group.
         if let cmd = MeetingCommands.take() {
             switch cmd {
@@ -187,6 +225,7 @@ final class MeetingRecorder {
             }
             let live = utts.last?.text ?? ""
             if live != liveLine { liveLine = live; changed = true }
+            if changed && visible { mirrorTranscript() }
             if changed {
                 lastTextChangeAt = Date()
                 lastUtteranceAt = Date()
@@ -213,10 +252,12 @@ final class MeetingRecorder {
         foldUtterances()
         if let startedAt { accumulated += Date().timeIntervalSince(startedAt) }
         startedAt = nil
+        elapsed = accumulated
         engine?.stop()
         engine = nil
         liveLine = ""
         level = 0
+        if visible { mirrorTranscript() }
         phase = .paused
     }
 
@@ -261,6 +302,7 @@ final class MeetingRecorder {
            let v = Float(ProcessInfo.processInfo.arguments[i + 1]) {
             levels.removeFirst()
             levels.append(v)
+            if visible { viewState.levels = levels; viewState.level = v }
             return
         }
         #endif
@@ -268,6 +310,7 @@ final class MeetingRecorder {
             ? (engine?.level ?? level) : 0
         levels.removeFirst()
         levels.append(v)
+        if visible { viewState.levels = levels; viewState.level = v }
     }
 
     /// DEBUG fake: stream words as ticking segments.
@@ -284,6 +327,7 @@ final class MeetingRecorder {
             }
             fakeIndex += take
             level = Float.random(in: 0.3...0.8)
+            if visible { mirrorTranscript() }
             lastTextChangeAt = Date()
         } else {
             level = 0

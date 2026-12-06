@@ -34,14 +34,14 @@ struct RecordingView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(recorder.segments.enumerated()), id: \.offset) { i, seg in
+                        ForEach(Array(recorder.viewState.segments.enumerated()), id: \.offset) { i, seg in
                             Text("\(MeetingTranscript.stamp(seg.seconds)) \(seg.text)")
                                 .font(PalmyFont.body)
                                 .foregroundStyle(PalmyTheme.fg)
                                 .id(i)
                         }
-                        if !recorder.liveLine.isEmpty {
-                            Text(recorder.liveLine)
+                        if !recorder.viewState.liveLine.isEmpty {
+                            Text(recorder.viewState.liveLine)
                                 .font(PalmyFont.body)
                                 .foregroundStyle(PalmyTheme.fgMuted)
                                 .id("live")
@@ -50,8 +50,8 @@ struct RecordingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, PalmyTheme.Spacing.lg)
                 }
-                .onChange(of: recorder.segments.count) { _, _ in scrollBottom(proxy) }
-                .onChange(of: recorder.liveLine) { _, _ in scrollBottom(proxy) }
+                .onChange(of: recorder.viewState.segments.count) { _, _ in scrollBottom(proxy) }
+                .onChange(of: recorder.viewState.liveLine) { _, _ in scrollBottom(proxy) }
             }
             .frame(maxHeight: 200)
 
@@ -92,7 +92,7 @@ struct RecordingView: View {
         .background {
             ZStack {
                 PalmyTheme.bg
-                ListeningGlow(level: recorder.level, flat: flat)
+                ListeningGlow(level: recorder.viewState.level, flat: flat)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -115,8 +115,11 @@ struct RecordingView: View {
             }
         )
         .onAppear {
+            recorder.visible = true
+            recorder.becameVisible()
             if recorder.phase == .idle { recorder.start() }
         }
+        .onDisappear { recorder.visible = false }
         // Dismiss once the session saved the meeting (recorder torn down in
         // the session — this fires only while the cover is still up).
         .onChange(of: recorder.phase) { _, phase in
@@ -136,7 +139,7 @@ struct RecordingView: View {
     }
 
     private var elapsedText: String {
-        let s = Int(recorder.elapsed)
+        let s = Int(recorder.viewState.elapsed)
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
@@ -145,17 +148,17 @@ struct RecordingView: View {
             // Simple level meter instead of animated bars.
             RoundedRectangle(cornerRadius: 3)
                 .fill(PalmyTheme.accent)
-                .frame(width: 6 + CGFloat(flat ? 0 : recorder.level) * 120, height: 6)
+                .frame(width: 6 + CGFloat(flat ? 0 : recorder.viewState.level) * 120, height: 6)
                 .frame(width: 140)
         } else {
             HStack(spacing: 3) {
-                ForEach(Array(recorder.levels.enumerated()), id: \.offset) { _, lv in
+                ForEach(Array(recorder.viewState.levels.enumerated()), id: \.offset) { _, lv in
                     RoundedRectangle(cornerRadius: 2)
                         .fill(PalmyTheme.accent)
                         .frame(width: 4, height: 6 + CGFloat(flat ? 0 : lv) * 20)
                 }
             }
-            .animation(.easeOut(duration: 0.1), value: recorder.levels)
+            .animation(.easeOut(duration: 0.1), value: recorder.viewState.levels)
         }
     }
 
