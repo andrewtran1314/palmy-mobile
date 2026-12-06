@@ -179,3 +179,43 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertEqual(picked.map(\.start), [0, 30])
     }
 }
+
+extension MeetingSupportTests {
+    /// The ask catalog keeps input order (callers pass newest-first),
+    /// carries duration + a ≤160-char first summary line.
+    func testMeetingCatalogBuild() {
+        let a = UUID(), b = UUID(), gone = UUID()
+        let items = [
+            Item(id: a, createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                 updatedAt: Date(), deletedAt: nil, deviceId: "d",
+                 source: .meeting, kind: .meeting, title: "Newest",
+                 summary: "line one\nline two", rawText: "", language: nil,
+                 status: .captured, contentHash: nil, duplicateOf: nil),
+            Item(id: b, createdAt: Date(timeIntervalSince1970: 1_699_000_000),
+                 updatedAt: Date(), deletedAt: nil, deviceId: "d",
+                 source: .meeting, kind: .meeting, title: "Oldest",
+                 summary: String(repeating: "x", count: 300), rawText: "",
+                 language: nil, status: .captured, contentHash: nil,
+                 duplicateOf: nil),
+            Item(id: gone, createdAt: Date(), updatedAt: Date(),
+                 deletedAt: Date(), deviceId: "d", source: .meeting,
+                 kind: .meeting, title: "Deleted", summary: "", rawText: "",
+                 language: nil, status: .captured, contentHash: nil,
+                 duplicateOf: nil),
+        ]
+        let fields: [UUID: [ExtractedField]] = [
+            a: [ExtractedField(id: UUID(), createdAt: Date(), updatedAt: Date(),
+                               deletedAt: nil, deviceId: "d", itemId: a,
+                               key: "durationSeconds", value: "900",
+                               valueType: .text, confidence: 1, origin: .user)]
+        ]
+        let catalog = MeetingCatalog.build(items: items, fieldsByItem: fields)
+        XCTAssertEqual(catalog.map(\.meetingId), [a.uuidString, b.uuidString],
+                       "order preserved, deleted dropped")
+        XCTAssertEqual(catalog[0].title, "Newest")
+        XCTAssertEqual(catalog[0].durationSeconds, 900)
+        XCTAssertEqual(catalog[0].summary, "line one")
+        XCTAssertEqual(catalog[1].summary?.count, 160)
+        XCTAssertTrue(catalog[0].date.contains("T"))
+    }
+}

@@ -304,9 +304,10 @@ public struct MeetingAskTurn: Codable, Sendable, Equatable {
 public struct MeetingAskResult: Sendable, Equatable {
     public struct Citation: Sendable, Equatable, Codable {
         public var meetingId: String?
-        public var start: Int
+        /// Window start in seconds — nil for a whole-meeting metadata citation.
+        public var start: Int?
         public var quote: String
-        public init(meetingId: String? = nil, start: Int, quote: String) {
+        public init(meetingId: String? = nil, start: Int? = nil, quote: String = "") {
             self.meetingId = meetingId; self.start = start; self.quote = quote
         }
     }
@@ -330,6 +331,50 @@ public struct MeetingAskResult: Sendable, Equatable {
         self.answer = answer; self.citations = citations
         self.followups = followups; self.actionItems = actionItems
         self.email = email; self.offTopic = offTopic
+    }
+}
+
+/// One entry in the `meetings` catalog sent with /v1/meeting/ask — lets the
+/// model answer metadata questions (dates, counts, longest) without a
+/// transcript window.
+public struct MeetingCatalogEntry: Codable, Sendable, Equatable {
+    public var meetingId: String
+    public var title: String
+    /// ISO 8601 with offset — the meeting's createdAt.
+    public var date: String
+    public var durationSeconds: Int?
+    /// First summary line, ≤160 chars.
+    public var summary: String?
+
+    public init(meetingId: String, title: String, date: String,
+                durationSeconds: Int? = nil, summary: String? = nil) {
+        self.meetingId = meetingId; self.title = title; self.date = date
+        self.durationSeconds = durationSeconds; self.summary = summary
+    }
+}
+
+public enum MeetingCatalog {
+    /// Newest-first catalog for one scope. `items` should already be sorted
+    /// (meetingItems() is createdAt-desc) — ordering is preserved.
+    public static func build(items: [Item],
+                             fieldsByItem: [UUID: [ExtractedField]] = [:])
+        -> [MeetingCatalogEntry] {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withTimeZone]
+        fmt.timeZone = .current
+        return items.filter { $0.deletedAt == nil }.map { item in
+            let duration = fieldsByItem[item.id]?
+                .first { $0.key == "durationSeconds" }
+                .flatMap { Int($0.value) }
+            var summary = item.summary
+                .split(separator: "\n").first.map(String.init) ?? ""
+            if summary.count > 160 { summary = String(summary.prefix(160)) }
+            return MeetingCatalogEntry(
+                meetingId: item.id.uuidString, title: item.title,
+                date: fmt.string(from: item.createdAt),
+                durationSeconds: duration,
+                summary: summary.isEmpty ? nil : summary)
+        }
     }
 }
 

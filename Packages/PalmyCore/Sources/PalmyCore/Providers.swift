@@ -299,6 +299,7 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     /// `POST /v1/meeting/ask` — Q&A over client-retrieved transcript
     /// windows. 1 AI use (off-topic refusals cost half; 402 → quotaExceeded).
     public func askMeeting(question: String, context: [MeetingAskWindow],
+                           meetings: [MeetingCatalogEntry] = [],
                            history: [MeetingAskTurn], language: String? = nil,
                            uiLocale: Locale) async throws -> MeetingAskResult {
         var body: [String: Any] = [
@@ -308,13 +309,25 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                 if let id = w.meetingId { d["meetingId"] = id }
                 return d
             },
+            "meetings": meetings.map { m -> [String: Any] in
+                var d: [String: Any] = ["meetingId": m.meetingId, "title": m.title,
+                                        "date": m.date]
+                if let s = m.durationSeconds { d["durationSeconds"] = s }
+                if let s = m.summary { d["summary"] = s }
+                return d
+            },
             "history": history.map { ["q": $0.q, "a": $0.a] },
             "uiLocale": uiLocale.identifier,
         ]
         if let language, !language.isEmpty { body["language"] = language }
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withTimeZone]
+        fmt.timeZone = .current
+        body["now"] = fmt.string(from: Date())
+        body["timeZone"] = TimeZone.current.identifier
         let data = try await post("/v1/meeting/ask", body: body)
         struct DTO: Decodable {
-            struct C: Decodable { let meetingId: String?; let start: Int; let quote: String }
+            struct C: Decodable { let meetingId: String?; let start: Int?; let quote: String? }
             struct A: Decodable { let text: String; let due: String? }
             struct E: Decodable { let subject: String; let body: String }
             let answer: String
@@ -330,7 +343,7 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         return MeetingAskResult(
             answer: dto.answer,
             citations: (dto.citations ?? []).map {
-                .init(meetingId: $0.meetingId, start: $0.start, quote: $0.quote)
+                .init(meetingId: $0.meetingId, start: $0.start, quote: $0.quote ?? "")
             },
             followups: dto.followups ?? [],
             actionItems: dto.actionItems?.map {

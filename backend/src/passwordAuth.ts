@@ -94,6 +94,21 @@ async function loginRateLimited(request: Request, deps: UserDeps,
   return byEmail > 10 || byIp > 30;
 }
 
+/// Identifier-first email step: same windowed pattern as the login limiter
+/// (per email-hash + per IP) in its own bucket so checks don't burn the
+/// login budget.
+async function checkRateLimited(request: Request, deps: UserDeps,
+                                email: string): Promise<boolean> {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "";
+  const w = quarterHour(deps.now());
+  const emailKey = `emailcheck:${await sha256Hex(email)}`;
+  const [byEmail, byIp] = await Promise.all([
+    bump(deps, emailKey, "emailcheck", w),
+    ip ? bump(deps, `ip:${ip}`, "emailcheck", w) : Promise.resolve(0),
+  ]);
+  return byEmail > 10 || byIp > 30;
+}
+
 async function signupRateLimited(request: Request,
                                  deps: UserDeps): Promise<boolean> {
   const ip = request.headers.get("CF-Connecting-IP") ?? "";
@@ -123,6 +138,35 @@ async function mintSession(request: Request, deps: UserDeps, userId: string,
 }
 
 // ---------- endpoints ----------
+
+/// POST /v1/auth/email/check {email}
+/// Identifier-first flow: whether an account exists for this email, whether
+/// it has a password, and which providers are linked — so the client can
+/// show the right step (password, create-account, or Apple/Google only).
+export async function emailCheck(request: Request,
+                                 deps: UserDeps): Promise<Response> {
+  let body: { email?: unknown };
+  try { body = await request.json(); } catch { return jsonError(400, "invalid_json_body"); }
+  const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
+  if (!EMAIL_RE.test(email)) return jsonError(400, "invalid_email");
+  if (await checkRateLimited(request, deps, email)) {
+    return jsonError(429, "rate_limited");
+  }
+
+  const rows = await deps.env.DB
+    .prepare("SELECT i.provider, (c.user_id IS NOT NULL) AS has_pw " +
+             "FROM identities i LEFT JOIN credentials c ON c.user_id = i.user_id " +
+             "WHERE i.email = ?")
+    .bind(email)
+    .all<{ provider: string; has_pw: number }>();
+  const found = rows.results ?? [];
+  const providers = [...new Set(found.map((r) => r.provider))];
+  return Response.json({
+    exists: providers.length > 0,
+    hasPassword: found.some((r) => r.has_pw === 1),
+    providers,
+  });
+}
 
 /// POST /v1/auth/password/signup {email, password, name?}
 /// Creates an unverified account (email_verified=0 → anonymous AI limit until

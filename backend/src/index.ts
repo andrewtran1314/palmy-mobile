@@ -19,7 +19,7 @@ import {
   authApple, authGoogle, authLogout, deleteAccount, fileGet, filePut,
   filesStatus, me, parseFilePath, purgeTombstones, syncPull, syncPush,
 } from "./userSync";
-import { passwordLogin, passwordSignup } from "./passwordAuth";
+import { emailCheck, passwordLogin, passwordSignup } from "./passwordAuth";
 import { expireFiles } from "./retention";
 import { chargeHalfAi } from "./usage";
 import type { UserDeps } from "./userSync";
@@ -72,6 +72,9 @@ export function createHandler(deps: HandlerDeps) {
       }
       if (path === "/v1/auth/password/login" && request.method === "POST") {
         return passwordLogin(request, userDeps);
+      }
+      if (path === "/v1/auth/email/check" && request.method === "POST") {
+        return emailCheck(request, userDeps);
       }
       if (path === "/v1/plan/refresh" && request.method === "POST") {
         return planRefresh(request, deps.env);
@@ -553,6 +556,8 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
 /// their start+meetingId match a context window the client sent.
 const ASK_QUESTION_CAP = 500;
 const ASK_CONTEXT_CAP = 12_000;
+const ASK_CATALOG_CAP = 200;
+const ASK_CATALOG_CHARS = 8_000;
 
 async function meetingAsk(request: Request, deps: HandlerDeps,
                           gate: UsageGate | null): Promise<Response> {
@@ -561,14 +566,11 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
   const question = typeof body.question === "string" ? body.question.trim() : "";
   if (!question) return jsonError(400, "missing_question");
   if (question.length > ASK_QUESTION_CAP) return jsonError(400, "question_too_long");
-  if (!Array.isArray(body.context) || body.context.length === 0) {
-    return jsonError(400, "missing_context");
-  }
 
   interface Window { meetingId: string | null; start: number | string; text: string }
   const windows: Window[] = [];
   let budget = ASK_CONTEXT_CAP;
-  for (const w of body.context as unknown[]) {
+  for (const w of (Array.isArray(body.context) ? body.context : []) as unknown[]) {
     if (!isObj(w)) continue;
     const text = typeof w.text === "string" ? w.text.trim() : "";
     const start = typeof w.start === "number" || typeof w.start === "string"
@@ -582,7 +584,41 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
       start, text: clipped,
     });
   }
-  if (windows.length === 0) return jsonError(400, "missing_context");
+
+  // Meetings catalog for metadata questions (dates, counts, durations) —
+  // newest first from the client; over-budget drops summaries, then the
+  // oldest entries.
+  interface CatalogEntry {
+    meetingId: string; title: string; date: string;
+    durationSeconds?: number; summary?: string;
+  }
+  const catalog: CatalogEntry[] = (Array.isArray(body.meetings) ? body.meetings : [])
+    .filter(isObj)
+    .map((m) => ({
+      meetingId: typeof m.meetingId === "string" ? m.meetingId : "",
+      title: typeof m.title === "string" ? m.title.trim().slice(0, 200) : "",
+      date: typeof m.date === "string" ? m.date : "",
+      ...(typeof m.durationSeconds === "number"
+        ? { durationSeconds: Math.max(0, Math.floor(m.durationSeconds)) } : {}),
+      ...(typeof m.summary === "string" && m.summary.trim()
+        ? { summary: m.summary.trim().slice(0, 160) } : {}),
+    }))
+    .filter((m) => m.meetingId && m.date)
+    .slice(0, ASK_CATALOG_CAP);
+  const catalogSize = (list: CatalogEntry[]) =>
+    list.reduce((n, m) =>
+      n + m.meetingId.length + m.title.length + m.date.length
+        + (m.summary?.length ?? 0) + 24, 0);
+  if (catalogSize(catalog) > ASK_CATALOG_CHARS) {
+    for (const m of catalog) delete m.summary;
+  }
+  while (catalog.length > 0 && catalogSize(catalog) > ASK_CATALOG_CHARS) {
+    catalog.pop();
+  }
+
+  if (windows.length === 0 && catalog.length === 0) {
+    return jsonError(400, "missing_context");
+  }
 
   const history = (Array.isArray(body.history) ? body.history : [])
     .filter(isObj)
@@ -603,9 +639,12 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
     { role: "user", content: JSON.stringify({
         question,
         context: windows,
+        meetings: catalog,
         history,
         language: typeof body.language === "string" && body.language ? body.language : undefined,
         uiLocale: body.uiLocale ?? "en",
+        ...(typeof body.now === "string" ? { now: body.now.slice(0, 40) } : {}),
+        ...(typeof body.timeZone === "string" ? { timeZone: body.timeZone.slice(0, 64) } : {}),
       }) },
   ]) as Record<string, unknown> | null;
   if (!isObj(out) || typeof out.answer !== "string" || !out.answer.trim()) {
@@ -620,21 +659,27 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
     });
   }
 
-  // Citations must point at a window the client actually sent.
+  // Citations must point at a window the client actually sent — or, for
+  // metadata answers, at a catalog meeting (no start).
   const known = new Set(
     windows.map((w) => `${w.meetingId ?? ""}${String(w.start)}`)
   );
+  const catalogIds = new Set(catalog.map((m) => m.meetingId));
   const citations = (Array.isArray(out.citations) ? out.citations : [])
     .filter(isObj)
     .map((c) => {
-      const start = typeof c.start === "number" || typeof c.start === "string"
-        ? c.start : null;
-      const quote = typeof c.quote === "string" ? c.quote.trim() : "";
-      if (start === null || !quote) return null;
       const meetingId = typeof c.meetingId === "string" && c.meetingId
         ? c.meetingId : null;
-      if (!known.has(`${meetingId ?? ""}${String(start)}`)) return null;
-      return { meetingId, start, quote: quote.slice(0, 300) };
+      const quote = typeof c.quote === "string" ? c.quote.trim().slice(0, 300) : "";
+      const hasStart = typeof c.start === "number" || typeof c.start === "string";
+      if (hasStart) {
+        if (!quote) return null;
+        if (!known.has(`${meetingId ?? ""}${String(c.start)}`)) return null;
+        return { meetingId, start: c.start as number | string, quote };
+      }
+      // Metadata citation: the whole meeting, no quote needed.
+      if (!meetingId || !catalogIds.has(meetingId)) return null;
+      return quote ? { meetingId, quote } : { meetingId };
     })
     .filter((c): c is NonNullable<typeof c> => c !== null)
     .slice(0, 5);

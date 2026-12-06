@@ -386,6 +386,13 @@ public final class AppEnvironment {
     @MainActor
     public func startCloud() async {
         #if DEBUG
+        // -PalmySignOut: drop any cached session so the gate shows —
+        // a previous launch may have left a token + cached user behind.
+        if ProcessInfo.processInfo.arguments.contains("-PalmySignOut") {
+            Keychain.setSessionToken(nil)
+            Self.clearCachedUser()
+            cloudUser = nil
+        }
         // E2E hook: -PalmyTestSession <token> injects a minted session.
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyTestSession"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
@@ -530,6 +537,39 @@ public final class AppEnvironment {
         }
         await acceptSession(token: auth.sessionToken, userId: auth.user.id,
                       email: auth.user.email, name: auth.user.name)
+    }
+
+    public struct EmailCheck: Sendable, Hashable {
+        public var exists: Bool
+        public var hasPassword: Bool
+        public var providers: [String]
+    }
+
+    /// POST /v1/auth/email/check — identifier-first step: does this email
+    /// already have an account, and how does it sign in.
+    @MainActor
+    public func checkEmail(_ email: String) async throws -> EmailCheck {
+        var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/auth/email/check"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let key = clientKey, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+        }
+        req.httpBody = try JSONEncoder().encode(["email": email])
+        let (data, res) = try await URLSession.shared.data(for: req)
+        struct Reply: Decodable {
+            let exists: Bool
+            let hasPassword: Bool
+            let providers: [String]
+        }
+        guard let http = res as? HTTPURLResponse, http.statusCode == 200,
+              let r = try? JSONDecoder().decode(Reply.self, from: data)
+        else {
+            let code = ((try? JSONDecoder().decode([String: String].self, from: data))?["error"]) ?? "bad_auth_response"
+            throw SignInError.server(code)
+        }
+        return EmailCheck(exists: r.exists, hasPassword: r.hasPassword,
+                          providers: r.providers)
     }
 
     @MainActor

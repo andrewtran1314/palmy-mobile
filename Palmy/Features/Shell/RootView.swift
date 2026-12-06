@@ -40,6 +40,8 @@ struct RootView: View {
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
+    /// Post-sign-in success hold inside the gate overlay.
+    @State private var gateSuccess = false
     /// Debug args + AttachmentImageMigration run once per launch, not
     /// per store rebind.
     @State private var didRunLaunchTasks = false
@@ -188,18 +190,31 @@ struct RootView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showOnboarding) {
-            OnboardingView(step: onboardingStep) {
-                onboarded = true
-                showOnboarding = false
+        // Onboarding + sign-in gate ride an overlay instead of covers so
+        // both directions crossfade — no slide, and the shell rebuilds
+        // underneath while the success state still covers it.
+        .overlay {
+            ZStack {
+                if showOnboarding {
+                    OnboardingView(step: onboardingStep) {
+                        onboarded = true
+                        showOnboarding = false
+                    }
+                    .transition(.opacity)
+                    .zIndex(2)
+                }
+                if gateShown {
+                    Group {
+                        if gateSuccess { gateSuccessView } else { AccountGateView() }
+                    }
+                    .transition(reduceMotion
+                                ? .opacity
+                                : .opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(1)
+                }
             }
-        }
-        // Sign-in gate: required after onboarding until an account exists.
-        // Sign-out drops back here; local data stays on the phone.
-        .fullScreenCover(isPresented: Binding(
-            get: { onboarded && env.cloudUser == nil && !Self.authGateSkipped() },
-            set: { _ in })) {
-            AccountGateView()
+            .animation(.easeOut(duration: 0.25), value: gateShown)
+            .animation(.easeOut(duration: 0.25), value: showOnboarding)
         }
         .fullScreenCover(isPresented: $showAsk) {
             AskPalmyView(contextMessage: askContext,
@@ -283,6 +298,26 @@ struct RootView: View {
                 // Once per install, off the main actor: shrink old image
                 // attachments in place and give them thumbnails.
                 Task.detached { _ = await AttachmentImageMigration.run(db: env.db, filesDir: env.filesDir) }
+            }
+        }
+        .onChange(of: env.cloudUser == nil) { _, signedOut in
+            if signedOut {
+                gateSuccess = false
+            } else if onboarded && !Self.authGateSkipped() {
+                // The gate was up until this sign-in flipped cloudUser.
+                // Sign-in finished while the gate was up: hold the success
+                // state until the new store is bound (generation bumps →
+                // VMs rebuild under the overlay), ~2s max.
+                gateSuccess = true
+                let gen = env.storeGeneration
+                Task { @MainActor in
+                    let deadline = Date().addingTimeInterval(2)
+                    while env.storeGeneration == gen && Date() < deadline {
+                        try? await Task.sleep(nanoseconds: 100_000_000)
+                    }
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    withAnimation(.easeOut(duration: 0.3)) { gateSuccess = false }
+                }
             }
         }
         .onChange(of: env.cloudUser?.id) { _, _ in
@@ -373,6 +408,34 @@ struct RootView: View {
             if !onboarded { showOnboarding = true }
             #endif
         }
+    }
+
+    /// Gate visibility: the form while signed out, the success hold while
+    /// the store rebind lands underneath.
+    private var gateVisible: Bool {
+        onboarded && env.cloudUser == nil && !Self.authGateSkipped()
+    }
+    private var gateShown: Bool { gateVisible || gateSuccess }
+
+    /// "You're in" — holds until the new store's VMs are mounted, then the
+    /// whole overlay crossfades onto an already-rendered Home.
+    private var gateSuccessView: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            PalmyMascot(state: .happy, size: 96)
+            Text("You're in")
+                .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 26))
+                .foregroundStyle(PalmyTheme.fg)
+                .padding(.top, PalmyTheme.Spacing.lg)
+            Text("Getting your things ready…")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.top, 6)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PalmyTheme.bg.ignoresSafeArea())
+        .accessibilityIdentifier("authSuccess")
     }
 
     private func palmyOnboardingArg(_ args: [String]) -> Int? {

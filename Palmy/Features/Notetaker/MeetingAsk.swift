@@ -35,8 +35,13 @@ final class MeetingAskViewModel: Identifiable {
     private(set) var phase: Phase = .idle
     /// Words of the latest answer revealed so far (progressive reveal).
     private(set) var revealedWords = 0
-    /// meetingId (uuidString) → title, for citation labels.
+    /// meetingId (uuidString) → title / createdAt, for citation labels.
     private(set) var meetingTitles: [String: String] = [:]
+    private(set) var meetingDates: [String: Date] = [:]
+    /// The in-flight question — its bubble shows instantly on send.
+    private(set) var pendingQuestion: String?
+    /// Last question sent — "Try again" resends it.
+    private(set) var lastQuestion: String?
 
     private let env: AppEnvironment
     private let scope: Scope
@@ -47,25 +52,43 @@ final class MeetingAskViewModel: Identifiable {
         self.scope = scope
     }
 
-    /// Transcript windows of the in-scope meetings, once per ask.
-    private func candidates() -> [(meetingId: UUID, start: Int, text: String)] {
-        let items: [Item]
+    /// The in-scope meetings, newest first.
+    private func scopedItems() -> [Item] {
         switch scope {
         case .allMeetings:
-            items = (try? env.repo.meetingItems()) ?? []
+            return (try? env.repo.meetingItems()) ?? []
         case .meeting(let id):
-            items = (try? env.repo.item(id: id)).map { [$0] } ?? []
+            return (try? env.repo.item(id: id)).map { [$0] } ?? []
         }
+    }
+
+    /// Transcript windows of the in-scope meetings, once per ask.
+    private func candidates() -> [(meetingId: UUID, start: Int, text: String)] {
         var titles: [String: String] = [:]
+        var dates: [String: Date] = [:]
         var out: [(meetingId: UUID, start: Int, text: String)] = []
-        for item in items where !item.rawText.isEmpty {
+        for item in scopedItems() {
             titles[item.id.uuidString] = item.title
+            dates[item.id.uuidString] = item.createdAt
+            guard !item.rawText.isEmpty else { continue }
             for w in MeetingRetrieval.windows(from: item.rawText) {
                 out.append((item.id, w.start, w.text))
             }
         }
         meetingTitles = titles
+        meetingDates = dates
         return out
+    }
+
+    /// Every in-scope meeting as a catalog entry — metadata questions
+    /// (dates, counts, longest) work even without transcript windows.
+    private func catalog() -> [MeetingCatalogEntry] {
+        let items = scopedItems()
+        var fields: [UUID: [ExtractedField]] = [:]
+        for item in items {
+            fields[item.id] = (try? env.repo.fields(itemId: item.id)) ?? []
+        }
+        return MeetingCatalog.build(items: items, fieldsByItem: fields)
     }
 
     /// In-scope meetings ranked by the vector index so a big library only
@@ -84,14 +107,19 @@ final class MeetingAskViewModel: Identifiable {
     func ask(_ raw: String) {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, phase != .thinking else { return }
+        lastQuestion = q
         if !env.isOnline {
+            pendingQuestion = q
             phase = .offline
             return
         }
+        pendingQuestion = q
         phase = .thinking
         Task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingAsk") {
+                // Small fake latency so the thinking state is real UI, not a blink.
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
                 let all = candidates()
                 let picked = MeetingRetrieval.topWindows(all, query: q)
                 let cite = picked.first.map {
@@ -121,12 +149,14 @@ final class MeetingAskViewModel: Identifiable {
                 MeetingAskWindow(meetingId: $0.meetingId.uuidString,
                                  start: $0.start, text: $0.text)
             }
+            let catalog = catalog()
             let history = rounds.suffix(4).map {
                 MeetingAskTurn(q: $0.question, a: $0.result.answer)
             }
             do {
                 let result = try await env.extraction.askMeeting(
-                    question: q, context: context, history: history,
+                    question: q, context: context, meetings: catalog,
+                    history: history,
                     language: nil, uiLocale: .current)
                 appendRound(question: q, result: result,
                             contextMeetingIds: picked.map { $0.meetingId.uuidString })
@@ -140,13 +170,31 @@ final class MeetingAskViewModel: Identifiable {
             } catch {
                 phase = env.isOnline ? .failed : .offline
             }
+            pendingQuestion = nil
         }
+    }
+
+    /// "Try again" on an error bubble resends the same question.
+    func retry() {
+        if let q = lastQuestion { ask(q) }
+    }
+
+    /// Citation chip label: "Title · [m:ss]" for windows, "Title · 6 Dec"
+    /// for whole-meeting (metadata) citations.
+    func citationLabel(_ c: MeetingAskResult.Citation) -> String {
+        let t = title(for: c.meetingId)
+        if let s = c.start { return "\(t) · \(MeetingTranscript.stamp(s))" }
+        if let d = c.meetingId.flatMap({ meetingDates[$0] }) {
+            return "\(t) · \(d.formatted(.dateTime.day().month(.abbreviated)))"
+        }
+        return t
     }
 
     private func appendRound(question: String, result: MeetingAskResult,
                              contextMeetingIds: [String]) {
         rounds.append(Round(question: question, result: result,
                             contextMeetingIds: contextMeetingIds))
+        pendingQuestion = nil
         phase = .answered
         startReveal()
     }
@@ -275,33 +323,57 @@ struct MeetingAskSheet: View {
     var onUpgrade: () -> Void = {}
 
     @State private var detent: PresentationDetent = .medium
+    /// One-shot icon→check feedback after Copy/Save ("small toast").
+    @State private var feedback: Feedback?
+    private enum Feedback { case copied, saved }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(vm.rounds) { round in
-                            roundView(round, isLatest: round.id == vm.rounds.last?.id)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(vm.rounds) { round in
+                                UserBubble(text: round.question)
+                                    .id("\(round.id)-q")
+                                palmyBubble(round, isLatest: round.id == vm.rounds.last?.id)
+                                    .id(round.id)
+                            }
+                            if let q = vm.pendingQuestion {
+                                UserBubble(text: q)
+                                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                            }
+                            switch vm.phase {
+                            case .thinking:
+                                ThinkingBubble(captions: [
+                                    String(localized: "Reading the transcript…"),
+                                    String(localized: "Finding the right moments…"),
+                                    String(localized: "Writing the answer…"),
+                                ]).id("thinking")
+                            case .failed:
+                                errorBubble("Couldn't reach Palmy — try again.")
+                            case .quotaExceeded:
+                                quotaBubble
+                            case .offline:
+                                errorBubble("You're offline — connect to ask.")
+                            case .idle, .answered:
+                                EmptyView()
+                            }
+                            Color.clear.frame(height: 1).id("askBottom")
                         }
-                        switch vm.phase {
-                        case .thinking:
-                            thinkingRow
-                        case .failed:
-                            stateNote("Couldn't reach Palmy — try again.")
-                        case .quotaExceeded:
-                            quotaNote
-                        case .offline:
-                            stateNote("You're offline — connect to ask.")
-                        case .idle, .answered:
-                            EmptyView()
-                        }
+                        .padding(.horizontal, PalmyTheme.Spacing.lg)
+                        .padding(.top, PalmyTheme.Spacing.md)
+                        .padding(.bottom, 8)
                     }
-                    .padding(.horizontal, PalmyTheme.Spacing.lg)
-                    .padding(.top, PalmyTheme.Spacing.md)
-                    .padding(.bottom, 8)
+                    .scrollDismissesKeyboard(.interactively)
+                    .animation(PalmyTheme.spring, value: vm.rounds.count)
+                    .animation(PalmyTheme.spring, value: vm.pendingQuestion != nil)
+                    .onChange(of: vm.rounds.count) { _, _ in scrollBottom(proxy) }
+                    .onChange(of: vm.revealedWords) { _, _ in scrollBottom(proxy) }
+                    .onChange(of: vm.phase) { _, _ in scrollBottom(proxy) }
+                    .onChange(of: vm.pendingQuestion != nil) { _, _ in scrollBottom(proxy) }
                 }
-                .scrollDismissesKeyboard(.interactively)
+                followupChips
                 MeetingAskBar(placeholder: "Ask a follow-up…",
                               enabled: env_online) { vm.ask($0) }
                     .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -315,17 +387,22 @@ struct MeetingAskSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    private func scrollBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            proxy.scrollTo("askBottom", anchor: .bottom)
+        }
+    }
+
     /// Follow-ups disabled while offline mirrors the main composer.
     private var env_online: Bool { vm.phase != .offline }
 
     // MARK: rounds
 
+    /// Palmy's turn: answer (progressive on the latest round), citation
+    /// chips, then the compact icon action row.
     @ViewBuilder
-    private func roundView(_ round: MeetingAskViewModel.Round, isLatest: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(round.question)
-                .font(PalmyFont.body.weight(.semibold))
-                .foregroundStyle(PalmyTheme.fg)
+    private func palmyBubble(_ round: MeetingAskViewModel.Round, isLatest: Bool) -> some View {
+        PalmyBubble {
             Text(isLatest ? revealed(round.result.answer) : round.result.answer)
                 .font(PalmyFont.body)
                 .foregroundStyle(PalmyTheme.fg)
@@ -336,7 +413,7 @@ struct MeetingAskSheet: View {
                             detent = .medium
                             onCitation(c)
                         } label: {
-                            Text("\(vm.title(for: c.meetingId)) · \(MeetingTranscript.stamp(c.start))")
+                            Text(vm.citationLabel(c))
                                 .font(PalmyFont.caption.weight(.medium))
                                 .foregroundStyle(PalmyTheme.fg)
                                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -344,57 +421,97 @@ struct MeetingAskSheet: View {
                                 .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Open citation at \(MeetingTranscript.stamp(c.start))")
+                        .accessibilityLabel(c.start != nil
+                            ? "Open citation at \(MeetingTranscript.stamp(c.start!))"
+                            : "Open \(vm.title(for: c.meetingId))")
                     }
                 }
             }
             actionRow(round)
-            if isLatest, !round.result.followups.isEmpty {
-                FlowRow(spacing: 6) {
-                    ForEach(round.result.followups.prefix(3), id: \.self) { f in
+        }
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    /// Follow-up chips — only under the latest answer, horizontally
+    /// scrollable just above the composer.
+    @ViewBuilder private var followupChips: some View {
+        if vm.phase == .answered,
+           let last = vm.rounds.last, !last.result.followups.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(last.result.followups.prefix(3), id: \.self) { f in
                         Button { vm.ask(f) } label: {
                             Text(f)
                                 .font(PalmyFont.caption.weight(.medium))
                                 .foregroundStyle(PalmyTheme.fg)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
+                                .lineLimit(1)
                                 .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                                .background(PalmyTheme.surface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
+                        .frame(minHeight: 36)
                     }
                 }
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.vertical, 4)
             }
         }
     }
 
-    /// Copy / Share / Remind / Email / Save — one quiet caption row.
+    /// Copy / Share / Remind / Email / Save — compact icon row, 44pt
+    /// targets, icon swaps to a check for a beat after Copy/Save.
     private func actionRow(_ round: MeetingAskViewModel.Round) -> some View {
-        HStack(spacing: 16) {
-            Button {
+        HStack(spacing: 4) {
+            iconButton(feedback == .copied ? .checkCircle : .docs,
+                       label: "Copy") {
                 UIPasteboard.general.string = round.result.answer
-            } label: { Text("Copy") }
-            ShareLink(item: shareText(round)) { Text("Share…") }
+                flash(.copied)
+            }
+            ShareLink(item: shareText(round)) {
+                PalmyIcon(.share, size: 18, tint: PalmyTheme.fgMuted)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Share")
             if let a = round.result.actionItems?.first {
-                Button { onRemind(a) } label: { Text("Remind me") }
+                iconButton(.bell, label: "Remind me") { onRemind(a) }
             }
             if round.result.email != nil {
-                Button { onEmail(round.result.email!) } label: { Text("Send as email") }
+                iconButton(.send, label: "Send as email") { onEmail(round.result.email!) }
             }
-            Button { onSave(round) } label: { Text("Save to notes") }
+            iconButton(feedback == .saved ? .checkCircle : .documentAdd,
+                       label: "Save to notes") {
+                onSave(round)
+                flash(.saved)
+            }
         }
-        .font(PalmyFont.caption.weight(.medium))
-        .foregroundStyle(PalmyTheme.fgMuted)
+    }
+
+    private func iconButton(_ icon: PalmyIconName, label: LocalizedStringKey,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            PalmyIcon(icon, size: 18, tint: PalmyTheme.fgMuted)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func flash(_ f: Feedback) {
+        feedback = f
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if feedback == f { feedback = nil }
+        }
     }
 
     private func shareText(_ round: MeetingAskViewModel.Round) -> String {
         var s = round.question + "\n\n" + round.result.answer
         if !round.result.citations.isEmpty {
             s += "\n\n" + round.result.citations.map {
-                "- \(vm.title(for: $0.meetingId)) · \(MeetingTranscript.stamp($0.start)): \($0.quote)"
+                "- \(vm.citationLabel($0)): \($0.quote)"
             }.joined(separator: "\n")
         }
         return s
@@ -407,38 +524,39 @@ struct MeetingAskSheet: View {
         return words.prefix(vm.revealedWords).joined(separator: " ") + "…"
     }
 
-    private var thinkingRow: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3, id: \.self) { i in
-                Circle()
-                    .fill(PalmyTheme.fgMuted)
-                    .frame(width: 6, height: 6)
-                    .opacity(0.3)
-                    .phaseAnimator([0.3, 1.0]) { view, phase in
-                        view.opacity(phase)
-                    } animation: { _ in
-                        .easeInOut(duration: 0.5)
-                    }
-            }
-        }
-        .padding(.vertical, 8)
-    }
-
-    private func stateNote(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(PalmyFont.footnote)
-            .foregroundStyle(PalmyTheme.fgMuted)
-    }
-
-    private var quotaNote: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Summaries resume Monday, or go unlimited with Pro.")
-                .font(PalmyFont.footnote)
-                .foregroundStyle(PalmyTheme.fgMuted)
-            Button("Upgrade to Pro", action: onUpgrade)
+    /// Errors and offline read like any Palmy message, with a retry.
+    private func errorBubble(_ text: LocalizedStringKey) -> some View {
+        PalmyBubble {
+            Text(text)
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+            Button("Try again") { vm.retry() }
                 .font(PalmyFont.caption.weight(.semibold))
-                .foregroundStyle(PalmyTheme.accent)
+                .foregroundStyle(PalmyTheme.fg)
+                .frame(minHeight: 36)
+                .padding(.horizontal, 14)
+                .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                 .buttonStyle(.plain)
+        }
+    }
+
+    private var quotaBubble: some View {
+        PalmyBubble {
+            Text("Summaries resume Monday, or go unlimited with Pro.")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+            HStack(spacing: 12) {
+                Button("Upgrade to Pro", action: onUpgrade)
+                    .font(PalmyFont.caption.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.accent)
+                    .frame(minHeight: 36)
+                    .buttonStyle(.plain)
+                Button("Try again") { vm.retry() }
+                    .font(PalmyFont.caption.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .frame(minHeight: 36)
+                    .buttonStyle(.plain)
+            }
         }
     }
 }

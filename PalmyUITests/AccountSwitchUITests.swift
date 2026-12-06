@@ -116,21 +116,39 @@ final class AccountSwitchUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 3),
             "previous account's note must not be visible")
 
-        // Sign back in through the gate's email form.
+        // Sign back in: Continue with email → type email → Continue →
+        // "Welcome back" password step → Sign in.
         app.buttons["continueWithEmail"].tap()
-        let emailField = app.textFields["Email"]
+        let emailField = app.textFields["emailField"]
         XCTAssertTrue(emailField.waitForExistence(timeout: 5))
         emailField.tap()
         emailField.typeText(creds.email)
+        let cont = app.buttons["emailContinue"]
+        XCTAssertTrue(cont.waitForExistence(timeout: 5))
+        cont.tap()
         let passwordField = app.secureTextFields["Password"]
-        XCTAssertTrue(passwordField.waitForExistence(timeout: 5))
+        XCTAssertTrue(passwordField.waitForExistence(timeout: 15),
+                      "email check routes to the password step")
         passwordField.tap()
         passwordField.typeText(creds.password)
         app.buttons["emailSubmit"].tap()
 
         // Same account → same store. Lands on the Home tab at the root.
+        // The shell mounts under the gate overlay, so wait for the gate's
+        // crossfade to fully remove it (its Back button + keyboard linger).
         XCTAssertTrue(app.buttons["Open menu"].firstMatch
             .waitForExistence(timeout: 30), "shell back after re-sign-in")
+        // Shell mounts under the gate overlay, so "Open menu" exists while
+        // the gate is still up — wait until every gate element (form or
+        // success hold) is really gone before checking the shell.
+        let gateGone = NSPredicate(format: "exists == false")
+        for probe in [app.buttons["continueWithEmail"],
+                      app.buttons["emailSubmit"],
+                      app.buttons["Back"],
+                      app.otherElements["authSuccess"]] {
+            expectation(for: gateGone, evaluatedWith: probe)
+        }
+        waitForExpectations(timeout: 15)
         XCTAssertTrue(app.buttons["Home"].isSelected, "lands on the Home tab")
         XCTAssertFalse(app.buttons["Back"].exists, "no pushed screen behind")
         XCTAssertTrue(assertNoteVisible(app, token: token, timeout: 20),

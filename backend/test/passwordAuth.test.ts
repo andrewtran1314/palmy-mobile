@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  PBKDF2_ITERATIONS, normalizeEmail, passwordError, passwordLogin,
+  PBKDF2_ITERATIONS, emailCheck, normalizeEmail, passwordError, passwordLogin,
   passwordSignup, pbkdf2, safeEqual,
 } from "../src/passwordAuth";
 import { sha256Hex } from "../src/userSync";
@@ -147,5 +147,60 @@ describe("unverified limits", () => {
       new Request("https://w/x", { headers: { authorization: `Bearer ${sessionToken}` } }), env);
     expect(subject.userId).toBeTruthy();
     expect(subject.unverified).toBe(true);
+  });
+});
+
+describe("email check", () => {
+  const check = (body: unknown, d: UserDeps) =>
+    emailCheck(req("/v1/auth/email/check", body), d);
+
+  it("new email → exists:false", async () => {
+    const env = makeEnv();
+    const res = await check({ email: "new@palmy.dev" }, deps(env));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      exists: false, hasPassword: false, providers: [] });
+  });
+
+  it("password user → exists + hasPassword + providers", async () => {
+    const env = makeEnv();
+    await passwordSignup(req("/v1/auth/password/signup", CREDS), deps(env));
+    const res = await check({ email: " TEST@palmy.dev " }, deps(env));
+    expect(await res.json()).toEqual({
+      exists: true, hasPassword: true, providers: ["password"] });
+  });
+
+  it("apple-only identity → exists, no password", async () => {
+    const env = makeEnv();
+    await env.DB.prepare(
+      "INSERT INTO users (id, email, created_at) VALUES ('u1', 'apple@palmy.dev', 1)").run();
+    await env.DB.prepare(
+      "INSERT INTO identities (provider, subject, user_id, email, created_at) " +
+      "VALUES ('apple', 'sub-1', 'u1', 'apple@palmy.dev', 1)").run();
+    const res = await check({ email: "apple@palmy.dev" }, deps(env));
+    expect(await res.json()).toEqual({
+      exists: true, hasPassword: false, providers: ["apple"] });
+  });
+
+  it("400 on invalid email", async () => {
+    const env = makeEnv();
+    for (const bad of ["", "nope", "a@b", "a b@c.com", 42]) {
+      const res = await check({ email: bad }, deps(env));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("invalid_email");
+    }
+  });
+
+  it("429 after 10 checks for the same email in a window", async () => {
+    const env = makeEnv();
+    const d = deps(env);
+    for (let i = 0; i < 10; i++) {
+      await check({ email: "probe@palmy.dev" }, d);
+    }
+    const res = await check({ email: "probe@palmy.dev" }, d);
+    expect(res.status).toBe(429);
+    // A different email is still fine — the limit is per email-hash.
+    const other = await check({ email: "other@palmy.dev" }, d);
+    expect(other.status).toBe(200);
   });
 });

@@ -385,7 +385,7 @@ struct MeetingDetailView: View {
     /// (handled there), the transcript opens and lands on the line.
     private func openCitation(_ c: MeetingAskResult.Citation) {
         showTranscript = true
-        highlightedLine = lineIndex(for: c.start)
+        highlightedLine = c.start.flatMap(lineIndex)
     }
 
     /// First utterance at-or-after `seconds`, else the last one.

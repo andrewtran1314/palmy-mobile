@@ -161,63 +161,33 @@ struct AskPalmyView: View {
     @ViewBuilder
     private func messageRow(_ message: ChatMessage, isLastOfGroup: Bool) -> some View {
         if message.role == .user {
-            HStack {
-                Spacer(minLength: 40)
+            UserBubble(text: message.text)
+        } else {
+            PalmyBubble(showAvatar: isLastOfGroup) {
                 Text(message.text)
                     .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fg)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(PalmyTheme.accentSoft,
-                                in: UnevenRoundedRectangle(
-                                    topLeadingRadius: 18, bottomLeadingRadius: 18,
-                                    bottomTrailingRadius: 6, topTrailingRadius: 18,
-                                    style: .continuous))
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        } else {
-            HStack(alignment: .bottom, spacing: 8) {
-                if isLastOfGroup {
-                    PalmyMascot(state: .idle, size: 28)
-                } else {
-                    Color.clear.frame(width: 28, height: 28)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(message.text)
-                        .font(PalmyFont.body)
-                        .foregroundStyle(PalmyTheme.fg)
-                    if !message.sources.isEmpty {
-                        VStack(spacing: 6) {
-                            ForEach(message.sources.prefix(3), id: \.id) { item in
-                                sourceCard(item)
-                            }
-                        }
-                        if message.totalResults > 3 {
-                            Button { showAllResults = message } label: {
-                                Text("See all \(message.totalResults)")
-                                    .font(PalmyFont.callout)
-                                    .foregroundStyle(PalmyTheme.fg)
-                            }
-                            .buttonStyle(.plain)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
-                                .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
+                if !message.sources.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(message.sources.prefix(3), id: \.id) { item in
+                            sourceCard(item)
                         }
                     }
+                    if message.totalResults > 3 {
+                        Button { showAllResults = message } label: {
+                            Text("See all \(message.totalResults)")
+                                .font(PalmyFont.callout)
+                                .foregroundStyle(PalmyTheme.fg)
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
                 }
-                .padding(12)
-                .background(PalmyTheme.surfaceRaised,
-                            in: UnevenRoundedRectangle(
-                                topLeadingRadius: 18, bottomLeadingRadius: 6,
-                                bottomTrailingRadius: 18, topTrailingRadius: 18,
-                                style: .continuous))
-                .overlay(UnevenRoundedRectangle(
-                    topLeadingRadius: 18, bottomLeadingRadius: 6,
-                    bottomTrailingRadius: 18, topTrailingRadius: 18,
-                    style: .continuous)
-                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
             }
         }
     }
@@ -284,27 +254,7 @@ struct AskPalmyView: View {
     }
 
     private var thinkingRow: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            PalmyMascot(state: .reading, size: 28)
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .fill(PalmyTheme.fgMuted)
-                        .frame(width: 6, height: 6)
-                        .opacity(0.3)
-                        .phaseAnimator([0.3, 1.0]) { view, phase in
-                            view.opacity(phase)
-                        } animation: { _ in
-                            .easeInOut(duration: 0.5)
-                        }
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(PalmyTheme.surfaceRaised,
-                        in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous)
-                .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-        }
+        ThinkingBubble()
     }
 
     private func item(for id: UUID) -> Item? {

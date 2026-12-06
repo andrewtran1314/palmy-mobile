@@ -76,6 +76,72 @@ describe("POST /v1/meeting/ask", () => {
     }
   });
 
+  const catalog = [
+    { meetingId: "m2", title: "Launch sync", date: "2026-12-02T09:00:00+07:00", durationSeconds: 900, summary: "s".repeat(200) },
+    { meetingId: "m1", title: "Standup", date: "2026-12-01T09:00:00+07:00" },
+  ];
+
+  it("accepts a metadata-only request (meetings without context)", async () => {
+    const res = await handler().fetch(
+      post({ question: "Cuộc họp cũ nhất là hôm nào?", meetings: catalog }));
+    expect(res.status).toBe(200);
+  });
+
+  it("400s when both context and meetings are empty", async () => {
+    for (const body of [
+      { question: "q", context: [], meetings: [] },
+      { question: "q", meetings: [] },
+      { question: "q", meetings: [{ meetingId: "", date: "" }] },
+    ]) {
+      const res = await handler().fetch(post(body));
+      expect(res.status).toBe(400);
+      expect((await res.json() as any).error).toBe("missing_context");
+    }
+  });
+
+  it("sends the catalog + now/timeZone to the model, capped at 8k chars (summaries dropped first)", async () => {
+    let sent: any;
+    const big = Array.from({ length: 90 }, (_, i) => ({
+      meetingId: `m${i}`, title: "t".repeat(60),
+      date: "2026-12-01T09:00:00+07:00", summary: "s".repeat(160),
+    }));
+    await handler(undefined, (b) => { sent = b; })
+      .fetch(post({
+        question: "q", meetings: big,
+        now: "2026-12-03T10:00:00+07:00", timeZone: "Asia/Ho_Chi_Minh",
+      }));
+    const userMsg = JSON.parse(sent.messages[1].content);
+    expect(userMsg.now).toBe("2026-12-03T10:00:00+07:00");
+    expect(userMsg.timeZone).toBe("Asia/Ho_Chi_Minh");
+    // Summaries dropped first, then the oldest entries trimmed to ~8k chars.
+    expect(userMsg.meetings.every((m: any) => m.summary === undefined)).toBe(true);
+    expect(userMsg.meetings.length).toBeLessThan(90);
+    expect(userMsg.meetings.length).toBeGreaterThan(20);
+    expect(userMsg.meetings[0].meetingId).toBe("m0"); // newest first kept
+  });
+
+  it("keeps catalog citations (no start) only for known meetingIds", async () => {
+    const meta = {
+      answer: "Your earliest meeting was the standup on December 1.",
+      citations: [
+        { meetingId: "m1" },                                  // catalog hit
+        { meetingId: "m1", quote: "standup notes" },          // catalog + quote
+        { meetingId: "ghost" },                               // unknown → dropped
+        { meetingId: "m1", start: 12, quote: "ship in January" }, // window hit
+        { meetingId: "m1", start: 999, quote: "invented" },   // bad window
+      ],
+      followups: [], offTopic: false,
+    };
+    const res = await handler(meta).fetch(
+      post({ question: "Which was my first meeting?", context: ctx, meetings: catalog }));
+    const json = await res.json() as any;
+    expect(json.citations).toEqual([
+      { meetingId: "m1" },
+      { meetingId: "m1", quote: "standup notes" },
+      { meetingId: "m1", start: 12, quote: "ship in January" },
+    ]);
+  });
+
   it("400s questions over 500 chars", async () => {
     const res = await handler().fetch(
       post({ question: "x".repeat(501), context: ctx }));
