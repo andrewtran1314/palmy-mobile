@@ -427,18 +427,18 @@
         }
       }
     },
-    "AI reads & searches: %lld of %lld": {
+    "AI reads & searches: %@ of %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI reads & searches: %lld of %lld"
+            "value": "AI reads & searches: %@ of %@"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI đọc & tìm kiếm: %lld/%lld"
+            "value": "AI đọc & tìm kiếm: %@/%@"
           }
         }
       }
@@ -5442,18 +5442,18 @@
         }
       }
     },
-    "Voice: %lld of %lld words · %lld of %lld min": {
+    "Voice: %@ of %@ words · %@ of %@ min": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice: %lld of %lld words · %lld of %lld min"
+            "value": "Voice: %@ of %@ words · %@ of %@ min"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Giọng nói: %lld/%lld từ · %lld/%lld phút"
+            "value": "Giọng nói: %@/%@ từ · %@/%@ phút"
           }
         }
       }

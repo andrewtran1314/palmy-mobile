@@ -192,7 +192,7 @@ struct DrawerView: View {
                 .padding(.top, 2)
             } else {
                 meter(label: "AI",
-                      value: "\(u?.ai.used ?? 0)/\(u?.ai.limit ?? 50)",
+                      value: "\((u?.ai.used ?? 0).formatted())/\((u?.ai.limit ?? 50).formatted())",
                       fraction: Double(u?.ai.used ?? 0) / Double(max(1, u?.ai.limit ?? 50)))
                 meter(label: "Voice", value: voiceMeterText(u),
                       fraction: u?.voiceFraction ?? 0)
@@ -215,13 +215,13 @@ struct DrawerView: View {
 
     /// "640/1,500 words" or minutes — whichever limit is closer.
     private func voiceMeterText(_ u: UsageStatus?) -> String {
-        guard let u else { return "0/1,500 \(String(localized: "words"))" }
+        guard let u else { return "0/\(1500.formatted()) \(String(localized: "words"))" }
         let wordsF = Double(u.voice.words) / Double(max(1, u.voice.wordLimit))
         let secsF = Double(u.voice.seconds) / Double(max(1, u.voice.secondLimit))
         if wordsF >= secsF {
-            return "\(u.voice.words)/\(u.voice.wordLimit) \(String(localized: "words"))"
+            return "\(u.voice.words.formatted())/\(u.voice.wordLimit.formatted()) \(String(localized: "words"))"
         }
-        return "\(u.voice.seconds / 60)/\(u.voice.secondLimit / 60) min"
+        return "\((u.voice.seconds / 60).formatted())/\((u.voice.secondLimit / 60).formatted()) min"
     }
 
     private func meter(label: LocalizedStringKey, value: String, fraction: Double) -> some View {

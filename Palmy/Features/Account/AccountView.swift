@@ -112,7 +112,7 @@ struct AccountView: View {
         guard let u = env.usageStatus else {
             return String(localized: "AI reads & searches: —")
         }
-        return String(localized: "AI reads & searches: \(u.ai.used) of \(u.ai.limit)")
+        return String(localized: "AI reads & searches: \(u.ai.used.formatted()) of \(u.ai.limit.formatted())")
     }
 
     private var aiFraction: Double {
@@ -125,7 +125,7 @@ struct AccountView: View {
         let minutes = u.voice.seconds / 60
         let limitMin = u.voice.secondLimit / 60
         return String(
-            localized: "Voice: \(u.voice.words) of \(u.voice.wordLimit) words · \(minutes) of \(limitMin) min")
+            localized: "Voice: \(u.voice.words.formatted()) of \(u.voice.wordLimit.formatted()) words · \(minutes.formatted()) of \(limitMin.formatted()) min")
     }
 
     private var resetsLine: String {

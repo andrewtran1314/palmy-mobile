@@ -89,12 +89,15 @@ public actor AIJobQueue {
         try? await repo.update(item)
 
         do {
-            let locale = Locale(identifier: item.language ?? "vi")
+            // locale is the UI language hint only — the Worker must never let
+            // it influence the output language (meetings proved it can).
+            let locale = Locale.current
             let knownTags = ((try? repo.allTags(limit: 40)) ?? []).map(\.name)
             let result = try await provider.extract(
                 text: item.rawText, locale: locale,
                 source: item.source, knownTags: knownTags,
-                purpose: job.type == .extractBackfill ? "backfill" : nil)
+                purpose: job.type == .extractBackfill ? "backfill" : nil,
+                meetingDate: item.source == .meeting ? item.createdAt : nil)
             let (fields, status) = validator.validate(result, now: now)
 
             let run = ExtractionRun(id: UUID(), createdAt: now, updatedAt: now,

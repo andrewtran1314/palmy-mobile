@@ -34,8 +34,12 @@ final class SpeechTranscriber {
         #if DEBUG
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyFakeTranscript"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
-            fakeWords = ProcessInfo.processInfo.arguments[idx + 1]
-                .components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+            // XCTest backslash-escapes spaces and quotes inside a single
+            // launch argument — unescape so the demo transcript reads honestly.
+            let raw = ProcessInfo.processInfo.arguments[idx + 1]
+                .replacingOccurrences(of: "\\ ", with: " ")
+                .replacingOccurrences(of: "\\'", with: "'")
+            fakeWords = raw.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
         }
         #endif
     }

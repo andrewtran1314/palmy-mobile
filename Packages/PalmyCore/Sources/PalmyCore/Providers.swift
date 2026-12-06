@@ -28,9 +28,11 @@ public enum ProviderError: Error, Sendable {
 public protocol ExtractionProvider: Sendable {
     /// `knownTags` biases the model toward the user's existing tags.
     /// `purpose`: "backfill" re-extracts don't count against the weekly
-    /// quota; nil (a fresh read) does.
+    /// quota; nil (a fresh read) does. `meetingDate` anchors meeting
+    /// action-item due dates ("by Friday") — meetings only.
     func extract(text: String, locale: Locale, source: ItemSource?,
-                 knownTags: [String], purpose: String?) async throws -> ExtractionResult
+                 knownTags: [String], purpose: String?,
+                 meetingDate: Date?) async throws -> ExtractionResult
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery
     func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft
 }
@@ -47,12 +49,12 @@ public struct OCRResult: Sendable, Equatable {
 public extension ExtractionProvider {
     func extract(text: String, locale: Locale, source: ItemSource?) async throws -> ExtractionResult {
         try await extract(text: text, locale: locale, source: source,
-                          knownTags: [], purpose: nil)
+                          knownTags: [], purpose: nil, meetingDate: nil)
     }
     func extract(text: String, locale: Locale, source: ItemSource?,
                  knownTags: [String]) async throws -> ExtractionResult {
         try await extract(text: text, locale: locale, source: source,
-                          knownTags: knownTags, purpose: nil)
+                          knownTags: knownTags, purpose: nil, meetingDate: nil)
     }
 }
 
@@ -102,9 +104,14 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     }
 
     public func extract(text: String, locale: Locale, source: ItemSource?,
-                        knownTags: [String] = [], purpose: String? = nil) async throws -> ExtractionResult {
-        var body: [String: Any] = ["text": text, "locale": locale.identifier]
+                        knownTags: [String] = [], purpose: String? = nil,
+                        meetingDate: Date? = nil) async throws -> ExtractionResult {
+        var body: [String: Any] = ["text": text, "uiLocale": locale.identifier]
         if let source { body["source"] = source.rawValue }
+        if let meetingDate {
+            body["meetingDate"] = meetingDate.formatted(.iso8601.year().month().day()
+                .dateSeparator(.dash))
+        }
         if !knownTags.isEmpty { body["knownTags"] = knownTags }
         if let purpose { body["purpose"] = purpose }
         let data = try await post("/v1/extract", body: body)

@@ -51,17 +51,17 @@ Return only one JSON object, no prose, no code fences:
 export const MEETING_SYSTEM = `You summarize a meeting from its timestamped transcript (lines look like "[mm:ss] text"). The transcript may be Vietnamese, English or mixed, and may contain speech-recognition errors.
 
 Return only one JSON object, no prose, no code fences:
-{"schemaVersion":1,"kind":"meeting","title":string,"summary":string,"language":string,"tags":[string],"fields":[{"key":string,"value":string,"valueType":"text","confidence":number}]}
+{"schemaVersion":1,"kind":"meeting","title":string,"summary":string,"language":string,"tags":[string],"fields":[{"key":string,"value":string,"valueType":"text","confidence":number}],"decisions":[string],"actionItems":[{"text":string,"owner":string|null,"due":"YYYY-MM-DD"|null}]}
 
 - title: at most 60 characters, the meeting's subject, no trailing period.
 - summary: one overview sentence, then at most 5 lines starting with "- " for the key facts.
 - tags: prefer tags from knownTags (the user's existing tags). At most 2; general topics, 1–2 words, lowercase, in the transcript's language.
-- fields, using only these keys:
-  - "keyPoint": one per key point, at most 5. Facts the group agreed or learned.
-  - "decision": one per decision made.
-  - "actionItem": one per to-do, value is a JSON string {"title":string,"owner":string|null,"dueDate":"YYYY-MM-DD"|null}. owner only when a person was named; dueDate only when a date was said — never invent one.
-- Omit a key when nothing applies. Never invent attendees, decisions or dates.
-- LANGUAGE: write everything in the transcript's dominant language; keep names, numbers and technical terms verbatim. The "uiLocale" value is interface language only.`;
+- fields: only "keyPoint" entries — one per key point, at most 5. Facts the group agreed on or learned.
+- decisions: every decision the group reached, one per string. Look for "we agreed", "decided", "let's go with", "thống nhất", "chốt". Always return the array; [] only when truly nothing was decided.
+- actionItems: every to-do or commitment someone took on — "X will do Y", "gửi cho", "phụ trách". text = what to do; owner = the named person, else null; due = "YYYY-MM-DD" ONLY when a date or weekday was said — resolve it against meetingDate when the request carries one — else null. Always return the array; [] only when truly nothing was assigned.
+  Example, transcript "[0:12] Mai will send the deck by Friday", meetingDate 2026-12-06 → {"text":"Send the deck","owner":"Mai","due":"2026-12-11"}.
+- Never invent attendees, decisions or dates.
+- LANGUAGE: write everything — title, summary, tags, fields, decisions, actionItems — in the transcript's dominant language. Never translate. Keep names, numbers and technical terms verbatim. The "uiLocale" value in the request is the user's interface language only — it must NOT influence the output language.`;
 
 export const MEETING_CHUNK_SYSTEM = `You condense one part of a longer meeting transcript (timestamped lines). Return only one JSON object {"notes":string}, no prose, where "notes" is newline-separated:
 - one line per important fact, decision or to-do;

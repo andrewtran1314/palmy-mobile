@@ -106,7 +106,7 @@ final class V11UITests: XCTestCase {
     }
 
     func testRecordingAndLiveActivity() throws {
-        let transcript = "Let's start with the Q1 budget review Mai will send the deck by Friday we agreed to ship the first version in January"
+        let transcript = "Let us start with the Q1 budget review Mai will send the deck by Friday we agreed to ship the first version in January"
         let app = launch(extra: ["-PalmyOpenSection", "notetaker",
                                  "-PalmyFakeTranscript", transcript])
         XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))

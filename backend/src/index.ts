@@ -190,15 +190,56 @@ async function extractOutput(body: Record<string, unknown>,
       }
       notes = parts.join("\n") || text.slice(0, MEETING_DIRECT);
     }
-    return await chatCompletion(deps.env, deps.fetch, [
+    const meetingDate = typeof body.meetingDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.meetingDate)
+      ? body.meetingDate
+      : undefined;
+    const out = await chatCompletion(deps.env, deps.fetch, [
       { role: "system", content: MEETING_SYSTEM },
-      { role: "user", content: JSON.stringify({ text: notes, locale: body.locale ?? "en", source: "meeting", knownTags }) },
+      { role: "user", content: JSON.stringify({ text: notes, uiLocale: body.uiLocale ?? body.locale ?? "en", source: "meeting", meetingDate, knownTags }) },
     ]);
+    if (isObj(out)) mergeMeetingLists(out);
+    return out;
   }
   return await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: EXTRACT_SYSTEM },
-    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags }) },
+    { role: "user", content: JSON.stringify({ text: body.text, uiLocale: body.uiLocale ?? body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags }) },
   ]);
+}
+
+/// Fold the meeting output's top-level decisions/actionItems into fields so
+/// the item pipeline (ExtractedField storage) stays unchanged.
+function mergeMeetingLists(out: Record<string, unknown>): void {
+  const fields = Array.isArray(out.fields) ? out.fields : [];
+  if (Array.isArray(out.decisions)) {
+    for (const d of out.decisions) {
+      if (typeof d === "string" && d.trim()) {
+        fields.push({ key: "decision", value: d.trim(), valueType: "text", confidence: 1 });
+      }
+    }
+  }
+  if (Array.isArray(out.actionItems)) {
+    for (const a of out.actionItems) {
+      if (!isObj(a)) continue;
+      const title = typeof a.text === "string" ? a.text
+        : typeof a.title === "string" ? a.title : "";
+      if (!title.trim()) continue;
+      const owner = typeof a.owner === "string" && a.owner.trim() ? a.owner.trim() : null;
+      const rawDue = typeof a.due === "string" ? a.due
+        : typeof a.dueDate === "string" ? a.dueDate : "";
+      const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : null;
+      fields.push({
+        key: "actionItem",
+        value: JSON.stringify({ title: title.trim(), owner, dueDate }),
+        valueType: "text",
+        confidence: 1,
+      });
+    }
+  }
+  out.fields = fields;
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 /// Split on line boundaries so "[mm:ss]" segments stay whole.

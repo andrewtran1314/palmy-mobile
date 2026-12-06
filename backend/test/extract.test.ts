@@ -175,3 +175,75 @@ describe("POST /v1/extract — knownTags + 2-tag cap", () => {
     expect((await res.json() as any).tags).toEqual(["one", "two"]);
   });
 });
+
+describe("POST /v1/extract — meeting branch", () => {
+  const meetingOut = {
+    schemaVersion: 1,
+    kind: "meeting",
+    title: "Budget review",
+    summary: "Overview",
+    language: "en",
+    fields: [{ key: "keyPoint", value: "Q1 budget reviewed", valueType: "text", confidence: 1 }],
+    decisions: ["Ship v1 in January"],
+    actionItems: [{ text: "Send the deck", owner: "Mai", due: "2026-12-11" }],
+  };
+
+  it("labels the UI locale as uiLocale, not locale", async () => {
+    const f = llmFetch(meetingOut);
+    const h = createHandler({ fetch: f as any, counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "[0:00] hi", locale: "vi", source: "meeting", meetingDate: "2026-12-06" }));
+    expect(res.status).toBe(200);
+    const call = f.mock.calls[0][1] as any;
+    const sent = JSON.parse(JSON.parse(call.body).messages[1].content);
+    expect(sent.uiLocale).toBe("vi");
+    expect(sent.locale).toBeUndefined();
+    expect(sent.meetingDate).toBe("2026-12-06");
+  });
+
+  it("merges decisions and actionItems into fields", async () => {
+    const h = createHandler({
+      fetch: llmFetch(meetingOut) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "[0:00] hi", source: "meeting" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    const keys = json.fields.map((f: any) => f.key);
+    expect(keys).toContain("keyPoint");
+    expect(keys).toContain("decision");
+    expect(keys).toContain("actionItem");
+    const ai = json.fields.find((f: any) => f.key === "actionItem");
+    expect(JSON.parse(ai.value)).toEqual(
+      { title: "Send the deck", owner: "Mai", dueDate: "2026-12-11" });
+    const dec = json.fields.find((f: any) => f.key === "decision");
+    expect(dec.value).toBe("Ship v1 in January");
+  });
+
+  it("drops malformed actionItems and bad dates", async () => {
+    const out = {
+      ...meetingOut,
+      actionItems: [
+        { text: "Ok", owner: null, due: "next week" },
+        { nope: true },
+        "just a string",
+      ],
+      decisions: ["", 5, "Real decision"],
+    };
+    const h = createHandler({
+      fetch: llmFetch(out) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "[0:00] hi", source: "meeting" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    const ai = json.fields.filter((f: any) => f.key === "actionItem");
+    expect(ai).toHaveLength(1);
+    expect(JSON.parse(ai[0].value).dueDate).toBeNull();
+    const dec = json.fields.filter((f: any) => f.key === "decision");
+    expect(dec).toHaveLength(1);
+    expect(dec[0].value).toBe("Real decision");
+  });
+});
