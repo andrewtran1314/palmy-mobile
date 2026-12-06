@@ -65,6 +65,9 @@ public extension SyncTransport {
 public enum SyncError: Error, Equatable {
     case sessionInvalid
     case http(Int)
+    /// The store being synced doesn't belong to the session's user — a
+    /// store/account mismatch that must never push (privacy).
+    case storeOwnerMismatch
 }
 
 /// Push/pull against Palmy Cloud. LWW on updatedAt; every applied write is
@@ -88,6 +91,10 @@ public actor SyncEngine {
     private let onRemindersChanged: @Sendable () async -> Void
     /// Called on session_invalid — the app signs out locally.
     private let onSessionInvalid: @Sendable () async -> Void
+    /// User id that owns this store, and the session's user — when both
+    /// are known and differ, push refuses (per-account stores).
+    private let ownerId: String?
+    private let sessionUserId: @Sendable () -> String?
 
     private var syncing = false
     private var failures = 0
@@ -98,11 +105,15 @@ public actor SyncEngine {
     public init(db: PalmyDatabase, repo: ItemRepository, transport: SyncTransport,
                 filesDir: URL, deviceId: String, now: @escaping @Sendable () -> Date = Date.init,
                 onRemindersChanged: @escaping @Sendable () async -> Void = {},
-                onSessionInvalid: @escaping @Sendable () async -> Void = {}) {
+                onSessionInvalid: @escaping @Sendable () async -> Void = {},
+                ownerId: String? = nil,
+                sessionUserId: @escaping @Sendable () -> String? = { nil }) {
         self.db = db; self.repo = repo; self.transport = transport
         self.filesDir = filesDir; self.deviceId = deviceId; self.now = now
         self.onRemindersChanged = onRemindersChanged
         self.onSessionInvalid = onSessionInvalid
+        self.ownerId = ownerId
+        self.sessionUserId = sessionUserId
     }
 
     /// Push dirty rows + files, then pull. No-ops while one sync is running.
@@ -112,6 +123,10 @@ public actor SyncEngine {
         if syncing { return false }
         syncing = true
         defer { syncing = false }
+        if let ownerId, let sessionUserId = sessionUserId(),
+           sessionUserId != ownerId {
+            throw SyncError.storeOwnerMismatch
+        }
         do {
             try await push()
             try await pull()

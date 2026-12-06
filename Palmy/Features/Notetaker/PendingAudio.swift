@@ -37,17 +37,14 @@ final class PendingAudioWriter {
     init(meetingId: UUID, segmentSeconds: TimeInterval = 45) {
         self.meetingId = meetingId
         self.segmentSeconds = segmentSeconds
-        let base = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: AppEnvironment.appGroupId)
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        dirURL = base.appendingPathComponent("pending-audio/\(meetingId.uuidString)")
+        dirURL = Self.pendingDirectory(meetingId: meetingId)
     }
 
+    /// Pending audio lives inside the active per-account store so a
+    /// recording can never leak into another account's folder.
     static func pendingDirectory(meetingId: UUID) -> URL {
-        let base = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: AppEnvironment.appGroupId)
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return base.appendingPathComponent("pending-audio/\(meetingId.uuidString)")
+        AccountStore.current
+            .appendingPathComponent("pending-audio/\(meetingId.uuidString)")
     }
 
     /// Segments left behind by a previous run (crash / force-quit) — so the
