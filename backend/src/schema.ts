@@ -1,4 +1,4 @@
-const KINDS = new Set(["bill", "receipt", "travel", "document", "note", "photo", "other"]);
+const KINDS = new Set(["bill", "receipt", "travel", "document", "note", "meeting", "photo", "other"]);
 const VALUE_TYPES = new Set(["text", "money", "date", "dateTime"]);
 
 function isObj(v: unknown): v is Record<string, unknown> {

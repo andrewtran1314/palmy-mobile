@@ -278,6 +278,7 @@ struct AskPalmyView: View {
         case .travel: return .travel
         case .document: return .docs
         case .note: return .notes
+        case .meeting: return .soundwave
         case .photo: return .photos
         case .other: return .docs
         }

@@ -12,7 +12,7 @@ import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
 import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
+import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -162,6 +162,59 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
   return body as Record<string, unknown>;
 }
 
+/// Meeting transcripts get their own prompt and, past ~12k chars, a
+/// hierarchical pass: per-chunk notes are condensed first, then summarized.
+const MEETING_CAP = 60_000;
+const MEETING_CHUNK = 8_000;
+const MEETING_DIRECT = 12_000;
+
+async function extractOutput(body: Record<string, unknown>,
+                             deps: HandlerDeps): Promise<unknown> {
+  const knownTags = Array.isArray(body.knownTags)
+    ? (body.knownTags as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 40)
+    : undefined;
+  if (body.source === "meeting") {
+    const text = String(body.text).slice(0, MEETING_CAP);
+    let notes = text;
+    if (text.length > MEETING_DIRECT) {
+      const chunks = splitTranscript(text, MEETING_CHUNK);
+      const parts: string[] = [];
+      for (const c of chunks) {
+        const part = await chatCompletion(deps.env, deps.fetch, [
+          { role: "system", content: MEETING_CHUNK_SYSTEM },
+          { role: "user", content: c },
+        ]) as { notes?: string } | null;
+        if (part && typeof part.notes === "string" && part.notes.trim()) {
+          parts.push(part.notes);
+        }
+      }
+      notes = parts.join("\n") || text.slice(0, MEETING_DIRECT);
+    }
+    return await chatCompletion(deps.env, deps.fetch, [
+      { role: "system", content: MEETING_SYSTEM },
+      { role: "user", content: JSON.stringify({ text: notes, locale: body.locale ?? "en", source: "meeting", knownTags }) },
+    ]);
+  }
+  return await chatCompletion(deps.env, deps.fetch, [
+    { role: "system", content: EXTRACT_SYSTEM },
+    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags }) },
+  ]);
+}
+
+/// Split on line boundaries so "[mm:ss]" segments stay whole.
+function splitTranscript(text: string, size: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const line of text.split("\n")) {
+    if (cur.length + line.length + 1 > size && cur) {
+      out.push(cur); cur = "";
+    }
+    cur = cur ? cur + "\n" + line : line;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | null): Promise<Response> {
   const body = await readJson(request);
   if (body instanceof Response) return body;
@@ -172,10 +225,7 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
     if (over) return over;
   }
 
-  const output = await chatCompletion(deps.env, deps.fetch, [
-    { role: "system", content: EXTRACT_SYSTEM },
-    { role: "user", content: JSON.stringify({ text: body.text, locale: body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags: Array.isArray(body.knownTags) ? (body.knownTags as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 40) : undefined }) },
-  ]);
+  const output = await extractOutput(body, deps);
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }

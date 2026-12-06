@@ -16,6 +16,8 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     var locale: Locale
     /// Top tags + distinctive title words biasing recognition.
     var contextualStrings: [String] = []
+    /// Muted input still runs the session but feeds it nothing.
+    var isMuted = false
 
     private let engine = AVAudioEngine()
     private var recognizer: SFSpeechRecognizer?
@@ -59,7 +61,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            guard let self else { return }
+            guard let self, !self.isMuted else { self?.level = 0; return }
             self.request?.append(buffer)
             if let channel = buffer.floatChannelData?[0] {
                 var sum: Float = 0

@@ -45,7 +45,7 @@ enum LibraryTypeFilter: Equatable, CaseIterable {
         case .bills: [.bill, .receipt]
         case .trips: [.travel]
         case .documents: [.document]
-        case .notes: [.note]
+        case .notes: [.note, .meeting]
         case .photos: [.photo, .other]
         }
     }

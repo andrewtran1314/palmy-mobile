@@ -1148,6 +1148,7 @@ struct LibraryView: View {
         case .travel: return String(localized: "Trip")
         case .document: return String(localized: "Document")
         case .note: return String(localized: "Note")
+        case .meeting: return String(localized: "Meeting")
         case .photo, .other: return String(localized: "Item")
         }
     }
@@ -1184,6 +1185,7 @@ struct LibraryView: View {
         case .travel: .travel
         case .document: .docs
         case .note: .notes
+        case .meeting: .soundwave
         case .photo, .other: .docs
         }
     }

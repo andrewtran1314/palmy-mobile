@@ -12,6 +12,9 @@ enum AppPrefs {
 
     /// Dictation locale identifier; "" = device primary language.
     static let dictationLocaleKey = "palmy.dictationLocale"
+    static var dictationLocale: String {
+        UserDefaults.standard.string(forKey: dictationLocaleKey) ?? ""
+    }
 
     /// Launch straight into the capture session when true.
     static let openCaptureKey = "palmy.openCaptureOnLaunch"
@@ -23,5 +26,11 @@ enum AppPrefs {
     static let renewalRemindDaysKey = "palmy.renewalRemindDays"
     static var renewalRemindDays: Int {
         UserDefaults.standard.object(forKey: renewalRemindDaysKey) as? Int ?? 3
+    }
+
+    /// Notetaker max recording length in minutes (30 / 60 / 120).
+    static let notetakerMaxMinutesKey = "palmy.notetakerMaxMinutes"
+    static var notetakerMaxMinutes: Int {
+        UserDefaults.standard.object(forKey: notetakerMaxMinutesKey) as? Int ?? 120
     }
 }

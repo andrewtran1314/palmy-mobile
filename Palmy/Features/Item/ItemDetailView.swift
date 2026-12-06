@@ -551,6 +551,7 @@ struct ItemDetailView: View {
         case .travel: return String(localized: "Travel")
         case .document: return String(localized: "Document")
         case .note: return String(localized: "Note")
+        case .meeting: return String(localized: "Meeting")
         case .photo: return String(localized: "Photo")
         case .other: return String(localized: "Item")
         }
@@ -612,7 +613,7 @@ struct ItemDetailView: View {
         case .photo: return .photos
         case .paste: return .paste
         case .share, .email: return .import
-        case .voice: return .mic
+        case .voice, .meeting: return .mic
         case .text: return .type
         }
     }

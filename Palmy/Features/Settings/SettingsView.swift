@@ -14,8 +14,10 @@ struct SettingsView: View {
     @State private var showLeaves = false
     @State private var showActionButton = false
     @State private var showDictation = false
+    @State private var showRecordingLength = false
 
     @AppStorage(AppPrefs.dictationLocaleKey) private var dictationLocale = ""
+    @AppStorage(AppPrefs.notetakerMaxMinutesKey) private var notetakerMax = 120
     @AppStorage(AppPrefs.openCaptureKey) private var openCapture = false
     @AppStorage(AppPrefs.renewalRemindDaysKey) private var renewalDays = 3
     @AppStorage(AppPrefs.reminderMinutesKey) private var reminderMinutes = 9 * 60
@@ -205,11 +207,32 @@ struct SettingsView: View {
 
     private var notetakerSection: some View {
         Section {
+            row(String(localized: "Maximum recording length"),
+                subtitle: String(localized: "Longer meetings are split and summarized"),
+                value: notetakerMaxLabel, chevron: true) {
+                showRecordingLength = true
+            }
             row(String(localized: "Coming soon"),
-                subtitle: String(localized: "Calendar, recording length, retention"))
+                subtitle: String(localized: "Calendar"))
             .foregroundStyle(PalmyTheme.fgMuted)
         } header: {
             Text("Notetaker")
+        }
+        .confirmationDialog("Maximum recording length",
+                            isPresented: $showRecordingLength,
+                            titleVisibility: .visible) {
+            Button(String(localized: "30 minutes")) { notetakerMax = 30 }
+            Button(String(localized: "1 hour")) { notetakerMax = 60 }
+            Button(String(localized: "2 hours")) { notetakerMax = 120 }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        }
+    }
+
+    private var notetakerMaxLabel: String {
+        switch notetakerMax {
+        case 30: return String(localized: "30 minutes")
+        case 60: return String(localized: "1 hour")
+        default: return String(localized: "2 hours")
         }
     }
 

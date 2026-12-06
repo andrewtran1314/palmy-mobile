@@ -110,7 +110,7 @@ final class ItemDetailViewModel {
 
     /// Voice takes store their length as a `durationSeconds` field — "0:18".
     var voiceDuration: String? {
-        guard item.source == .voice,
+        guard item.source == .voice || item.source == .meeting,
               let raw = fields.value("durationSeconds")?.value,
               let seconds = Int(raw) else { return nil }
         return String(format: "%d:%02d", seconds / 60, seconds % 60)

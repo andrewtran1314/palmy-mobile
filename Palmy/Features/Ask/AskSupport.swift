@@ -38,6 +38,8 @@ enum AnswerSummary {
         case (.travel, false): return String(localized: "trips")
         case (.document, true): return String(localized: "document")
         case (.document, false): return String(localized: "documents")
+        case (.meeting, true): return String(localized: "meeting")
+        case (.meeting, false): return String(localized: "meetings")
         case (.note, true): return String(localized: "note")
         case (.note, false): return String(localized: "notes")
         default: return count == 1 ? String(localized: "item") : String(localized: "items")
