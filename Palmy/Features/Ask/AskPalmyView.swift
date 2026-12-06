@@ -358,22 +358,12 @@ struct AskPalmyView: View {
                 .foregroundStyle(PalmyTheme.fg)
                 .submitLabel(.send)
                 .onSubmit { send(draft) }
-            Button {
+            ComposerActionButton(
+                hasText: !draft.isEmpty,
+                label: draft.isEmpty
+                    ? String(localized: "Hold to talk") : String(localized: "Send")) {
                 if !draft.isEmpty { send(draft) }
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(PalmyTheme.accent)
-                        .frame(width: 52, height: 52)
-                    if draft.isEmpty {
-                        PalmyIcon(.mic, size: 22).foregroundStyle(PalmyTheme.onAccent)
-                    } else {
-                        PalmyIcon(.send, size: 20).foregroundStyle(PalmyTheme.onAccent)
-                    }
-                }
             }
-            .buttonStyle(.plain)
-            .offset(y: -8) // raised 8pt above the pill's top edge
             .padding(.trailing, 6)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
