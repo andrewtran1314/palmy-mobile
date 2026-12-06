@@ -36,6 +36,8 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     private let capSeconds: TimeInterval = 300
     private var capTimer: Timer?
     private var interruptionObserver: NSObjectProtocol?
+    private var meterState = AudioLevelMeter()
+    private var publishTick = 0
 
     init(locale: Locale) {
         self.locale = locale
@@ -68,14 +70,21 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
             }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        meterState = AudioLevelMeter()
+        publishTick = 0
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            guard let self, !self.isMuted else { self?.level = 0; return }
-            self.request?.append(buffer)
-            if let channel = buffer.floatChannelData?[0] {
-                var sum: Float = 0
-                for i in 0..<Int(buffer.frameLength) { sum += abs(channel[i]) }
-                let avg = sum / max(Float(buffer.frameLength), 1)
-                DispatchQueue.main.async { self.level = min(avg * 8, 1) }
+            guard let self else { return }
+            var v: Float
+            if self.isMuted {
+                v = self.meterState.silence()
+            } else {
+                self.request?.append(buffer)
+                v = self.meterState.push(buffer)
+            }
+            // Publish on main at ~20 Hz (tap runs ~43 Hz).
+            self.publishTick += 1
+            if self.publishTick % 2 == 0 || v == 0 {
+                DispatchQueue.main.async { self.level = v }
             }
         }
         startTask(recognizer: recognizer)

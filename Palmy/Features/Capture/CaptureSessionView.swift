@@ -59,6 +59,11 @@ struct CaptureSessionView: View {
             saveButton
         }
         .background(PalmyTheme.bg)
+        // Voice-reactive glow while dictation listens (static under Reduce
+        // Motion; flat when the mic isn't live).
+        .background(vm?.listening == true
+                    ? AnyView(ListeningGlow(level: liveTranscriber.level))
+                    : AnyView(EmptyView()))
         .dismissKeyboardOnTap()
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScanner(
@@ -526,13 +531,19 @@ struct CaptureSessionView: View {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(PalmyTheme.accent)
                     .frame(width: 3,
-                           height: 6 + CGFloat(liveTranscriber.level) * 14
+                           height: 6 + CGFloat(sampleLevel(i)) * 14
                                     + CGFloat(i == 1 ? 4 : 0))
             }
         }
         .frame(height: 18)
-        .animation(.easeOut(duration: 0.15), value: liveTranscriber.level)
+        .animation(.easeOut(duration: 0.1), value: liveTranscriber.levels)
         .accessibilityHidden(true)
+    }
+
+    /// Rolling history → the 3 bars, newest on the right.
+    private func sampleLevel(_ i: Int) -> Float {
+        let levels = liveTranscriber.levels
+        return levels[max(0, levels.count - 3 + i)]
     }
 
     @State private var listenStart: Date?

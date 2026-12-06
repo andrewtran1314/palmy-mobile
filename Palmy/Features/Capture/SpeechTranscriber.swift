@@ -10,6 +10,8 @@ final class SpeechTranscriber {
     private(set) var finalText = ""
     private(set) var unfinalText = ""
     private(set) var level: Float = 0
+    /// Rolling 24-sample history of the smoothed mic level for the bars/glow.
+    private(set) var levels: [Float] = Array(repeating: 0, count: 24)
     private(set) var isRunning = false
     private(set) var recordedSeconds: Double = 0
     /// True once the per-take cap is 30 s away.
@@ -105,11 +107,13 @@ final class SpeechTranscriber {
         }
         e.start()
         // Cheap mirror: copy engine outputs into the @Observable surface.
-        mirrorTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        mirrorTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self, let engine = self.engine else { return }
             self.finalText = engine.finalText
             self.unfinalText = engine.unfinalText
             self.level = engine.level
+            self.levels.removeFirst()
+            self.levels.append(engine.level)
         }
     }
 
@@ -121,6 +125,8 @@ final class SpeechTranscriber {
                 self.finalText = words[...i].joined(separator: " ")
                 self.unfinalText = i + 1 < words.count ? words[i + 1] : ""
                 self.level = Float.random(in: 0.3...0.8)
+                self.levels.removeFirst()
+                self.levels.append(self.level)
                 i += 1
             } else {
                 self.unfinalText = ""
@@ -144,6 +150,7 @@ final class SpeechTranscriber {
         }
         engine = nil
         level = 0
+        levels = Array(repeating: 0, count: 24)
     }
 
     var transcript: String { (finalText + " " + unfinalText).trimmingCharacters(in: .whitespaces) }

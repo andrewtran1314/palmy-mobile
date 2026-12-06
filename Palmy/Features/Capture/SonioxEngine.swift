@@ -27,6 +27,7 @@ final class SonioxEngine: TranscriptionEngine {
     /// Max 5 minutes per take; warn 30 s before.
     private let capSeconds: TimeInterval = 300
     private var capTimer: Timer?
+    private var meterState = AudioLevelMeter()
 
     init(apiKey: String, languageHints: [String] = ["vi", "en"],
          contextTerms: [String] = []) {
@@ -133,15 +134,13 @@ final class SonioxEngine: TranscriptionEngine {
                                             sampleRate: 16000, channels: 1,
                                             interleaved: true) else { return }
         converter = AVAudioConverter(from: inFormat, to: outFormat)
+        meterState = AudioLevelMeter()
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
             guard let self else { return }
             self.send(pcm: self.convert(buffer))
-            if let ch = buffer.floatChannelData?[0] {
-                var sum: Float = 0
-                for i in 0..<Int(buffer.frameLength) { sum += abs(ch[i]) }
-                let avg = sum / max(Float(buffer.frameLength), 1)
-                DispatchQueue.main.async { self.level = min(avg * 8, 1) }
-            }
+            let v = self.meterState.push(buffer)
+            // 4096-frame buffers arrive ~11 Hz — publish every one.
+            DispatchQueue.main.async { self.level = v }
         }
         try? engine.start()
     }

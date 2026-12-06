@@ -44,10 +44,16 @@ struct MeetingLiveActivity: Widget {
                     buttons(ctx.state)
                 }
             } compactLeading: {
+                // Small app glyph hugging the island.
                 Image("palmy-mark")
                     .resizable()
                     .frame(width: 18, height: 18)
+                    .padding(3)
+                    .background(marigold.opacity(0.18),
+                                in: RoundedRectangle(cornerRadius: 6))
             } compactTrailing: {
+                // Tiny mic while recording, pause / check otherwise — no
+                // timer text here (it lives in expanded + Lock Screen).
                 if ctx.state.phase == "paused" {
                     Image(systemName: "pause.fill")
                         .font(.system(size: 10, weight: .bold))
@@ -57,13 +63,10 @@ struct MeetingLiveActivity: Widget {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(marigold)
                 } else {
-                    // Text(timerInterval:) grabs all width — pin it to a
-                    // "0:00:00"-sized monospaced frame hugging the island.
-                    elapsedText(ctx.state)
-                        .font(.system(size: 11).monospacedDigit())
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 52, alignment: .trailing)
-                        .lineLimit(1)
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(marigold)
+                        .symbolEffect(.pulse)
                 }
             } minimal: {
                 if ctx.state.phase == "paused" {
