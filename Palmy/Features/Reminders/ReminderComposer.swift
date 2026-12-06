@@ -101,6 +101,7 @@ struct ReminderComposerView: View {
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.top, PalmyTheme.Spacing.md)
             .background(PalmyTheme.bg)
+            .dismissKeyboardOnTap()
             .navigationTitle("New reminder")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

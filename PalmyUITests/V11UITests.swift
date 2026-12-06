@@ -161,6 +161,54 @@ final class V11UITests: XCTestCase {
         app.terminate()
     }
 
+    /// Tap-outside dismisses the keyboard without swallowing real controls:
+    /// Library search → Ask Palmy → focus field → tap empty area → keyboard
+    /// gone → a suggestion-chip tap still sends the question.
+    func testTapOutsideDismissesKeyboard() throws {
+        let app = launch(extra: demo)
+        app.buttons["Library"].firstMatch.tap()
+        let field = app.textFields["Search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("wifi")
+        // The "Ask Palmy" row sits at the very bottom of the results list.
+        app.swipeUp()
+        sleep(1)
+        let askRow = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Ask Palmy' OR label BEGINSWITH 'Hỏi Palmy'")).firstMatch
+        if !askRow.waitForExistence(timeout: 8) { shoot("kb-askrow-missing.png") }
+        XCTAssertTrue(askRow.exists)
+        askRow.tap()
+        // Ask Palmy sheet: focus the composer, keyboard shows.
+        let composer = app.textFields.matching(
+            NSPredicate(format: "placeholderValue CONTAINS 'Ask Palmy'")).firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // Tap a non-interactive area → keyboard dismisses.
+        app.staticTexts["What are you looking for?"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
+                      "tap outside should dismiss the keyboard")
+        // Interactive controls still work: suggestion chip sends.
+        let chip = app.buttons["What's due this week?"].firstMatch
+        if chip.waitForExistence(timeout: 5) {
+            chip.tap()
+            XCTAssertTrue(app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS 'due this week'"))
+                .firstMatch.waitForExistence(timeout: 8),
+                "chip tap should still send the question")
+        }
+        // A source card tap opens its item when an answer arrives.
+        let card = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch
+        if card.waitForExistence(timeout: 20) {
+            card.tap()
+            sleep(1)
+            shoot("keyboard-source-item-light.png")
+        }
+        app.terminate()
+    }
+
     func testMeetingDetail() throws {
         let transcript = "Budget review Mai will send the deck by Friday we agreed to ship the first version in January"
         let app = launch(extra: ["-PalmyOpenSection", "notetaker",

@@ -37,6 +37,7 @@ struct LibraryView: View {
             content
         }
         .background(PalmyTheme.bg)
+        .dismissKeyboardOnTap()
         .onAppear {
             if viewModel.focusSearch {
                 searchFocused = true

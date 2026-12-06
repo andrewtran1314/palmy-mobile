@@ -43,6 +43,7 @@ struct AskPalmyView: View {
                 }
             }
             .background(PalmyTheme.bg)
+            .dismissKeyboardOnTap()
             .navigationTitle("Ask Palmy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -147,6 +148,7 @@ struct AskPalmyView: View {
                 .padding(.horizontal, PalmyTheme.Spacing.lg)
                 .padding(.vertical, PalmyTheme.Spacing.md)
             }
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: vm.messages.count) { _, _ in
                 if let last = vm.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
             }

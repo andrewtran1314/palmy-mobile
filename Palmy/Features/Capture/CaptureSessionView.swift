@@ -59,6 +59,7 @@ struct CaptureSessionView: View {
             saveButton
         }
         .background(PalmyTheme.bg)
+        .dismissKeyboardOnTap()
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScanner(
                 onSave: { data in
@@ -215,6 +216,7 @@ struct CaptureSessionView: View {
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.vertical, 8)
             }
+            .scrollDismissesKeyboard(.interactively)
             .frame(maxHeight: .infinity)
         }
     }

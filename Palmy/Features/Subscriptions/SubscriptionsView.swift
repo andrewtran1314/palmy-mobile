@@ -330,6 +330,8 @@ struct SubscriptionForm: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .dismissKeyboardOnTap()
             .navigationTitle(existing == nil ? "Add renewal" : "Edit renewal")
             .confirmationDialog("Delete this renewal?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete renewal", role: .destructive) {

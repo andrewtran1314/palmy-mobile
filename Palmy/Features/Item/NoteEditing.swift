@@ -156,10 +156,12 @@ struct NoteEditSheet: View {
                     .foregroundStyle(PalmyTheme.fg)
                     .scrollContentBackground(.hidden)
                     .focused($bodyFocused)
+                    .scrollDismissesKeyboard(.interactively)
                     .padding(.horizontal, PalmyTheme.Spacing.lg - 5)
                     .frame(maxHeight: .infinity)
             }
             .background(PalmyTheme.bg)
+            .dismissKeyboardOnTap()
             .navigationTitle("Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -56,6 +56,7 @@ struct MeetingSetupSheet: View {
         }
         .padding(PalmyTheme.Spacing.lg)
         .background(PalmyTheme.bg)
+        .dismissKeyboardOnTap()
         .onAppear { title = defaultTitle }
     }
 
