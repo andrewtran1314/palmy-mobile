@@ -16,11 +16,18 @@ final class SettingsTests: XCTestCase {
             let strings = try XCTUnwrap(catalog?["strings"] as? [String: Any], rel)
             XCTAssertFalse(strings.isEmpty, rel)
             for (key, entry) in strings {
-                let vi = (entry as? [String: Any])?["localizations"]
-                    .flatMap { ($0 as? [String: Any])?["vi"] }
-                    .flatMap { ($0 as? [String: Any])?["stringUnit"] }
+                let loc = (entry as? [String: Any])?["localizations"]
+                    .flatMap { ($0 as? [String: Any])?["vi"] } as? [String: Any]
+                let flat = loc?["stringUnit"]
                     .flatMap { ($0 as? [String: Any])?["value"] } as? String
-                XCTAssertFalse(vi?.isEmpty ?? true,
+                // Plural keys carry their value inside variations.plural.
+                let plural = (loc?["variations"] as? [String: Any])?["plural"]
+                    .flatMap { $0 as? [String: Any] }?
+                    .values
+                    .contains { v in
+                        (((v as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String)?.isEmpty == false
+                    } ?? false
+                XCTAssertFalse((flat?.isEmpty ?? true) && !plural,
                                "\(rel): missing vi for \"\(key)\"")
             }
         }
