@@ -8,8 +8,8 @@ final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Senda
     var cancelled: [String] = []
 
     func pendingRequests() async -> [String] { pending }
-    func schedule(id: String, title: String, date: Date, timeZoneId: String) async throws {
-        scheduled.append((id, title, date))
+    func schedule(id: String, payload: NotificationPayload, date: Date, timeZoneId: String) async throws {
+        scheduled.append((id, payload.title, date))
         pending.append(id)
     }
     func cancel(ids: [String]) async {

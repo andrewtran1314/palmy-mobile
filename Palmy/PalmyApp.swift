@@ -7,6 +7,8 @@ struct PalmyApp: App {
     @State private var env = AppEnvironment()
 
     init() {
+        NotificationDelegate.shared.register()
+        NotificationDelegate.shared.env = env
         BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.palmy.app.refresh",
                                         using: nil) { task in
             Task {
@@ -36,6 +38,12 @@ struct PalmyApp: App {
                     Task { await env.startCloud() }
                     env.backfillExtracts()
                     env.advanceSubscriptions()
+                }
+                .onOpenURL { url in
+                    // palmy://notetaker from the Live Activity.
+                    if url.host == "notetaker" || url.path == "/notetaker" {
+                        NotificationCenter.default.post(name: .palmyOpenNotetaker, object: nil)
+                    }
                 }
         }
     }

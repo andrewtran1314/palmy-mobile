@@ -211,6 +211,13 @@ struct RootView: View {
             Task.detached { _ = await AttachmentImageMigration.run(db: env.db, filesDir: env.filesDir) }
         }
         .onAppear {
+            // Notification taps deep-link into the pushed screen.
+            NotificationDelegate.shared.onOpenItem = { id in detailItemId = id }
+            NotificationDelegate.shared.onOpenSubscription = { pushedScreen = .subscriptions }
+            NotificationCenter.default.addObserver(
+                forName: .palmyOpenNotetaker, object: nil, queue: .main) { _ in
+                    tab = .notetaker
+                }
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true

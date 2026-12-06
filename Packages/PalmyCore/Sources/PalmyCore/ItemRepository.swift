@@ -131,6 +131,30 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    public func meetingItems() throws -> [Item] {
+        try db.queue.read { d in
+            try Item.filter(Column("deletedAt") == nil && Column("kind") == ItemKind.meeting.rawValue)
+                .order(Column("createdAt").desc)
+                .fetchAll(d)
+        }
+    }
+
+    public func reminder(id: UUID) throws -> Reminder? {
+        try db.queue.read { d in
+            try Reminder
+                .filter(Column("id") == id && Column("deletedAt") == nil)
+                .fetchOne(d)
+        }
+    }
+
+    public func saveReminder(_ r: Reminder) throws {
+        try db.queue.write { d in
+            var x = r
+            x.updatedAt = Date()
+            try x.save(d)
+        }
+    }
+
     public func item(contentHash: String) throws -> Item? {
         try db.queue.read { db in
             try Item

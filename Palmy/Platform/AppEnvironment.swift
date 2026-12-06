@@ -155,7 +155,24 @@ public final class AppEnvironment {
                                                 clientKey: clientKey))
         capture = CaptureService(repo: repo, ocr: ocr, queue: queue,
                                  deviceId: token, filesDir: files)
-        notifications = NotificationAdapter(center: SystemNotificationCenter())
+        let repoRef = repo
+        notifications = NotificationAdapter(
+            center: SystemNotificationCenter(),
+            context: { r in
+                // Renewal reminders anchor on "sub:<uuid>"; bills/plain
+                // reminders may carry a linked item.
+                if let key = r.anchorFieldKey, key.hasPrefix("sub:"),
+                   let subId = UUID(uuidString: String(key.dropFirst(4))),
+                   let sub = (try? repoRef.subscriptions())?
+                       .first(where: { $0.id == subId }) {
+                    return ReminderContext(subscription: sub)
+                }
+                if let itemId = r.itemId, let item = try? repoRef.item(id: itemId) {
+                    let fields = (try? repoRef.fields(itemId: itemId)) ?? []
+                    return ReminderContext(item: item, fields: fields)
+                }
+                return ReminderContext()
+            })
 
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in

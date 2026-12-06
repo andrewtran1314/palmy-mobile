@@ -5,7 +5,8 @@ import PalmyCore
 /// Abstraction over UNUserNotificationCenter so tests can fake it.
 public protocol NotificationCenterProtocol: Sendable {
     func pendingRequests() async -> [String]           // identifiers
-    func schedule(id: String, title: String, date: Date, timeZoneId: String) async throws
+    func schedule(id: String, payload: NotificationPayload,
+                  date: Date, timeZoneId: String) async throws
     func cancel(ids: [String]) async
 }
 
@@ -17,11 +18,19 @@ public struct SystemNotificationCenter: NotificationCenterProtocol {
         await center.pendingNotificationRequests().map(\.identifier)
     }
 
-    public func schedule(id: String, title: String, date: Date, timeZoneId: String) async throws {
+    public func schedule(id: String, payload: NotificationPayload,
+                         date: Date, timeZoneId: String) async throws {
         let content = UNMutableNotificationContent()
-        content.title = "Palmy"
-        content.body = title
+        content.title = payload.title
+        content.body = payload.body
         content.sound = .default
+        content.threadIdentifier = payload.threadId
+        content.categoryIdentifier = payload.categoryId
+        content.interruptionLevel = payload.timeSensitive ? .timeSensitive : .active
+        var info: [String: Any] = ["reminderId": payload.reminderId.uuidString]
+        if let itemId = payload.itemId { info["itemId"] = itemId.uuidString }
+        if let subId = payload.subscriptionId { info["subId"] = subId.uuidString }
+        content.userInfo = info
         var cal = Calendar.current
         if let tz = TimeZone(identifier: timeZoneId) { cal.timeZone = tz }
         let trigger = UNCalendarNotificationTrigger(
@@ -35,14 +44,22 @@ public struct SystemNotificationCenter: NotificationCenterProtocol {
     }
 }
 
-/// Applies ReminderPlanner.plan to the notification center.
+/// Applies ReminderPlanner.plan to the notification center. `context` lazily
+/// resolves the linked item / subscription / fields for copy building.
 public struct NotificationAdapter: Sendable {
     let center: NotificationCenterProtocol
     let now: @Sendable () -> Date
+    let context: @Sendable (Reminder) -> ReminderContext
+    let locale: @Sendable () -> Locale
 
-    public init(center: NotificationCenterProtocol, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(center: NotificationCenterProtocol,
+                now: @escaping @Sendable () -> Date = Date.init,
+                context: @escaping @Sendable (Reminder) -> ReminderContext = { _ in ReminderContext() },
+                locale: @escaping @Sendable () -> Locale = { .current }) {
         self.center = center
         self.now = now
+        self.context = context
+        self.locale = locale
     }
 
     public func apply(reminders: [Reminder]) async {
@@ -51,7 +68,10 @@ public struct NotificationAdapter: Sendable {
         for reminder in plan.toSchedule {
             guard let fireAt = reminder.fireAt else { continue }
             let id = reminder.notificationId ?? reminder.id.uuidString
-            try? await center.schedule(id: id, title: reminder.title,
+            let payload = NotificationCopy.payload(
+                for: reminder, context: context(reminder),
+                now: now(), locale: locale())
+            try? await center.schedule(id: id, payload: payload,
                                        date: fireAt, timeZoneId: reminder.timeZoneId)
         }
         await center.cancel(ids: plan.toCancel)
