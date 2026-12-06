@@ -1,3 +1,4 @@
+import PalmyCore
 import SwiftUI
 
 /// Account drawer — 300pt, opened from the Palmy avatar or a left-edge drag.
@@ -19,9 +20,7 @@ struct DrawerView: View {
 
             usage
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    if !env.isPro { onNavigate(.paywall) }
-                }
+                .onTapGesture { onNavigate(.account) }
 
             VStack(spacing: 0) {
                 Button { onNavigate(.subscriptions) } label: {
@@ -162,20 +161,78 @@ struct DrawerView: View {
         return String(localized: "Backed up to Palmy Cloud")
     }
 
-    /// Weekly server meters (GET /v1/usage): AI reads & searches, voice.
-    /// Tapping opens the paywall while on Free.
+    /// Weekly server meters (GET /v1/usage, cached for offline): two thin
+    /// meters on Free with an Upgrade button; "Pro · Unlimited" on Pro.
+    /// Tapping the block opens Account.
     private var usage: some View {
         let u = env.usageStatus
-        let aiUsed = u?.ai.used ?? 0
-        let aiLimit = u?.ai.limit ?? 50
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("This week")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fg)
                 Spacer()
-                Text("\(aiUsed) of \(aiLimit)")
-                    .font(PalmyFont.footnote)
+                Text("Resets Monday")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            if env.isPro {
+                HStack(spacing: 8) {
+                    Text("Pro")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .background(PalmyTheme.accent, in: Capsule())
+                    Text("Unlimited")
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    Spacer()
+                }
+                .padding(.top, 2)
+            } else {
+                meter(label: "AI",
+                      value: "\(u?.ai.used ?? 0)/\(u?.ai.limit ?? 50)",
+                      fraction: Double(u?.ai.used ?? 0) / Double(max(1, u?.ai.limit ?? 50)))
+                meter(label: "Voice", value: voiceMeterText(u),
+                      fraction: u?.voiceFraction ?? 0)
+                Button { onNavigate(.paywall) } label: {
+                    Text("Upgrade to Pro")
+                        .font(PalmyFont.footnote.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.onAccent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.md)
+        .accessibilityElement(children: .combine)
+        .task { await env.refreshUsage() }
+    }
+
+    /// "640/1,500 words" or minutes — whichever limit is closer.
+    private func voiceMeterText(_ u: UsageStatus?) -> String {
+        guard let u else { return "0/1,500 \(String(localized: "words"))" }
+        let wordsF = Double(u.voice.words) / Double(max(1, u.voice.wordLimit))
+        let secsF = Double(u.voice.seconds) / Double(max(1, u.voice.secondLimit))
+        if wordsF >= secsF {
+            return "\(u.voice.words)/\(u.voice.wordLimit) \(String(localized: "words"))"
+        }
+        return "\(u.voice.seconds / 60)/\(u.voice.secondLimit / 60) min"
+    }
+
+    private func meter(label: LocalizedStringKey, value: String, fraction: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Spacer()
+                Text(value)
+                    .font(PalmyFont.caption)
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .tabular()
             }
@@ -183,24 +240,11 @@ struct DrawerView: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(PalmyTheme.border)
                     Capsule().fill(PalmyTheme.accent)
-                        .frame(width: geo.size.width * min(1, CGFloat(aiUsed) / CGFloat(max(1, aiLimit))))
+                        .frame(width: geo.size.width * min(1, CGFloat(max(0, fraction))))
                 }
             }
             .frame(height: 4)
-            HStack {
-                Text("Voice")
-                    .font(PalmyFont.caption)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                Spacer()
-                Text("\(u?.voice.seconds ?? 0 / 60) min")
-                    .font(PalmyFont.caption)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                    .tabular()
-            }
         }
-        .padding(.horizontal, PalmyTheme.Spacing.md)
-        .accessibilityElement(children: .combine)
-        .task { await env.refreshUsage() }
     }
 
     private func row(_ screen: RootView.PushedScreen, icon: PalmyIconName,
