@@ -11,6 +11,9 @@ final class SyncEngineTests: XCTestCase {
         var pulls = 0
         var uploads: [(id: String, thumb: Bool, bytes: Int)] = []
         var failWith: SyncError?
+        var failingUploads: Set<String> = []
+        var failDownloads = false
+        var downloadBytes = Data([0xDE, 0xAD])
 
         func push(_ records: [SyncedRecord]) async throws -> PushReply {
             if let failWith { throw failWith }
@@ -25,10 +28,12 @@ final class SyncEngineTests: XCTestCase {
         }
         func putFile(attachmentId: String, thumb: Bool, data: Data,
                      mime: String, sha256: String) async throws {
+            if failingUploads.contains(attachmentId) { throw SyncError.http(413) }
             uploads.append((attachmentId, thumb, data.count))
         }
         func getFile(attachmentId: String, thumb: Bool) async throws -> Data {
-            Data([0xDE, 0xAD])
+            if failDownloads { throw SyncError.http(404) }
+            return downloadBytes
         }
     }
 
@@ -290,5 +295,82 @@ final class SyncEngineTests: XCTestCase {
         try await db.queue.write { d in try Self.item().insert(d) }
         _ = try? await engine.sync()
         XCTAssertTrue(flag.value)
+    }
+
+    // MARK: - file transfer
+
+    /// Writes `data` under `<filesDir>/<itemId>/<name>` and returns the
+    /// matching attachment row.
+    private func writeAttachment(name: String, itemId: UUID, filesDir: URL,
+                                 remoteKey: String? = nil,
+                                 data: Data = Data("x".utf8)) throws -> Attachment {
+        let dir = filesDir.appendingPathComponent(itemId.uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: dir.appendingPathComponent(name))
+        return Attachment(id: UUID(), createdAt: Date(), updatedAt: Date(),
+                          deletedAt: nil, deviceId: "dev", itemId: itemId,
+                          localPath: "\(itemId.uuidString)/\(name)",
+                          mime: "application/pdf", byteSize: data.count,
+                          sha256: "", pageIndex: -1,
+                          thumbnailPath: nil, remoteKey: remoteKey)
+    }
+
+    func testUploadFailureSkipsOnlyThatFile() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        let itemId = UUID()
+        let bad = try writeAttachment(name: "bad.pdf", itemId: itemId, filesDir: filesDir)
+        let good = try writeAttachment(name: "good.pdf", itemId: itemId, filesDir: filesDir)
+        t.failingUploads = [bad.id.uuidString]
+        try await db.queue.write { d in try bad.insert(d); try good.insert(d) }
+
+        _ = try? await engine.sync()
+        XCTAssertEqual(t.uploads.map(\.id), [good.id.uuidString],
+                       "one failing upload must not block the rest")
+
+        let goodKey = try await db.queue.read { d in
+            try String.fetchOne(d, sql: "SELECT remoteKey FROM attachment WHERE id = ?",
+                                arguments: [good.id])
+        }
+        let badKey = try await db.queue.read { d in
+            try String.fetchOne(d, sql: "SELECT remoteKey FROM attachment WHERE id = ?",
+                                arguments: [bad.id])
+        }
+        XCTAssertEqual(goodKey, good.id.uuidString)
+        XCTAssertNil(badKey, "failed upload leaves remoteKey nil for the next cycle")
+    }
+
+    func testDownloadFileCachesAtAttachmentPath() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        t.downloadBytes = Data(repeating: 1, count: 100)
+        let a = try writeAttachment(name: "-1.pdf", itemId: UUID(), filesDir: filesDir,
+                                    remoteKey: "key")
+        try await db.queue.write { d in try a.insert(d) }
+        // Cloud-only: local file absent.
+        try FileManager.default.removeItem(at: a.fileURL(filesDir: filesDir))
+
+        final class Box: @unchecked Sendable { var n: Int64 = 0 }
+        let box = Box()
+        let url = try await engine.downloadFile(for: a) { n in box.n = n }
+
+        XCTAssertEqual(url, a.fileURL(filesDir: filesDir))
+        XCTAssertEqual(try Data(contentsOf: url), t.downloadBytes)
+        XCTAssertEqual(box.n, 100, "progress reports bytes received")
+    }
+
+    func testDownloadFailureLeavesNoPartialFile() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        t.failDownloads = true
+        let a = try writeAttachment(name: "-1.pdf", itemId: UUID(), filesDir: filesDir,
+                                    remoteKey: "key")
+        try await db.queue.write { d in try a.insert(d) }
+        try FileManager.default.removeItem(at: a.fileURL(filesDir: filesDir))
+
+        do {
+            _ = try await engine.downloadFile(for: a)
+            XCTFail("expected the download to throw")
+        } catch {}
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: a.fileURL(filesDir: filesDir).path),
+            "no partial file is left behind")
     }
 }

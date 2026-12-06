@@ -396,6 +396,9 @@ struct RootView: View {
             }
         }
         if args.contains("-PalmyOpenDrawer") { openDrawer() }
+        if let i = args.firstIndex(of: "-PalmyIngestPDF"), args.indices.contains(i + 1) {
+            Task { _ = try? await env.capture.ingestPDF(URL(fileURLWithPath: args[i + 1])) }
+        }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
         if args.contains("-PalmyNotifDemo") { scheduleNotifDemo() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {

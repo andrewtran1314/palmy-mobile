@@ -81,4 +81,39 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         try check(res)
         return data
     }
+
+    /// Streaming variant — writes chunks to `dest` and reports bytes received
+    /// so viewers can show determinate progress.
+    func getFile(attachmentId: String, thumb: Bool, to dest: URL,
+                 progress: (@Sendable (Int64) -> Void)?) async throws {
+        let req = request("/v1/files/\(attachmentId)\(thumb ? "/thumb" : "")",
+                          method: "GET")
+        let (bytes, res) = try await session.bytes(for: req)
+        try check(res)
+        FileManager.default.createFile(atPath: dest.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: dest)
+        var received: Int64 = 0
+        do {
+            var buffer = Data()
+            buffer.reserveCapacity(1 << 16)
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= (1 << 16) {
+                    try handle.write(contentsOf: buffer)
+                    received += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    progress?(received)
+                }
+            }
+            if !buffer.isEmpty {
+                try handle.write(contentsOf: buffer)
+                received += Int64(buffer.count)
+            }
+        } catch {
+            try? handle.close()
+            throw error
+        }
+        try handle.close()
+        progress?(received)
+    }
 }

@@ -46,6 +46,20 @@ public protocol SyncTransport: Sendable {
     func putFile(attachmentId: String, thumb: Bool, data: Data,
                  mime: String, sha256: String) async throws
     func getFile(attachmentId: String, thumb: Bool) async throws -> Data
+    /// Streams the file to `dest`, reporting bytes received. Partial files
+    /// are the caller's to remove on failure.
+    func getFile(attachmentId: String, thumb: Bool, to dest: URL,
+                 progress: (@Sendable (Int64) -> Void)?) async throws
+}
+
+public extension SyncTransport {
+    /// Whole-body fallback for transports without streaming support.
+    func getFile(attachmentId: String, thumb: Bool, to dest: URL,
+                 progress: (@Sendable (Int64) -> Void)?) async throws {
+        let data = try await getFile(attachmentId: attachmentId, thumb: thumb)
+        try data.write(to: dest)
+        progress?(Int64(data.count))
+    }
 }
 
 public enum SyncError: Error, Equatable {
@@ -315,34 +329,48 @@ public actor SyncEngine {
                 .filter(Column("deletedAt") == nil && Column("remoteKey") == nil)
                 .fetchAll(d)
         }
+        var firstError: Error?
         for a in pending {
-            let url = a.fileURL(filesDir: filesDir)
-            guard let data = try? Data(contentsOf: url) else { continue }
-            try await transport.putFile(attachmentId: a.id.uuidString, thumb: false,
-                                        data: data, mime: a.mime, sha256: a.sha256)
-            if let thumbURL = a.thumbURL(filesDir: filesDir),
-               let tdata = try? Data(contentsOf: thumbURL) {
-                try await transport.putFile(attachmentId: a.id.uuidString, thumb: true,
-                                            data: tdata, mime: "image/jpeg",
-                                            sha256: Self.sha256Hex(tdata))
+            do {
+                let url = a.fileURL(filesDir: filesDir)
+                guard let data = try? Data(contentsOf: url) else { continue }
+                try await transport.putFile(attachmentId: a.id.uuidString, thumb: false,
+                                            data: data, mime: a.mime, sha256: a.sha256)
+                if let thumbURL = a.thumbURL(filesDir: filesDir),
+                   let tdata = try? Data(contentsOf: thumbURL) {
+                    try await transport.putFile(attachmentId: a.id.uuidString, thumb: true,
+                                                data: tdata, mime: "image/jpeg",
+                                                sha256: Self.sha256Hex(tdata))
+                }
+                var copy = a
+                copy.remoteKey = a.id.uuidString
+                copy.updatedAt = now()
+                let snapshot = copy
+                try await db.queue.write { d in try snapshot.update(d) }
+            } catch {
+                // One bad file must not block the rest — retry next cycle.
+                if firstError == nil { firstError = error }
             }
-            var copy = a
-            copy.remoteKey = a.id.uuidString
-            copy.updatedAt = now()
-            let snapshot = copy
-            try await db.queue.write { d in try snapshot.update(d) }
         }
+        if let firstError { throw firstError }
     }
 
     /// Lazy full-file download — viewers call this when the file isn't local.
-    public func downloadFile(for a: Attachment) async throws -> URL {
+    /// `progress` reports bytes received; partial files are removed on failure.
+    public func downloadFile(for a: Attachment,
+                             progress: (@Sendable (Int64) -> Void)? = nil) async throws -> URL {
         let key = a.remoteKey ?? a.id.uuidString
         let url = a.fileURL(filesDir: filesDir)
         if FileManager.default.fileExists(atPath: url.path) { return url }
-        let data = try await transport.getFile(attachmentId: key, thumb: false)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url)
+        do {
+            try await transport.getFile(attachmentId: key, thumb: false,
+                                        to: url, progress: progress)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
         return url
     }
 

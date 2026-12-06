@@ -535,12 +535,14 @@ public final class AppEnvironment {
     }
 
     /// Resolves an attachment to a local file URL, downloading lazily when
-    /// the binary only exists in the cloud. Used by the viewers.
-    public func attachmentFileURL(_ a: Attachment) async throws -> URL {
+    /// the binary only exists in the cloud. Used by the viewers. Throws when
+    /// the file can't be fetched (signed out, offline, missing remotely).
+    public func attachmentFileURL(_ a: Attachment,
+                                  progress: (@Sendable (Int64) -> Void)? = nil) async throws -> URL {
         let url = a.fileURL(filesDir: filesDir)
         if FileManager.default.fileExists(atPath: url.path) { return url }
-        guard let engine = syncEngine else { return url }
-        return try await engine.downloadFile(for: a)
+        guard let engine = syncEngine else { throw SyncError.sessionInvalid }
+        return try await engine.downloadFile(for: a, progress: progress)
     }
 }
 

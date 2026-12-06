@@ -1356,6 +1356,28 @@
         }
       }
     },
+    "Couldn't download the file": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tải được tệp"
+          }
+        }
+      }
+    },
+    "Couldn't open this PDF": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không mở được tệp PDF này"
+          }
+        }
+      }
+    },
     "Couldn't reach Palmy — pick a time.": {
       "localizations": {
         "vi": {
@@ -1810,6 +1832,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xong"
+          }
+        }
+      }
+    },
+    "Download timed out": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hết thời gian tải xuống"
+          }
+        }
+      }
+    },
+    "Downloading %@ of %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tải %@ / %@"
+          }
+        }
+      }
+    },
+    "Downloading…": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tải…"
           }
         }
       }
@@ -4156,6 +4211,17 @@
         }
       }
     },
+    "Retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại"
+          }
+        }
+      }
+    },
     "Retry reading": {
       "localizations": {
         "vi": {
@@ -4565,6 +4631,17 @@
         }
       }
     },
+    "Sign in to download this file": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập để tải tệp này"
+          }
+        }
+      }
+    },
     "Sign out": {
       "extractionState": "manual",
       "localizations": {
@@ -4943,6 +5020,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Văn bản bạn lưu được gửi tới AI để Palmy đọc."
+          }
+        }
+      }
+    },
+    "This file isn't in the cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp này chưa có trên đám mây"
           }
         }
       }
@@ -5665,6 +5753,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn đã xong hết"
+          }
+        }
+      }
+    },
+    "You're offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang ngoại tuyến"
           }
         }
       }

@@ -14,9 +14,11 @@ struct ItemDetailView: View {
     }
 
     @State private var editingField: ExtractedField?
-    @State private var showViewer = false
-    @State private var viewerIndex = 0
-    @State private var viewerPDF = false
+    /// `fullScreenCover(item:)` so the attachment/open-PDF choice is captured
+    /// atomically with the presentation — the `isPresented:` variant can
+    /// evaluate the cover early and freeze a stale `viewerPDF = false`,
+    /// leaving an empty page viewer spinning forever.
+    @State private var viewer: ViewerRequest?
     @State private var confirmDelete = false
     @State private var remindSheet = false
     @State private var showAddDate = false
@@ -83,13 +85,14 @@ struct ItemDetailView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showViewer) {
+        .fullScreenCover(item: $viewer) { v in
             AttachmentViewer(pages: viewModel.pageAttachments,
                              pdf: viewModel.pdfAttachment,
                              filesDir: env.filesDir,
-                             startIndex: viewerIndex,
-                             openPDF: viewerPDF,
-                             download: { try await env.attachmentFileURL($0) })
+                             startIndex: v.index,
+                             openPDF: v.openPDF,
+                             download: { a, progress in
+                                 try await env.attachmentFileURL(a, progress: progress) })
         }
         .sheet(isPresented: $remindSheet) {
             RemindMeSheet(
@@ -161,8 +164,7 @@ struct ItemDetailView: View {
                 remindSheet = true
             }
             if args.contains("-PalmyOpenViewer") {
-                viewerPDF = args.contains("-PalmyOpenPDF")
-                showViewer = true
+                viewer = ViewerRequest(openPDF: args.contains("-PalmyOpenPDF"))
             }
             #endif
         }
@@ -495,16 +497,19 @@ struct ItemDetailView: View {
         }
     }
 
+    private struct ViewerRequest: Identifiable {
+        let id = UUID()
+        var index = 0
+        var openPDF = false
+    }
+
     private func openViewer(index: Int) {
-        viewerIndex = index
-        viewerPDF = false
-        showViewer = true
+        viewer = ViewerRequest(index: index)
     }
 
     @ViewBuilder private func pdfTile(_ pdf: Attachment, labelled: Bool = false) -> some View {
         Button {
-            viewerPDF = true
-            showViewer = true
+            viewer = ViewerRequest(openPDF: true)
         } label: {
             VStack(spacing: 4) {
                 tile(pdf, badge: "PDF", badgeIsAccent: true)
