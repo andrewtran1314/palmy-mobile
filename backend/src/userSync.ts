@@ -3,6 +3,7 @@
 
 import { jsonError } from "./auth";
 import { AuthError, verifyGoogleIdToken } from "./googleAuth";
+import { verifyAppleIdToken } from "./appleAuth";
 import { retryAfterSeconds, utcDay } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import type { SyncStore, PushRecord } from "./syncStore";
@@ -115,23 +116,8 @@ export async function authGoogle(request: Request, deps: UserDeps): Promise<Resp
   }
 
   const now = Date.now();
-  // Identity → user (upsert on provider+subject).
-  const identity = await deps.env.DB
-    .prepare("SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?")
-    .bind(claims.sub)
-    .first<{ user_id: string }>();
-  let userId = identity?.user_id;
-  if (!userId) {
-    userId = crypto.randomUUID();
-    await deps.env.DB.batch([
-      deps.env.DB.prepare(
-        "INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(userId, claims.email ?? null, claims.name ?? null, now),
-      deps.env.DB.prepare(
-        "INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES ('google', ?, ?, ?, ?)"
-      ).bind(claims.sub, userId, claims.email ?? null, now),
-    ]);
-  }
+  let userId = await linkOrCreateUser(deps.env, "google", claims.sub,
+                                      claims.email ?? null, claims.name ?? null, now);
 
   const token = newSessionToken();
   const hash = await sha256Hex(token);
@@ -142,6 +128,92 @@ export async function authGoogle(request: Request, deps: UserDeps): Promise<Resp
     .bind(hash, userId, deviceId, now, now + SESSION_TTL_MS)
     .run();
   // Fold the device subject's current-week usage into the user subject.
+  await mergeDeviceUsage(
+    deps.env, deviceId ?? request.headers.get("X-Device-Token"), userId,
+    request.headers.get("X-Time-Zone"), deps.now);
+  const user = await deps.env.DB
+    .prepare("SELECT id, email, name FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ id: string; email: string | null; name: string | null }>();
+  return Response.json({ sessionToken: token, user });
+}
+
+/// Identity → user for Google/Apple. Provider+subject hit returns the user;
+/// a verified email matching an existing identity links to that user
+/// (e.g. a password account upgrading to OAuth); otherwise a new user.
+async function linkOrCreateUser(env: Env, provider: string, subject: string,
+                                email: string | null, name: string | null,
+                                now: number): Promise<string> {
+  const identity = await env.DB
+    .prepare("SELECT user_id FROM identities WHERE provider = ? AND subject = ?")
+    .bind(provider, subject)
+    .first<{ user_id: string }>();
+  if (identity) return identity.user_id;
+
+  const emailLower = email?.trim().toLowerCase() || null;
+  let userId: string | undefined;
+  if (emailLower) {
+    const byEmail = await env.DB
+      .prepare("SELECT user_id FROM identities WHERE lower(email) = ? LIMIT 1")
+      .bind(emailLower)
+      .first<{ user_id: string }>();
+    userId = byEmail?.user_id;
+  }
+  if (!userId) {
+    userId = crypto.randomUUID();
+    // OAuth emails are provider-verified → the user row is verified.
+    await env.DB.prepare(
+      "INSERT INTO users (id, email, name, created_at, email_verified) VALUES (?, ?, ?, ?, 1)"
+    ).bind(userId, email, name, now).run();
+  } else if (email && name) {
+    await env.DB.prepare("UPDATE users SET name = ? WHERE id = ? AND (name IS NULL OR name = '')")
+      .bind(name, userId).run();
+  }
+  await env.DB.prepare(
+    "INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)"
+  ).bind(provider, subject, userId, email, now).run();
+  return userId;
+}
+
+/// POST /v1/auth/apple {identityToken, nonce, name?}
+/// Apple-verified sign-in; first-time names come from the credential.
+export async function authApple(request: Request, deps: UserDeps): Promise<Response> {
+  let body: { identityToken?: unknown; nonce?: unknown; name?: unknown; deviceId?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  if (typeof body.identityToken !== "string" || !body.identityToken) {
+    return jsonError(400, "missing_identity_token");
+  }
+  if (typeof body.nonce !== "string" || !body.nonce) return jsonError(400, "missing_nonce");
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId : null;
+
+  let claims;
+  try {
+    claims = await verifyAppleIdToken(body.identityToken, body.nonce,
+                                      { fetch: deps.fetchFn });
+  } catch (e) {
+    if (e instanceof AuthError) return jsonError(401, e.code);
+    throw e;
+  }
+
+  const name = typeof body.name === "string" && body.name.trim()
+    ? body.name.trim().slice(0, 120) : null;
+  const email = typeof claims.email === "string" ? claims.email : null;
+  const now = Date.now();
+  const userId = await linkOrCreateUser(deps.env, "apple", claims.sub,
+                                        email, name, now);
+
+  const token = newSessionToken();
+  const hash = await sha256Hex(token);
+  await deps.env.DB
+    .prepare(
+      "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
+    )
+    .bind(hash, userId, deviceId, now, now + SESSION_TTL_MS)
+    .run();
   await mergeDeviceUsage(
     deps.env, deviceId ?? request.headers.get("X-Device-Token"), userId,
     request.headers.get("X-Time-Zone"), deps.now);

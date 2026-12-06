@@ -106,6 +106,8 @@ export function weekInfo(now: Date, tz: string): WeekInfo {
 export interface Subject {
   subject: string; // "user:<id>" or "device:<token>"
   userId: string | null;
+  /// Password accounts before verification get the anonymous AI cap.
+  unverified?: boolean;
 }
 
 /// `user:<id>` when the request carries a valid session, else
@@ -118,11 +120,13 @@ export async function resolveSubject(request: Request, env: Env): Promise<Subjec
     const dig = await crypto.subtle.digest("SHA-256", enc.encode(token));
     const hash = [...new Uint8Array(dig)].map((b) => b.toString(16).padStart(2, "0")).join("");
     const row = await env.DB
-      .prepare("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?")
+      .prepare("SELECT s.user_id, s.expires_at, u.email_verified FROM sessions s " +
+               "JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?")
       .bind(hash)
-      .first<{ user_id: string; expires_at: number }>();
+      .first<{ user_id: string; expires_at: number; email_verified: number }>();
     if (row && row.expires_at > Date.now()) {
-      return { subject: `user:${row.user_id}`, userId: row.user_id };
+      return { subject: `user:${row.user_id}`, userId: row.user_id,
+               unverified: row.email_verified === 0 };
     }
   }
   return { subject: `device:${request.headers.get("X-Device-Token") ?? ""}`, userId: null };
@@ -225,7 +229,8 @@ export async function usageGate(request: Request, env: Env, now: () => Date): Pr
 /// Anonymous (device) subjects are capped at ANON_AI_LIMIT regardless of plan.
 export async function countAi(gate: UsageGate): Promise<Response | null> {
   const row = await addUsage(gate.env, gate.subject.subject, gate.info.week, 1, 0, 0);
-  const limit = gate.subject.userId ? PLAN_LIMITS[gate.plan.tier].ai : ANON_AI_LIMIT;
+  const limit = gate.subject.userId && !gate.subject.unverified
+    ? PLAN_LIMITS[gate.plan.tier].ai : ANON_AI_LIMIT;
   if (effectiveAi(row) > limit) {
     return quotaError("ai", gate.info.resetsAt);
   }

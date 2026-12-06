@@ -16,9 +16,10 @@ import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTE
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
-  authGoogle, authLogout, deleteAccount, fileGet, filePut, filesStatus, me,
-  parseFilePath, purgeTombstones, syncPull, syncPush,
+  authApple, authGoogle, authLogout, deleteAccount, fileGet, filePut,
+  filesStatus, me, parseFilePath, purgeTombstones, syncPull, syncPush,
 } from "./userSync";
+import { passwordLogin, passwordSignup } from "./passwordAuth";
 import { expireFiles } from "./retention";
 import { chargeHalfAi } from "./usage";
 import type { UserDeps } from "./userSync";
@@ -61,6 +62,15 @@ export function createHandler(deps: HandlerDeps) {
       // ---- account + sync + files (session auth) ----
       if (path === "/v1/auth/google" && request.method === "POST") {
         return authGoogle(request, userDeps);
+      }
+      if (path === "/v1/auth/apple" && request.method === "POST") {
+        return authApple(request, userDeps);
+      }
+      if (path === "/v1/auth/password/signup" && request.method === "POST") {
+        return passwordSignup(request, userDeps);
+      }
+      if (path === "/v1/auth/password/login" && request.method === "POST") {
+        return passwordLogin(request, userDeps);
       }
       if (path === "/v1/plan/refresh" && request.method === "POST") {
         return planRefresh(request, deps.env);

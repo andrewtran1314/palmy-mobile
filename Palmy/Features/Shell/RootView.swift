@@ -43,6 +43,20 @@ struct RootView: View {
     /// minimized recording keeps running across tabs and pushed screens.
     @State private var meetingSession = MeetingSession()
 
+    /// DEBUG: screenshot/UITest launches pass -PalmyNoOnboarding or
+    /// -PalmyNoAuthGate; unit tests carry XCTestConfigurationFilePath.
+    /// Release always gates.
+    static func authGateSkipped() -> Bool {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("-PalmyNoAuthGate")
+            || args.contains("-PalmyNoOnboarding")
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        #else
+        return false
+        #endif
+    }
+
     var body: some View {
         ZStack(alignment: .leading) {
             // section content
@@ -165,6 +179,13 @@ struct RootView: View {
                 onboarded = true
                 showOnboarding = false
             }
+        }
+        // Sign-in gate: required after onboarding until an account exists.
+        // Sign-out drops back here; local data stays on the phone.
+        .fullScreenCover(isPresented: Binding(
+            get: { onboarded && env.cloudUser == nil && !Self.authGateSkipped() },
+            set: { _ in })) {
+            AccountGateView()
         }
         .fullScreenCover(isPresented: $showAsk) {
             AskPalmyView(contextMessage: askContext,

@@ -61,6 +61,10 @@
 	<string>$(PALMY_RC_ENTITLEMENT)</string>
 	<key>PalmyRevenueCatKey</key>
 	<string>$(PALMY_RC_KEY)</string>
+	<key>PalmyTestEmail</key>
+	<string>$(PALMY_TEST_EMAIL)</string>
+	<key>PalmyTestPassword</key>
+	<string>$(PALMY_TEST_PASSWORD)</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>BeVietnamPro-Regular.ttf</string>

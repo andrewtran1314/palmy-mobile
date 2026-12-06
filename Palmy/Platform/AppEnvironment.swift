@@ -258,6 +258,16 @@ public final class AppEnvironment {
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
             Keychain.setSessionToken(ProcessInfo.processInfo.arguments[idx + 1])
         }
+        // -PalmyTestLogin: auto sign-in with the Local.xcconfig test account
+        // (App Review demo account). Compiled out of Release.
+        if ProcessInfo.processInfo.arguments.contains("-PalmyTestLogin"),
+           Keychain.sessionToken == nil {
+            let email = Bundle.main.object(forInfoDictionaryKey: "PalmyTestEmail") as? String ?? ""
+            let password = Bundle.main.object(forInfoDictionaryKey: "PalmyTestPassword") as? String ?? ""
+            if !email.isEmpty, !password.isEmpty {
+                try? await signInWithPassword(email: email, password: password)
+            }
+        }
         #endif
         guard Keychain.sessionToken != nil else { return }
         if syncEngine == nil { syncEngine = makeEngine() }
@@ -287,6 +297,7 @@ public final class AppEnvironment {
         }
         startDirtyObserver()
         scheduleSync(after: 0)
+        await checkAppleCredential()
     }
 
     @MainActor
@@ -296,14 +307,107 @@ public final class AppEnvironment {
                                                    proxyURL: proxyBase,
                                                    clientKey: clientKey,
                                                    deviceID: deviceId)
-        Keychain.setSessionToken(result.sessionToken)
-        cloudUser = CloudUser(id: result.userId, email: result.email, name: result.name)
+        await acceptSession(token: result.sessionToken, userId: result.userId,
+                            email: result.email, name: result.name)
+    }
+
+    /// Shared session finish for every provider.
+    @MainActor
+    private func acceptSession(token: String, userId: String,
+                               email: String, name: String?) async {
+        Keychain.setSessionToken(token)
+        cloudUser = CloudUser(id: userId, email: email, name: name)
         if revenueCatAvailable {
-            _ = try? await Purchases.shared.logIn(result.userId)
+            _ = try? await Purchases.shared.logIn(userId)
         }
         syncEngine = makeEngine()
         startDirtyObserver()
-        scheduleSync(after: 0)  // full push or pull happens naturally
+        scheduleSync(after: 0)
+    }
+
+    public enum SignInError: LocalizedError {
+        case appleCancelled
+        case server(String)
+        public var errorDescription: String? {
+            switch self {
+            case .appleCancelled: return nil
+            case .server(let code):
+                switch code {
+                case "invalid_credentials": return String(localized: "Wrong email or password.")
+                case "email_in_use": return String(localized: "An account already uses this email — sign in instead.")
+                case "invalid_email": return String(localized: "That doesn't look like an email address.")
+                case "password_too_short": return String(localized: "Password needs at least 8 characters.")
+                case "password_too_common": return String(localized: "That password is too common — pick something less guessable.")
+                case "rate_limited": return String(localized: "Too many attempts — try again a bit later.")
+                default: return String(localized: "Sign-in failed — try again.")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    public func signInWithApple(credential: AppleSignIn.Credential) async throws {
+        let (token, userId, email, name) = try await AppleSignIn.exchange(
+            credential: credential, proxyURL: proxyBase, clientKey: clientKey,
+            deviceID: deviceId, timeZone: TimeZone.current.identifier)
+        UserDefaults.standard.set(userId, forKey: "palmy.appleUserId")
+        await acceptSession(token: token, userId: userId, email: email, name: name)
+    }
+
+    private struct PasswordReply: Decodable {
+        struct User: Decodable { let id: String; let email: String; let name: String? }
+        let sessionToken: String
+        let user: User
+    }
+
+    /// POST /v1/auth/password/{signup,login} — same session shape as OAuth.
+    @MainActor
+    private func passwordCall(_ path: String, email: String,
+                              password: String, name: String?) async throws {
+        var req = URLRequest(url: proxyBase.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
+        if let key = clientKey, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+        }
+        var body: [String: String] = ["email": email, "password": password, "deviceId": deviceId]
+        if let name { body["name"] = name }
+        req.httpBody = try JSONEncoder().encode(body)
+        let (data, res) = try await URLSession.shared.data(for: req)
+        guard let http = res as? HTTPURLResponse, http.statusCode == 200,
+              let auth = try? JSONDecoder().decode(PasswordReply.self, from: data)
+        else {
+            let code = ((try? JSONDecoder().decode([String: String].self, from: data))?["error"]) ?? "bad_auth_response"
+            throw SignInError.server(code)
+        }
+        await acceptSession(token: auth.sessionToken, userId: auth.user.id,
+                      email: auth.user.email, name: auth.user.name)
+    }
+
+    @MainActor
+    public func signInWithPassword(email: String, password: String) async throws {
+        try await passwordCall("/v1/auth/password/login", email: email,
+                               password: password, name: nil)
+    }
+
+    @MainActor
+    public func signUpWithPassword(email: String, password: String,
+                                   name: String?) async throws {
+        try await passwordCall("/v1/auth/password/signup", email: email,
+                               password: password, name: name)
+    }
+
+    /// Apple credential revocation check — sign out if the user revoked Palmy
+    /// in Settings › Sign in with Apple.
+    @MainActor
+    private func checkAppleCredential() async {
+        guard let appleSub = UserDefaults.standard.string(forKey: "palmy.appleUserId"),
+              cloudUser != nil else { return }
+        let state = await AppleSignIn.credentialState(userId: appleSub)
+        if state == .revoked || state == .notFound {
+            signOutLocally()
+        }
     }
 
     /// Local-only sign-out — keeps data, stops syncing. Called on session_invalid too.

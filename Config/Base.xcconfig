@@ -16,4 +16,9 @@ PALMY_BUILD_NUMBER = 1
 // Drives PRODUCT_BUNDLE_IDENTIFIER, the .share extension and the app group.
 PALMY_BUNDLE_PREFIX = com.andrewtran.palmy
 PALMY_APP_GROUP = group.$(PALMY_BUNDLE_PREFIX)
+// DEBUG-only auto-login test account (-PalmyTestLogin). Values live in
+// Local.xcconfig; the Release build guard fails if either is non-empty.
+PALMY_TEST_EMAIL =
+PALMY_TEST_PASSWORD =
+
 #include? "Local.xcconfig"

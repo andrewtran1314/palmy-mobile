@@ -49,6 +49,8 @@ targets:
         PalmyRevenueCatKey: $(PALMY_RC_KEY)
         PalmyRcEntitlement: $(PALMY_RC_ENTITLEMENT)
         PalmyAppGroup: $(PALMY_APP_GROUP)
+        PalmyTestEmail: $(PALMY_TEST_EMAIL)
+        PalmyTestPassword: $(PALMY_TEST_PASSWORD)
         ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -66,7 +68,7 @@ targets:
           - com.palmy.app.refresh
         NSCameraUsageDescription: Palmy needs the camera to scan bills and documents.
         NSMicrophoneUsageDescription: Palmy needs the microphone to hear your notes and reminders.
-        NSSpeechRecognitionUsageDescription: Palmy turns what you say into notes and reminders, on your iPhone.
+        NSSpeechRecognitionUsageDescription: Palmy turns what you say into notes and reminders, on your phone.
         UIBackgroundModes:
           - audio
         NSSupportsLiveActivities: true
@@ -78,9 +80,15 @@ targets:
     preBuildScripts:
       - name: Guard RevenueCat test key
         script: |
-          if [ "$CONFIGURATION" = "Release" ] && [[ "$PALMY_RC_KEY" == test_* ]]; then
-            echo "error: PALMY_RC_KEY is a Test Store key in a Release build" >&2
-            exit 1
+          if [ "$CONFIGURATION" = "Release" ]; then
+            if [[ "$PALMY_RC_KEY" == test_* ]]; then
+              echo "error: PALMY_RC_KEY is a Test Store key in a Release build" >&2
+              exit 1
+            fi
+            if [ -n "$PALMY_TEST_EMAIL" ] || [ -n "$PALMY_TEST_PASSWORD" ]; then
+              echo "error: PALMY_TEST_* creds must be empty in a Release build" >&2
+              exit 1
+            fi
           fi
         basedOnDependencyAnalysis: false
     settings:

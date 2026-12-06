@@ -4,7 +4,7 @@
 import { jsonError } from "./auth";
 import { sha256Hex, isSessionLive } from "./userSync";
 import {
-  PLAN_LIMITS, VOICE_MAX_SECONDS_PER_CALL, VOICE_MAX_WORDS_PER_CALL,
+  ANON_AI_LIMIT, PLAN_LIMITS, VOICE_MAX_SECONDS_PER_CALL, VOICE_MAX_WORDS_PER_CALL,
   addUsage, effectiveAi, planFor, quotaError, readUsage, resolveSubject,
   validTimeZone, weekInfo,
 } from "./usage";
@@ -46,7 +46,9 @@ export async function usageGet(request: Request, env: Env, now: () => Date): Pro
   }
   const info = weekInfo(now(), validTimeZone(request.headers.get("X-Time-Zone")));
   const plan = await planFor(env, subject.userId);
-  const limits = PLAN_LIMITS[plan.tier];
+  const limits = subject.unverified
+    ? { ...PLAN_LIMITS[plan.tier], ai: ANON_AI_LIMIT }
+    : PLAN_LIMITS[plan.tier];
   const usage = await readUsage(env, subject.subject, info.week);
   return Response.json({
     plan: plan.tier,
