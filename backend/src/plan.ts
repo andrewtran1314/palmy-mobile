@@ -5,9 +5,10 @@ import { jsonError } from "./auth";
 import { sha256Hex, isSessionLive } from "./userSync";
 import {
   PLAN_LIMITS, VOICE_MAX_SECONDS_PER_CALL, VOICE_MAX_WORDS_PER_CALL,
-  addUsage, planFor, quotaError, readUsage, resolveSubject,
+  addUsage, effectiveAi, planFor, quotaError, readUsage, resolveSubject,
   validTimeZone, weekInfo,
 } from "./usage";
+import { recomputeFileExpiry } from "./retention";
 
 /// Session when present; unlike requireSession this doesn't 401 — device
 /// subjects need the same endpoints. `null` = signed out.
@@ -51,7 +52,7 @@ export async function usageGet(request: Request, env: Env, now: () => Date): Pro
     plan: plan.tier,
     expiresAt: plan.expiresAt ? new Date(plan.expiresAt).toISOString() : null,
     week: { start: info.start, resetsAt: info.resetsAt },
-    ai: { used: usage.ai, limit: limits.ai },
+    ai: { used: effectiveAi(usage), limit: limits.ai },
     voice: {
       words: usage.voice_words, wordLimit: limits.voiceWords,
       seconds: usage.voice_seconds, secondLimit: limits.voiceSeconds,
@@ -108,6 +109,9 @@ async function upsertPlan(env: Env, userId: string, expiresAt: number): Promise<
     )
     .bind(userId, expiresAt, Date.now())
     .run();
+  // Retention follows the plan: pro clears expiries, a lapse re-adds them
+  // with the 7-day grace counted from the lapse.
+  await recomputeFileExpiry(env, userId);
 }
 
 // ---------- POST /v1/revenuecat/webhook ----------
@@ -197,7 +201,9 @@ export async function refreshFromRevenueCat(
   // (epoch reads as expired). No entitlement → drop the row so planFor
   // reads free.
   if (!pro) {
-    await env.DB.prepare("DELETE FROM plans WHERE user_id = ?").bind(userId).run();
+    // Keep the plans row when it exists: its expiry anchors the 7-day file
+    // grace. planFor already reads a lapsed row as free.
+    await recomputeFileExpiry(env, userId);
     return;
   }
   const expires = pro.expires_date ?? null;

@@ -6,13 +6,19 @@ import { AuthError, verifyGoogleIdToken } from "./googleAuth";
 import { retryAfterSeconds, utcDay } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import type { SyncStore, PushRecord } from "./syncStore";
-import { mergeDeviceUsage } from "./usage";
+import { mergeDeviceUsage, planFor } from "./usage";
+import { expiresAtFor } from "./retention";
 
 export const SESSION_TTL_MS = 90 * 24 * 3600 * 1000;
 export const MAX_PUSH_RECORDS = 500;
 export const MAX_PUSH_BODY = 1024 * 1024; // 1 MB
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const USER_LIMITS: Record<string, number> = { sync: 2000, files: 1000 };
+export const FREE_FILE_BYTES = 10 * 1024 * 1024;
+/// Uploads/day and the absolute request ceilings per plan tier.
+export const USER_LIMITS: Record<string, { sync: number; files: number }> = {
+  free: { sync: 2000, files: 30 },
+  pro: { sync: 2000, files: 1000 },
+};
 
 export interface UserDeps {
   env: Env;
@@ -72,10 +78,10 @@ async function requireSession(request: Request, env: Env): Promise<Session | Res
 }
 
 async function userCap(
-  userId: string, bucket: string, deps: UserDeps
+  userId: string, bucket: "sync" | "files", tier: string, deps: UserDeps
 ): Promise<Response | null> {
   const used = await deps.counter.increment(`u:${userId}`, bucket, utcDay(deps.now()));
-  if (used > USER_LIMITS[bucket]) {
+  if (used > (USER_LIMITS[tier] ?? USER_LIMITS.free)[bucket]) {
     return Response.json(
       { error: "rate_limited" },
       { status: 429, headers: { "Retry-After": String(retryAfterSeconds(deps.now())) } }
@@ -197,7 +203,8 @@ export async function syncPush(request: Request, deps: UserDeps): Promise<Respon
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.syncStore) return jsonError(503, "sync_not_configured");
-  const capped = await userCap(session.userId, "sync", deps);
+  const plan = await planFor(deps.env, session.userId);
+  const capped = await userCap(session.userId, "sync", plan.tier, deps);
   if (capped) return capped;
 
   const len = Number(request.headers.get("content-length") ?? 0);
@@ -262,7 +269,8 @@ export async function syncPull(request: Request, deps: UserDeps): Promise<Respon
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.syncStore) return jsonError(503, "sync_not_configured");
-  const capped = await userCap(session.userId, "sync", deps);
+  const plan = await planFor(deps.env, session.userId);
+  const capped = await userCap(session.userId, "sync", plan.tier, deps);
   if (capped) return capped;
 
   const url = new URL(request.url);
@@ -301,35 +309,84 @@ export async function purgeTombstones(env: Env, nowMs: number): Promise<void> {
 
 // ---------- files ----------
 
+const HEIC_BRANDS = new Set(["heic", "heix", "heis", "hevc", "hevx", "mif1", "msf1"]);
+
+/// MIME whitelist by magic bytes, not the client header — the cloud bucket
+/// only ever holds what the app captures: jpeg, heic, png, pdf.
+export function sniffMime(bytes: Uint8Array): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50
+      && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50
+      && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) {
+    return "application/pdf";
+  }
+  // ISO-BMFF: "....ftyp<brand>" — heic/heix/hevc/heis family.
+  if (bytes.length >= 12
+      && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    const brand = String.fromCharCode(...bytes.slice(8, 12));
+    if (HEIC_BRANDS.has(brand)) return "image/heic";
+  }
+  return null;
+}
+
 export async function filePut(request: Request, deps: UserDeps,
                               attachmentId: string, thumb: boolean): Promise<Response> {
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.env.FILES) return jsonError(503, "files_not_configured");
-  const capped = await userCap(session.userId, "files", deps);
+  const plan = await planFor(deps.env, session.userId);
+  const capped = await userCap(session.userId, "files", plan.tier, deps);
   if (capped) return capped;
 
+  const maxBytes = plan.tier === "pro" ? MAX_FILE_BYTES : FREE_FILE_BYTES;
   const len = Number(request.headers.get("content-length") ?? 0);
-  if (len > MAX_FILE_BYTES) return jsonError(413, "file_too_large");
-  const mime = request.headers.get("x-file-mime") ?? "application/octet-stream";
+  if (len > maxBytes) return jsonError(413, "file_too_large");
   const sha256 = request.headers.get("x-file-sha256") ?? null;
   if (!request.body) return jsonError(400, "missing_body");
 
+  // Read the body to verify magic bytes — the declared mime is not trusted.
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length > maxBytes) return jsonError(413, "file_too_large");
+  if (!bytes.length) return jsonError(400, "missing_body");
+  const mime = sniffMime(bytes);
+  if (!mime) return jsonError(415, "unsupported_file_type");
+
   const key = fileObjectKey(session.userId, attachmentId, thumb);
-  await deps.env.FILES.put(key, request.body, {
+  await deps.env.FILES.put(key, bytes, {
     httpMetadata: { contentType: mime },
     customMetadata: sha256 ? { sha256 } : undefined,
   });
-  const size = len > 0 ? len : 0;
+  const nowMs = Date.now();
   await deps.env.DB
     .prepare(
-      "INSERT INTO files (user_id, key, size, mime, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO files (user_id, key, size, mime, sha256, created_at, expires_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (user_id, key) DO UPDATE SET size = excluded.size, mime = excluded.mime, " +
-        "sha256 = excluded.sha256"
+        "sha256 = excluded.sha256, created_at = excluded.created_at, " +
+        "expires_at = excluded.expires_at, expired = 0"
     )
-    .bind(session.userId, `${attachmentId}${thumb ? "/thumb" : ""}`, size, mime, sha256, Date.now())
+    .bind(session.userId, `${attachmentId}${thumb ? "/thumb" : ""}`, bytes.length,
+          mime, sha256, nowMs, expiresAtFor(plan, nowMs))
     .run();
   return Response.json({ ok: true, key });
+}
+
+/// The files-index row for an attachment key; used by GET + status to answer
+/// 410 instead of 404 once the cloud copy is gone.
+async function fileRow(env: Env, userId: string, key: string) {
+  return env.DB
+    .prepare("SELECT expires_at, expired FROM files WHERE user_id = ? AND key = ?")
+    .bind(userId, key)
+    .first<{ expires_at: number | null; expired: number }>();
+}
+
+export function fileExpiredResponse(): Response {
+  return Response.json({ error: "cloud_copy_expired", plan: "free" }, { status: 410 });
 }
 
 export async function fileGet(request: Request, deps: UserDeps,
@@ -337,8 +394,15 @@ export async function fileGet(request: Request, deps: UserDeps,
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.env.FILES) return jsonError(503, "files_not_configured");
-  const capped = await userCap(session.userId, "files", deps);
+  const plan = await planFor(deps.env, session.userId);
+  const capped = await userCap(session.userId, "files", plan.tier, deps);
   if (capped) return capped;
+
+  const fileKey = `${attachmentId}${thumb ? "/thumb" : ""}`;
+  const row = await fileRow(deps.env, session.userId, fileKey);
+  if (row && (row.expired === 1 || (row.expires_at !== null && row.expires_at <= Date.now()))) {
+    return fileExpiredResponse();
+  }
 
   const key = fileObjectKey(session.userId, attachmentId, thumb);
   const obj = await deps.env.FILES.get(key);
@@ -349,4 +413,36 @@ export async function fileGet(request: Request, deps: UserDeps,
       "Content-Length": String(obj.size),
     },
   });
+}
+
+/// POST /v1/files/status {ids:[…]} — per-attachment cloud state so the app
+/// can caption "kept until <date>" or show the expired state upfront.
+export async function filesStatus(request: Request, deps: UserDeps): Promise<Response> {
+  const session = await requireSession(request, deps.env);
+  if (session instanceof Response) return session;
+  let body: { ids?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  if (!Array.isArray(body.ids) || body.ids.length > 100
+      || !body.ids.every((i) => typeof i === "string" && /^[A-Za-z0-9_-]+$/.test(i))) {
+    return jsonError(400, "invalid_ids");
+  }
+  const now = Date.now();
+  const out: Record<string, { state: string; expiresAt?: string }> = {};
+  for (const id of body.ids as string[]) {
+    const row = await fileRow(deps.env, session.userId, id);
+    if (!row) {
+      out[id] = { state: "available" };
+    } else if (row.expired === 1 || (row.expires_at !== null && row.expires_at <= now)) {
+      out[id] = { state: "expired" };
+    } else if (row.expires_at !== null) {
+      out[id] = { state: "expiring", expiresAt: new Date(row.expires_at).toISOString() };
+    } else {
+      out[id] = { state: "available" };
+    }
+  }
+  return Response.json(out);
 }

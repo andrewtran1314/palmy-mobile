@@ -12,17 +12,21 @@ public struct SearchQuery: Sendable {
     /// AND filter — item must carry every tag.
     public var tags: [String]
     public var fieldEquals: [String: String]
+    /// Server declined the request as not-a-search (chit-chat, general
+    /// questions): Ask shows the "only searches what you've saved" reply.
+    public var offTopic: Bool
 
     public init(keywords: String = "", kind: ItemKind? = nil,
                 kinds: [ItemKind] = [],
                 dateRange: ClosedRange<Date>? = nil, tags: [String] = [],
-                fieldEquals: [String: String] = [:]) {
+                fieldEquals: [String: String] = [:], offTopic: Bool = false) {
         self.keywords = keywords
         self.kind = kind
         self.kinds = kinds
         self.dateRange = dateRange
         self.tags = tags
         self.fieldEquals = fieldEquals
+        self.offTopic = offTopic
     }
 }
 

@@ -155,11 +155,12 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             "timeZone": timeZone.identifier,
         ])
         struct QueryDTO: Decodable {
-            let keywords: String
+            let keywords: String?
             let kind: ItemKind?
             let dateFrom: String?
             let dateTo: String?
-            let fieldEquals: [String: String]
+            let fieldEquals: [String: String]?
+            let offTopic: Bool?
         }
         let dto: QueryDTO
         do {
@@ -167,7 +168,9 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         } catch {
             throw ProviderError.invalidResponse
         }
-        var q = SearchQuery(keywords: dto.keywords, kind: dto.kind, fieldEquals: dto.fieldEquals)
+        var q = SearchQuery(keywords: dto.keywords ?? "", kind: dto.kind,
+                            fieldEquals: dto.fieldEquals ?? [:],
+                            offTopic: dto.offTopic == true)
         if let from = dto.dateFrom, let to = dto.dateTo {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = timeZone

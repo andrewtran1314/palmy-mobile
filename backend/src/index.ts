@@ -16,9 +16,11 @@ import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTE
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
-  authGoogle, authLogout, deleteAccount, fileGet, filePut, me,
+  authGoogle, authLogout, deleteAccount, fileGet, filePut, filesStatus, me,
   parseFilePath, purgeTombstones, syncPull, syncPush,
 } from "./userSync";
+import { expireFiles } from "./retention";
+import { chargeHalfAi } from "./usage";
 import type { UserDeps } from "./userSync";
 import { countAi, quotaError, usageGate, voiceExceeded } from "./usage";
 import type { UsageGate } from "./usage";
@@ -84,6 +86,9 @@ export function createHandler(deps: HandlerDeps) {
       if (path === "/v1/sync/pull" && request.method === "GET") {
         return syncPull(request, userDeps);
       }
+      if (path === "/v1/files/status" && request.method === "POST") {
+        return filesStatus(request, userDeps);
+      }
       const filePath = parseFilePath(path);
       if (filePath && request.method === "PUT") {
         return filePut(request, userDeps, filePath.attachmentId, filePath.thumb);
@@ -134,6 +139,18 @@ export function createHandler(deps: HandlerDeps) {
 
       // Weekly plan quota: the increment is the check, before any model call.
       const gate: UsageGate | null = deps.env.DB ? await usageGate(request, deps.env, deps.now) : null;
+      // Anonymous subjects also cap per client IP — device tokens are free
+      // to mint, so the daily per-IP ceiling is the real farming brake.
+      if (gate && !gate.subject.userId) {
+        const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+        const ipUsed = await deps.counter.increment(`ip:${ip}`, "ai", day);
+        if (ipUsed > ANON_IP_DAILY_AI) {
+          return Response.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
+          );
+        }
+      }
       try {
         if (url.pathname === "/v1/extract") return await extract(request, deps, gate);
         if (url.pathname === "/v1/embed") return await embed(request, deps, gate);
@@ -172,9 +189,14 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
 const MEETING_CAP = 60_000;
 const MEETING_CHUNK = 8_000;
 const MEETING_DIRECT = 12_000;
+/// Input caps keep the AI endpoints doing Palmy's job only.
+const EXTRACT_CAP: Record<string, number> = { free: 8_000, pro: 20_000 };
+const PARSE_CAP = 300;
+/// Anonymous AI calls per client IP per day (CF-Connecting-IP).
+const ANON_IP_DAILY_AI = 30;
 
 async function extractOutput(body: Record<string, unknown>,
-                             deps: HandlerDeps): Promise<unknown> {
+                             deps: HandlerDeps, cap: number): Promise<unknown> {
   const knownTags = Array.isArray(body.knownTags)
     ? (body.knownTags as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 40)
     : undefined;
@@ -207,7 +229,7 @@ async function extractOutput(body: Record<string, unknown>,
   }
   return await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: EXTRACT_SYSTEM },
-    { role: "user", content: JSON.stringify({ text: body.text, uiLocale: body.uiLocale ?? body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags }) },
+    { role: "user", content: JSON.stringify({ text: String(body.text).slice(0, cap), uiLocale: body.uiLocale ?? body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags }) },
   ]);
 }
 
@@ -271,7 +293,8 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
     if (over) return over;
   }
 
-  const output = await extractOutput(body, deps);
+  const cap = gate?.plan.tier === "pro" ? EXTRACT_CAP.pro : EXTRACT_CAP.free;
+  const output = await extractOutput(body, deps, cap);
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }
@@ -335,12 +358,18 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
     {
       role: "user",
       content: JSON.stringify({
-        text: body.text,
+        text: String(body.text).slice(0, PARSE_CAP),
         now: body.now ?? deps.now().toISOString(),
         timeZone: body.timeZone ?? "UTC",
       }),
     },
   ]);
+  // mode=query can decline off-topic requests; the pre-charged AI use is
+  // swapped for a half so two refusals cost one use.
+  if (mode === "query" && isObj(output) && output.offTopic === true) {
+    if (gate) await chargeHalfAi(gate);
+    return Response.json({ offTopic: true });
+  }
   const valid = mode === "query" ? isQueryFilter(output) : isReminder(output);
   if (!valid) return jsonError(502, "invalid_model_output");
   return Response.json(output);
@@ -502,8 +531,11 @@ export default {
       env,
     }).fetch(request);
   },
-  /// Daily: drop tombstones older than 30 days.
+  /// Daily: drop tombstones older than 30 days, expire Free-plan cloud files.
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    if (env.DB) await purgeTombstones(env, Date.now());
+    if (env.DB) {
+      await purgeTombstones(env, Date.now());
+      await expireFiles(env, Date.now());
+    }
   },
 } satisfies ExportedHandler<Env>;

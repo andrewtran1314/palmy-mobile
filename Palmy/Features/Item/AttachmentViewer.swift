@@ -23,6 +23,8 @@ struct AttachmentViewer: View {
     @State private var fetched: [UUID: URL] = [:]
     @State private var downloadReceived: [UUID: Int64] = [:]
     @State private var failures: [UUID: String] = [:]
+    /// Cloud copy expired (410) — informational only, nothing to retry.
+    @State private var expired: Set<UUID> = []
     @State private var inFlight: Set<UUID> = []
 
     init(pages: [Attachment], pdf: Attachment?, filesDir: URL?,
@@ -77,7 +79,12 @@ struct AttachmentViewer: View {
                 }
                 fetched[a.id] = url
             } catch {
-                failures[a.id] = Self.describe(error)
+                if (error as? SyncError) == .http(410) {
+                    expired.insert(a.id)
+                    failures[a.id] = String(localized: "This file was kept in the cloud for 7 days on the Free plan. The text and summary are still here.")
+                } else {
+                    failures[a.id] = Self.describe(error)
+                }
             }
             inFlight.remove(a.id)
         }
@@ -201,16 +208,18 @@ struct AttachmentViewer: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(PalmyTheme.fg)
                     .multilineTextAlignment(.center)
-                Button {
-                    retry(a)
-                } label: {
-                    Text("Retry")
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 18).padding(.vertical, 8)
-                        .background(PalmyTheme.accent, in: Capsule())
-                        .foregroundStyle(PalmyTheme.onAccent)
+                if !expired.contains(a.id) {
+                    Button {
+                        retry(a)
+                    } label: {
+                        Text("Retry")
+                            .font(.system(size: 14, weight: .semibold))
+                            .padding(.horizontal, 18).padding(.vertical, 8)
+                            .background(PalmyTheme.accent, in: Capsule())
+                            .foregroundStyle(PalmyTheme.onAccent)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             } else {
                 let received = downloadReceived[a.id] ?? 0
                 if a.byteSize > 0 {

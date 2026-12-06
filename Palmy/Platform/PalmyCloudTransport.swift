@@ -1,6 +1,11 @@
 import Foundation
 import PalmyCore
 
+public struct FileCloudStatus: Decodable {
+    public let state: String // "available" | "expiring" | "expired"
+    public let expiresAt: String?
+}
+
 /// HTTP SyncTransport against the deployed Worker. Every request carries
 /// X-Palmy-Key + the Bearer session; 401 session_invalid → SyncError.
 final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
@@ -80,6 +85,17 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         let (data, res) = try await session.data(for: req)
         try check(res)
         return data
+    }
+
+    /// `POST /v1/files/status` — per-attachment cloud state: whether the
+    /// Free-plan copy is available, expiring (with a date) or expired.
+    func fileStatuses(ids: [String]) async throws -> [String: FileCloudStatus] {
+        var req = request("/v1/files/status", method: "POST")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(["ids": ids])
+        let (data, res) = try await session.data(for: req)
+        try check(res)
+        return (try? JSONDecoder().decode([String: FileCloudStatus].self, from: data)) ?? [:]
     }
 
     /// Streaming variant — writes chunks to `dest` and reports bytes received

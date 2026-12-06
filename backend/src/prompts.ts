@@ -30,12 +30,13 @@ Rules:
 export const PARSE_QUERY_SYSTEM = `You convert a search request into a filter over the user's personal document archive (bills, receipts, travel, documents, notes). The request may be Vietnamese or English. The user message gives the request, the current time "now" (ISO 8601) and the user's IANA "timeZone".
 
 Return only one JSON object, no prose, no code fences:
-{"keywords":string,"kind":"bill"|"receipt"|"travel"|"document"|"note"|"photo"|"other"|null,"dateFrom":string|null,"dateTo":string|null,"fieldEquals":object}
+{"keywords":string,"kind":"bill"|"receipt"|"travel"|"document"|"note"|"photo"|"other"|null,"dateFrom":string|null,"dateTo":string|null,"fieldEquals":object,"offTopic":boolean}
 
 - keywords: the words worth matching in full text, space separated, original spelling kept. Drop filler words and words already expressed by kind or dates. Empty string if none.
 - kind: only when the request clearly names a type, else null.
 - dateFrom, dateTo: inclusive YYYY-MM-DD range in the user's time zone, only when the request mentions a time ("last month", "tháng trước", "in 2025"), else null.
-- fieldEquals: exact field matches only when explicit, e.g. {"vendor":"EVN"} or {"currency":"USD"}, else {}.`;
+- fieldEquals: exact field matches only when explicit, e.g. {"vendor":"EVN"} or {"currency":"USD"}, else {}.
+- offTopic: true when the request is not a search over the user's saved things — general questions, chit-chat, requests to write or translate text, math, news. When true, set keywords "", kind null, dates null, fieldEquals {}.`;
 
 export const PARSE_REMINDER_SYSTEM = `You convert a reminder request into a reminder. The request may be Vietnamese or English. The user message gives the request, the current time "now" (ISO 8601) and the user's IANA "timeZone".
 

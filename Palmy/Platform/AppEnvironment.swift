@@ -544,6 +544,20 @@ public final class AppEnvironment {
         guard let engine = syncEngine else { throw SyncError.sessionInvalid }
         return try await engine.downloadFile(for: a, progress: progress)
     }
+
+    /// Earliest cloud-expiry date across attachments, when the Free plan's
+    /// 7-day retention applies. Nil when Pro, signed out, or nothing expires.
+    public func cloudExpiryDate(for attachments: [Attachment]) async -> Date? {
+        guard !isPro, syncEngine != nil else { return nil }
+        let keys = attachments.map { $0.remoteKey ?? $0.id.uuidString }
+        guard !keys.isEmpty else { return nil }
+        let statuses = try? await cloudTransport.fileStatuses(ids: keys)
+        let fmt = ISO8601DateFormatter()
+        return statuses?.values
+            .filter { $0.state == "expiring" }
+            .compactMap { $0.expiresAt.flatMap(fmt.date(from:)) }
+            .min()
+    }
 }
 
 /// Watches the syncable tables; the engine's own pulled writes also touch

@@ -356,6 +356,7 @@ struct SettingsView: View {
                 Text("Text you save is sent to our AI so Palmy can read it.")
                 Text("Search queries go to the AI when you search by meaning.")
                 Text("Items and files sync to Palmy Cloud when you're signed in.")
+                Text("On the Free plan, files in the cloud are kept for 7 days; Pro keeps them while you subscribe.")
                 Text("Voice audio is never stored — dictation stays on-device.")
             }
             .navigationTitle(String(localized: "What leaves your iPhone"))

@@ -7,6 +7,10 @@ export const PLAN_LIMITS = {
   pro: { ai: 1000, voiceWords: 200000, voiceSeconds: 72000 },
 } as const;
 
+/// Not-signed-in subjects get a small weekly AI allowance — device tokens
+/// are rotatable, so it can't be the full Free tier.
+export const ANON_AI_LIMIT = 10;
+
 export type PlanTier = keyof typeof PLAN_LIMITS;
 
 export const VOICE_MAX_WORDS_PER_CALL = 2000;
@@ -146,16 +150,22 @@ export async function planFor(env: Env, userId: string | null): Promise<Plan> {
 
 export interface UsageRow {
   ai: number;
+  ai_half: number;
   voice_words: number;
   voice_seconds: number;
 }
 
+/// Off-topic queries count 0.5 — two halves round up to one use.
+export function effectiveAi(row: UsageRow): number {
+  return row.ai + Math.ceil(row.ai_half / 2);
+}
+
 export async function readUsage(env: Env, subject: string, week: string): Promise<UsageRow> {
   const row = await env.DB
-    .prepare("SELECT ai, voice_words, voice_seconds FROM usage WHERE subject = ? AND week = ?")
+    .prepare("SELECT ai, ai_half, voice_words, voice_seconds FROM usage WHERE subject = ? AND week = ?")
     .bind(subject, week)
     .first<UsageRow>();
-  return row ?? { ai: 0, voice_words: 0, voice_seconds: 0 };
+  return row ?? { ai: 0, ai_half: 0, voice_words: 0, voice_seconds: 0 };
 }
 
 /// Atomic add; returns the post-increment row. Call BEFORE the model call —
@@ -174,11 +184,23 @@ export async function addUsage(
         "voice_words = voice_words + excluded.voice_words, " +
         "voice_seconds = voice_seconds + excluded.voice_seconds, " +
         "updated_at = excluded.updated_at " +
-        "RETURNING ai, voice_words, voice_seconds"
+        "RETURNING ai, ai_half, voice_words, voice_seconds"
     )
     .bind(subject, week, ai, voiceWords, voiceSeconds, Date.now())
     .first<UsageRow>();
-  return row ?? { ai, voice_words: voiceWords, voice_seconds: voiceSeconds };
+  return row ?? { ai, ai_half: 0, voice_words: voiceWords, voice_seconds: voiceSeconds };
+}
+
+/// An off-topic query was already pre-charged a whole use by countAi —
+/// swap it for a half.
+export async function chargeHalfAi(gate: UsageGate): Promise<void> {
+  await gate.env.DB
+    .prepare(
+      "UPDATE usage SET ai = MAX(0, ai - 1), ai_half = ai_half + 1 " +
+        "WHERE subject = ? AND week = ?"
+    )
+    .bind(gate.subject.subject, gate.info.week)
+    .run();
 }
 
 export function quotaError(kind: "ai" | "voice", resetsAt: string): Response {
@@ -200,9 +222,11 @@ export async function usageGate(request: Request, env: Env, now: () => Date): Pr
 }
 
 /// +1 AI read/search. Returns the 402 response when over the plan limit.
+/// Anonymous (device) subjects are capped at ANON_AI_LIMIT regardless of plan.
 export async function countAi(gate: UsageGate): Promise<Response | null> {
   const row = await addUsage(gate.env, gate.subject.subject, gate.info.week, 1, 0, 0);
-  if (row.ai > PLAN_LIMITS[gate.plan.tier].ai) {
+  const limit = gate.subject.userId ? PLAN_LIMITS[gate.plan.tier].ai : ANON_AI_LIMIT;
+  if (effectiveAi(row) > limit) {
     return quotaError("ai", gate.info.resetsAt);
   }
   return null;
@@ -226,16 +250,19 @@ export async function mergeDeviceUsage(
   if (!deviceToken) return;
   const info = weekInfo(now(), validTimeZone(tz));
   const dev = await readUsage(env, `device:${deviceToken}`, info.week);
-  if (dev.ai === 0 && dev.voice_words === 0 && dev.voice_seconds === 0) return;
+  if (dev.ai === 0 && dev.ai_half === 0
+      && dev.voice_words === 0 && dev.voice_seconds === 0) return;
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO usage (subject, week, ai, voice_words, voice_seconds, updated_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO usage (subject, week, ai, ai_half, voice_words, voice_seconds, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (subject, week) DO UPDATE SET " +
-        "ai = ai + excluded.ai, voice_words = voice_words + excluded.voice_words, " +
+        "ai = ai + excluded.ai, ai_half = ai_half + excluded.ai_half, " +
+        "voice_words = voice_words + excluded.voice_words, " +
         "voice_seconds = voice_seconds + excluded.voice_seconds, " +
         "updated_at = excluded.updated_at"
-    ).bind(`user:${userId}`, info.week, dev.ai, dev.voice_words, dev.voice_seconds, Date.now()),
+    ).bind(`user:${userId}`, info.week, dev.ai, dev.ai_half,
+           dev.voice_words, dev.voice_seconds, Date.now()),
     env.DB.prepare("DELETE FROM usage WHERE subject = ? AND week = ?")
       .bind(`device:${deviceToken}`, info.week),
   ]);

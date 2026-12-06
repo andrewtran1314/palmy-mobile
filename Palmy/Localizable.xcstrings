@@ -6291,6 +6291,134 @@
           }
         }
       }
+    },
+    "Cloud copy kept until %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud copy kept until %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu trên cloud đến %@"
+          }
+        }
+      }
+    },
+    "Upgrade to keep files": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upgrade to keep files"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nâng cấp để giữ tệp"
+          }
+        }
+      }
+    },
+    "This file was kept in the cloud for 7 days on the Free plan. The text and summary are still here.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file was kept in the cloud for 7 days on the Free plan. The text and summary are still here."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp này được giữ trên cloud 7 ngày ở gói Free. Nội dung và tóm tắt vẫn còn đây."
+          }
+        }
+      }
+    },
+    "Keep files in the cloud": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep files in the cloud"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giữ tệp trên cloud"
+          }
+        }
+      }
+    },
+    "Attachments available on every device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachments available on every device"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp đính kèm trên mọi thiết bị"
+          }
+        }
+      }
+    },
+    "7 days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 days"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 ngày"
+          }
+        }
+      }
+    },
+    "On the Free plan, files in the cloud are kept for 7 days; Pro keeps them while you subscribe.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the Free plan, files in the cloud are kept for 7 days; Pro keeps them while you subscribe."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ở gói Free, tệp trên cloud được giữ 7 ngày; Pro giữ tệp trong thời gian bạn đăng ký."
+          }
+        }
+      }
+    },
+    "Palmy can only search what you've saved. Try things like \"bills due this week\", \"receipts from Grab\", or \"my passport photo\".": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy can only search what you've saved. Try things like \"bills due this week\", \"receipts from Grab\", or \"my passport photo\"."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy chỉ tìm được những gì bạn đã lưu. Thử như \"hóa đơn đến hạn tuần này\", \"hóa đơn Grab\", hoặc \"ảnh hộ chiếu\"."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

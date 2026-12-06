@@ -24,6 +24,8 @@ struct ItemDetailView: View {
     @State private var showAddDate = false
     @State private var showEdit = false
     @State private var showAddTag = false
+    /// Free-plan cloud expiry for the files section caption (nil = kept).
+    @State private var cloudExpiry: Date?
     @State private var tagPendingRemove: Tag?
 
     var body: some View {
@@ -84,6 +86,9 @@ struct ItemDetailView: View {
                     Task { try? await viewModel.saveField(field, newValue: newValue) }
                 }
             }
+        }
+        .task {
+            cloudExpiry = await env.cloudExpiryDate(for: viewModel.attachments)
         }
         .fullScreenCover(item: $viewer) { v in
             AttachmentViewer(pages: viewModel.pageAttachments,
@@ -451,12 +456,30 @@ struct ItemDetailView: View {
         .padding(.top, 8)
     }
 
-    /// "Files" — attachment pages + PDF tile in their own section.
+    /// "Files" — attachment pages + PDF tile in their own section, plus the
+    /// Free-plan cloud-retention caption when the copies are expiring.
     @ViewBuilder private var filesSection: some View {
         if !viewModel.attachments.isEmpty {
             sectionLabel("Files")
             attachmentsStrip
                 .padding(.top, 2)
+            if let cloudExpiry {
+                HStack(spacing: 4) {
+                    Text(String(localized: "Cloud copy kept until \(cloudExpiry.formatted(.dateTime.weekday(.abbreviated).day().month()))"))
+                    Text("·")
+                    Button {
+                        NotificationCenter.default.post(name: .palmyOpenPaywall, object: nil)
+                    } label: {
+                        Text("Upgrade to keep files")
+                            .underline()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PalmyTheme.accent)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.top, 4)
+            }
         }
     }
 

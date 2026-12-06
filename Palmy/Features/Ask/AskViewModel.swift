@@ -66,6 +66,13 @@ final class AskViewModel {
             }
         }
 
+        // The server declines non-archive requests; a fixed reply keeps the
+        // boundary honest instead of searching on an empty parse.
+        if query.offTopic {
+            messages.append(ChatMessage(role: .palmy, text: Self.offTopicReply))
+            return
+        }
+
         let results = (try? index.search(query)) ?? []
         var fields: [UUID: [ExtractedField]] = [:]
         for item in results {
@@ -83,6 +90,11 @@ final class AskViewModel {
                                     sources: results,
                                     totalResults: results.count, offline: offline))
     }
+
+    /// Reply when the server flags a request as off-topic.
+    static let offTopicReply = String(localized: """
+        Palmy can only search what you've saved. Try things like "bills due this week", "receipts from Grab", or "my passport photo".
+        """)
 
     /// Canned query for `-PalmyFakeAsk`: receipts in November, keyword "coffee".
     static func stubQuery(now: Date, calendar: Calendar = .current) -> SearchQuery {

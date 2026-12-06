@@ -39,6 +39,7 @@ export function isQueryFilter(v: unknown): boolean {
     if (d !== null && !(isStr(d) && /^\d{4}-\d{2}-\d{2}$/.test(d))) return false;
   }
   if (!isObj(v.fieldEquals)) return false;
+  if (v.offTopic !== undefined && typeof v.offTopic !== "boolean") return false;
   return Object.values(v.fieldEquals).every(isStr);
 }
 
