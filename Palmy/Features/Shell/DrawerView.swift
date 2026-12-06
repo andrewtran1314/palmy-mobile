@@ -87,7 +87,7 @@ struct DrawerView: View {
         }
     }
 
-    /// Signed out: mascot + "Stored on this iPhone" + Google button.
+    /// Signed out: mascot + "Stored on this phone" + Google button.
     /// Signed in: initial avatar, name/email and the sync status line.
     @ViewBuilder private var header: some View {
         if let user = env.cloudUser {
@@ -118,7 +118,7 @@ struct DrawerView: View {
                         Text("You")
                             .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
                             .foregroundStyle(PalmyTheme.fg)
-                        Text("Stored on this iPhone")
+                        Text("Stored on this phone")
                             .font(PalmyFont.footnote)
                             .foregroundStyle(PalmyTheme.fgMuted)
                     }

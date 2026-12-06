@@ -46,7 +46,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Palmy needs the microphone to hear your notes and reminders.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Palmy turns what you say into notes and reminders, on your iPhone.</string>
+	<string>Palmy turns what you say into notes and reminders, on your phone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>PalmyAppGroup</key>

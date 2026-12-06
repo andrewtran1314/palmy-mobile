@@ -40,7 +40,7 @@ struct AccountView: View {
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text("Deletes your Palmy Cloud copy and your account. Items on this iPhone stay.")
+            Text("Deletes your Palmy Cloud copy and your account. Items on this phone stay.")
         }
     }
 

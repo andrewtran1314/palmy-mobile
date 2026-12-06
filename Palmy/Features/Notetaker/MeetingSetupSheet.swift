@@ -25,7 +25,7 @@ struct MeetingSetupSheet: View {
                 row(PalmyIcon(.mic, size: 20), title: String(localized: "Microphone"))
                 Divider().padding(.leading, 44)
                 row(PalmyIcon(.soundwave, size: 20),
-                    title: String(localized: "This iPhone's audio"),
+                    title: String(localized: "This phone's audio"),
                     trailing: String(localized: "coming soon"))
                 .foregroundStyle(PalmyTheme.fgMuted)
             }

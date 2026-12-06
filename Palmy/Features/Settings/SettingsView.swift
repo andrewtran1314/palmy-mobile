@@ -71,7 +71,7 @@ struct SettingsView: View {
             }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text("Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.")
+            Text("Deletes everything on this phone. Your Palmy Cloud copy stays until you delete your account.")
         }
         .task {
             await viewModel.refresh()
@@ -186,7 +186,7 @@ struct SettingsView: View {
         Section {
             row(String(localized: "Reminder notifications"),
                 subtitle: notifDenied
-                    ? String(localized: "Off — turn on in iPhone Settings")
+                    ? String(localized: "Off — turn on in Settings")
                     : nil,
                 value: "\(viewModel.pendingNotifications)",
                 chevron: true) {
@@ -308,7 +308,7 @@ struct SettingsView: View {
 
     private var privacySection: some View {
         Section {
-            row(String(localized: "What leaves your iPhone"),
+            row(String(localized: "What leaves your phone"),
                 chevron: true) {
                 showLeaves = true
             }
@@ -359,7 +359,7 @@ struct SettingsView: View {
                 Text("On the Free plan, files in the cloud are kept for 7 days; Pro keeps them while you subscribe.")
                 Text("Voice audio is never stored — dictation stays on-device.")
             }
-            .navigationTitle(String(localized: "What leaves your iPhone"))
+            .navigationTitle(String(localized: "What leaves your phone"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(String(localized: "Done")) { showLeaves = false }
@@ -372,7 +372,7 @@ struct SettingsView: View {
     private var actionButtonSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
-                Text("iPhone Settings › Action Button › Shortcut → “Capture with Palmy”.")
+                Text("Settings › Action Button › Shortcut → “Capture with Palmy”.")
                     .font(PalmyFont.body)
                 Text("A long press opens the capture session instantly.")
                     .font(PalmyFont.footnote)

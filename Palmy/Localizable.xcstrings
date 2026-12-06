@@ -499,16 +499,6 @@
         }
       }
     },
-    "Accounts are coming soon. Everything stays on this iPhone for now.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tài khoản sắp có. Hiện tại mọi thứ vẫn nằm trên iPhone này."
-          }
-        }
-      }
-    },
     "Action Button": {
       "localizations": {
         "en": {
@@ -944,23 +934,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quay lại"
-          }
-        }
-      }
-    },
-    "Back up your items and restore them on a new iPhone.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back up your items and restore them on a new iPhone."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sao lưu các mục của bạn và khôi phục trên iPhone mới."
           }
         }
       }
@@ -1720,40 +1693,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xóa tài khoản của bạn?"
-          }
-        }
-      }
-    },
-    "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deletes everything on this iPhone. Your Palmy Cloud copy stays until you delete your account."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa mọi thứ trên iPhone này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản."
-          }
-        }
-      }
-    },
-    "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deletes your Palmy Cloud copy and your account. Items on this iPhone stay."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên iPhone này vẫn giữ nguyên."
           }
         }
       }
@@ -3365,22 +3304,6 @@
         }
       }
     },
-    "Off — turn on in iPhone Settings": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Off — turn on in iPhone Settings"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã tắt — bật trong Cài đặt iPhone"
-          }
-        }
-      }
-    },
     "Offline — searched by keyword.": {
       "localizations": {
         "vi": {
@@ -3550,16 +3473,6 @@
         }
       }
     },
-    "Palmy follows your iPhone's language. You can pick English or Tiếng Việt for Palmy here.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Palmy dùng theo ngôn ngữ của iPhone. Bạn có thể chọn English hoặc Tiếng Việt cho Palmy tại đây."
-          }
-        }
-      }
-    },
     "Palmy is reading this…": {
       "localizations": {
         "en": {
@@ -3592,16 +3505,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Palmy đã chỉnh lại · Xem bản gốc"
-          }
-        }
-      }
-    },
-    "Palmy turns what you say into notes and reminders, on your iPhone.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Palmy biến lời nói của bạn thành ghi chú và lời nhắc, ngay trên iPhone."
           }
         }
       }
@@ -5017,16 +4920,6 @@
         }
       }
     },
-    "Stored on this iPhone": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lưu trên iPhone này"
-          }
-        }
-      }
-    },
     "Subscriptions": {
       "localizations": {
         "vi": {
@@ -5211,23 +5104,6 @@
         }
       }
     },
-    "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Text is read on your iPhone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this iPhone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Văn bản được đọc trên iPhone của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Bản gốc luôn nằm trên iPhone này. Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
-          }
-        }
-      }
-    },
     "Text on your clipboard": {
       "localizations": {
         "vi": {
@@ -5265,38 +5141,12 @@
         }
       }
     },
-    "This iPhone's audio": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This iPhone's audio"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Âm thanh của iPhone này"
-          }
-        }
-      }
-    },
     "This month": {
       "localizations": {
         "vi": {
           "stringUnit": {
             "state": "translated",
             "value": "Tháng này"
-          }
-        }
-      }
-    },
-    "This removes all items, photos and reminders from this iPhone. It can't be undone.": {
-      "localizations": {
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thao tác này xoá toàn bộ mục, ảnh và lời nhắc trên iPhone. Không thể hoàn tác."
           }
         }
       }
@@ -5878,22 +5728,6 @@
         }
       }
     },
-    "What leaves your iPhone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What leaves your iPhone"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dữ liệu rời khỏi iPhone của bạn"
-          }
-        }
-      }
-    },
     "What's due this week?": {
       "localizations": {
         "vi": {
@@ -6100,22 +5934,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "tài liệu"
-          }
-        }
-      }
-    },
-    "iPhone Settings › Action Button › Shortcut → “Capture with Palmy”.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "iPhone Settings › Action Button › Shortcut → “Capture with Palmy”."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cài đặt iPhone › Action Button › Shortcut → “Capture with Palmy”."
           }
         }
       }
@@ -6416,6 +6234,218 @@
           "stringUnit": {
             "state": "translated",
             "value": "Palmy chỉ tìm được những gì bạn đã lưu. Thử như \"hóa đơn đến hạn tuần này\", \"hóa đơn Grab\", hoặc \"ảnh hộ chiếu\"."
+          }
+        }
+      }
+    },
+    "Accounts are coming soon. Everything stays on this phone for now.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản sắp có. Hiện tại mọi thứ vẫn nằm trên điện thoại này."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accounts are coming soon. Everything stays on this phone for now."
+          }
+        }
+      }
+    },
+    "Back up your items and restore them on a new phone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up your items and restore them on a new phone."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao lưu các mục của bạn và khôi phục trên điện thoại mới."
+          }
+        }
+      }
+    },
+    "Deletes everything on this phone. Your Palmy Cloud copy stays until you delete your account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes everything on this phone. Your Palmy Cloud copy stays until you delete your account."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa mọi thứ trên điện thoại này. Bản sao Palmy Cloud của bạn vẫn được giữ cho đến khi bạn xóa tài khoản."
+          }
+        }
+      }
+    },
+    "Deletes your Palmy Cloud copy and your account. Items on this phone stay.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes your Palmy Cloud copy and your account. Items on this phone stay."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên điện thoại này vẫn giữ nguyên."
+          }
+        }
+      }
+    },
+    "Off — turn on in Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off — turn on in Settings"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tắt — bật trong Cài đặt điện thoại"
+          }
+        }
+      }
+    },
+    "Palmy follows your phone's language. You can pick English or Tiếng Việt for Palmy here.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy dùng theo ngôn ngữ của điện thoại. Bạn có thể chọn English hoặc Tiếng Việt cho Palmy tại đây."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy follows your phone's language. You can pick English or Tiếng Việt for Palmy here."
+          }
+        }
+      }
+    },
+    "Palmy turns what you say into notes and reminders, on your phone.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy biến lời nói của bạn thành ghi chú và lời nhắc, ngay trên điện thoại."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palmy turns what you say into notes and reminders, on your phone."
+          }
+        }
+      }
+    },
+    "Stored on this phone": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trên điện thoại này"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored on this phone"
+          }
+        }
+      }
+    },
+    "Text is read on your phone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this phone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text is read on your phone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this phone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản được đọc trên điện thoại của bạn trước. Để hiểu nội dung, văn bản — và đôi khi cả ảnh — được gửi đến một dịch vụ AI rồi bị xoá ngay. Bản gốc luôn nằm trên điện thoại này. Khi đăng nhập, các mục và tệp của bạn được lưu trong Palmy Cloud (Cloudflare) để bạn có thể khôi phục."
+          }
+        }
+      }
+    },
+    "This phone's audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone's audio"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Âm thanh của điện thoại này"
+          }
+        }
+      }
+    },
+    "This removes all items, photos and reminders from this phone. It can't be undone.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thao tác này xoá toàn bộ mục, ảnh và lời nhắc trên điện thoại. Không thể hoàn tác."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes all items, photos and reminders from this phone. It can't be undone."
+          }
+        }
+      }
+    },
+    "What leaves your phone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What leaves your phone"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dữ liệu rời khỏi điện thoại của bạn"
+          }
+        }
+      }
+    },
+    "Settings › Action Button › Shortcut → “Capture with Palmy”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings › Action Button › Shortcut → “Capture with Palmy”."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt điện thoại › Action Button › Shortcut → “Capture with Palmy”."
           }
         }
       }

@@ -23,7 +23,7 @@ final class SettingsViewModel {
         pendingNotifications = await notifications.center.pendingRequests().count
     }
 
-    /// Removes every item, file and pending notification from this iPhone.
+    /// Removes every item, file and pending notification from this phone.
     func deleteAll() async throws {
         let paths = try await repo.deleteAllData()
         let fm = FileManager.default
