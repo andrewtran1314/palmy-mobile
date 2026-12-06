@@ -1,3 +1,4 @@
+import MessageUI
 import PalmyCore
 import SwiftUI
 
@@ -22,6 +23,8 @@ struct MeetingDetailView: View {
     @State private var styled: MeetingSummaryResult?
     @State private var generating = false
     @State private var quotaPaused = false
+    @State private var copiedToast = false
+    @State private var showMail = false
 
     var body: some View {
         ScrollView {
@@ -35,10 +38,33 @@ struct MeetingDetailView: View {
             .padding(PalmyTheme.Spacing.lg)
         }
         .background(PalmyTheme.bg)
+        .overlay(alignment: .top) {
+            if copiedToast {
+                Text("Copied")
+                    .font(PalmyFont.footnote.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(PalmyTheme.accent, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: copiedToast)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    if let shareText { ShareLink(item: shareText) { Label("Share", systemImage: "square.and.arrow.up") } }
+                    Button { copySummary() } label: {
+                        Label("Copy summary", systemImage: "doc.on.doc")
+                    }
+                    Button { copyTranscript() } label: {
+                        Label("Copy full transcript", systemImage: "text.alignleft")
+                    }
+                    if let shareText { ShareLink(item: shareText) { Label("Share…", systemImage: "square.and.arrow.up") } }
+                    Button { sendEmail() } label: {
+                        Label("Send as email", systemImage: "envelope")
+                    }
+                    Divider()
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete", systemImage: "trash")
                     }
@@ -46,6 +72,13 @@ struct MeetingDetailView: View {
             }
         }
         .onAppear(perform: load)
+        .sheet(isPresented: $showMail) {
+            if let item {
+                MailComposer(subject: styled?.emailSubject ?? item.title,
+                             body: emailBody()) { showMail = false }
+                    .ignoresSafeArea()
+            }
+        }
         .alert("Delete this meeting?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
                 if let item { try? env.repo.softDelete(id: item.id) }
@@ -364,14 +397,71 @@ struct MeetingDetailView: View {
         return lines.filter { $0.lowercased().contains(q) }
     }
 
+    // MARK: Share
+
+    /// Summary in the current style — structured when generated, else the
+    /// item's default summary.
+    private var summaryText: String {
+        if let styled { return styled.plainText() }
+        return item?.summary ?? ""
+    }
+
     private var shareText: String? {
         guard let item else { return nil }
-        var s = item.title + "\n" + (item.summary.isEmpty ? "" : item.summary + "\n")
+        var s = item.title + "\n" + (summaryText.isEmpty ? "" : summaryText + "\n")
         if !notes.actionItems.isEmpty {
             s += "\nTo-dos:\n" + notes.actionItems.map { "- \($0.title)" }.joined(separator: "\n")
         }
         s += "\n\n" + item.rawText
         return s
+    }
+
+    private func copySummary() {
+        guard let item else { return }
+        UIPasteboard.general.string = item.title + "\n\n" + summaryText
+        flashCopied()
+    }
+
+    private func copyTranscript() {
+        UIPasteboard.general.string = item?.rawText ?? ""
+        flashCopied()
+    }
+
+    private func flashCopied() {
+        copiedToast = true
+        Task {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            copiedToast = false
+        }
+    }
+
+    private func sendEmail() {
+        // Mail not configured → fall back to the share sheet via ShareLink
+        // (kept visible regardless), else open the composer.
+        if MFMailComposeViewController.canSendMail() {
+            showMail = true
+        } else if let body = (item?.title ?? "") as String?,
+              let url = URL(string: "mailto:?subject=\(body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&body=\((summaryText + "\n\n" + (item?.rawText ?? "")).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"),
+              UIApplication.shared.canOpenURL(url) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    /// HTML body for Mail — light formatting matching the styled summary.
+    private func emailBody() -> String {
+        var out = ""
+        if let s = styled {
+            for sec in s.sections {
+                if let h = sec.heading { out += "<h3>\(h)</h3>" }
+                if let p = sec.paragraph { out += "<p>\(p)</p>" }
+                if let b = sec.bullets, !b.isEmpty {
+                    out += "<ul>" + b.map { "<li>\($0)</li>" }.joined() + "</ul>"
+                }
+            }
+        } else {
+            out = summaryText.split(separator: "\n").map { "<p>\($0)</p>" }.joined()
+        }
+        return out
     }
 
     private func fieldsValue(_ key: String) -> String? {
@@ -399,5 +489,34 @@ struct MeetingDetailView: View {
         tone = AppPrefs.summaryTone
         length = AppPrefs.summaryLength
         styled = cachedSummary(style)
+    }
+}
+
+/// `MFMailComposeViewController` wrapper — subject = emailSubject or title,
+/// body = the current style (light HTML).
+struct MailComposer: UIViewControllerRepresentable {
+    let subject: String
+    let body: String
+    let onDone: () -> Void
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let vc = MFMailComposeViewController()
+        vc.setSubject(subject)
+        vc.setMessageBody(body, isHTML: true)
+        vc.mailComposeDelegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ vc: MFMailComposeViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        let onDone: () -> Void
+        init(onDone: @escaping () -> Void) { self.onDone = onDone }
+        func mailComposeController(_ c: MFMailComposeViewController,
+                                   didFinishWith result: MFMailComposeResult,
+                                   error: Error?) {
+            onDone()
+        }
     }
 }
