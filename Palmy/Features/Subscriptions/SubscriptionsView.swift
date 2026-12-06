@@ -76,9 +76,13 @@ struct SubscriptionsView: View {
             }
         }
         .sheet(item: $editing) { sub in
-            SubscriptionForm(existing: sub, defaultCurrency: defaultCurrency) { s in
-                save(s)
-            }
+            SubscriptionForm(existing: sub, defaultCurrency: defaultCurrency,
+                             onSave: { save($0) },
+                             onToggleStatus: { s in
+                var t = s
+                t.status = t.status == .cancelled ? .active : .cancelled
+                save(t)
+            }, onDelete: { deleteSub($0) })
         }
     }
 
@@ -182,6 +186,17 @@ struct SubscriptionsView: View {
                     .foregroundStyle(PalmyTheme.fgMuted)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { editing = s }
+        .contextMenu {
+            Button { editing = s } label: { Label("Edit", systemImage: "pencil") }
+            if s.status == .cancelled {
+                Button { reactivateSub(s) } label: { Label("Reactivate", systemImage: "arrow.uturn.backward.circle") }
+            } else {
+                Button { cancelSub(s) } label: { Label("Mark cancelled", systemImage: "xmark.circle") }
+            }
+            Button(role: .destructive) { deleteSub(s) } label: { Label("Delete", systemImage: "trash") }
+        }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { deleteSub(s) } label: { Label("Delete", systemImage: "trash") }
             Button { cancelSub(s) } label: { Label("Mark cancelled", systemImage: "xmark.circle") }
@@ -232,6 +247,12 @@ struct SubscriptionsView: View {
         save(sub)
     }
 
+    private func reactivateSub(_ s: Subscription) {
+        var sub = s
+        sub.status = .active
+        save(sub)
+    }
+
     private func deleteSub(_ s: Subscription) {
         try? env.repo.softDeleteSubscription(id: s.id, now: env.now())
         Task { await env.rescheduleNotifications() }
@@ -244,8 +265,11 @@ struct SubscriptionForm: View {
     let existing: Subscription?
     let defaultCurrency: String
     let onSave: (Subscription) -> Void
+    var onToggleStatus: ((Subscription) -> Void)? = nil
+    var onDelete: ((Subscription) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var env
+    @State private var confirmDelete = false
 
     @State private var name = ""
     @State private var amount = ""
@@ -294,8 +318,26 @@ struct SubscriptionForm: View {
                             value: $remindHour, in: 0...23)
                     TextField("Notes", text: $notes, axis: .vertical)
                 }
+                if let e = existing {
+                    Section {
+                        Button(e.status == .cancelled ? String(localized: "Reactivate") : String(localized: "Mark cancelled")) {
+                            onToggleStatus?(e)
+                            dismiss()
+                        }
+                        Button(role: .destructive) {
+                            confirmDelete = true
+                        } label: { Text("Delete renewal") }
+                    }
+                }
             }
             .navigationTitle(existing == nil ? "Add renewal" : "Edit renewal")
+            .confirmationDialog("Delete this renewal?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete renewal", role: .destructive) {
+                    if let e = existing { onDelete?(e) }
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
