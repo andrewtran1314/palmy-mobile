@@ -244,6 +244,10 @@ struct RootView: View {
             NotificationCenter.default.addObserver(
                 forName: .palmyOpenNotetaker, object: nil, queue: .main) { _ in
                     tab = .notetaker
+            }
+            _ = NotificationCenter.default.addObserver(
+                forName: .palmyOpenPaywall, object: nil, queue: .main) { _ in
+                    pushedScreen = .paywall
                 }
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-PalmyOpenDrawer") {

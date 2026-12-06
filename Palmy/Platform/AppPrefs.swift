@@ -33,4 +33,18 @@ enum AppPrefs {
     static var notetakerMaxMinutes: Int {
         UserDefaults.standard.object(forKey: notetakerMaxMinutesKey) as? Int ?? 120
     }
+
+    /// Meeting summary defaults: style / tone / length.
+    static let summaryStyleKey = "palmy.summaryStyle"
+    static var summaryStyle: String {
+        UserDefaults.standard.string(forKey: summaryStyleKey) ?? "default"
+    }
+    static let summaryToneKey = "palmy.summaryTone"
+    static var summaryTone: String {
+        UserDefaults.standard.string(forKey: summaryToneKey) ?? "neutral"
+    }
+    static let summaryLengthKey = "palmy.summaryLength"
+    static var summaryLength: String {
+        UserDefaults.standard.string(forKey: summaryLengthKey) ?? "short"
+    }
 }

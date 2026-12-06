@@ -22,6 +22,7 @@ enum CaptureLaunchRequest {
 extension Notification.Name {
     static let palmyOpenCapture = Notification.Name("palmyOpenCapture")
     static let palmyOpenNotetaker = Notification.Name("palmyOpenNotetaker")
+    static let palmyOpenPaywall = Notification.Name("palmyOpenPaywall")
 }
 
 struct PalmyShortcuts: AppShortcutsProvider {

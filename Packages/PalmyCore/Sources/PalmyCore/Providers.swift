@@ -214,6 +214,50 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                              offsetSeconds: dto.offsetSeconds, fireAt: fireAt)
     }
 
+    /// `POST /v1/meeting/summarize` — re-render the summary in a chosen
+    /// style/tone/length. Counts as one AI use (402 → quotaExceeded).
+    public func summarizeMeeting(transcript: String, style: String, tone: String,
+                                 length: String, meetingDate: Date?,
+                                 uiLocale: Locale) async throws -> MeetingSummaryResult {
+        var body: [String: Any] = ["transcript": transcript, "style": style,
+                                   "tone": tone, "length": length,
+                                   "uiLocale": uiLocale.identifier]
+        if let meetingDate {
+            body["meetingDate"] = meetingDate.formatted(.iso8601.year().month().day()
+                .dateSeparator(.dash))
+        }
+        let data = try await post("/v1/meeting/summarize", body: body)
+        struct DTO: Decodable {
+            struct Section: Decodable {
+                let heading: String?
+                let paragraph: String?
+                let bullets: [String]?
+            }
+            struct Action: Decodable {
+                let text: String
+                let owner: String?
+                let due: String?
+            }
+            let title: String?
+            let emailSubject: String?
+            let sections: [Section]
+            let actionItems: [Action]
+            let decisions: [String]
+        }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return MeetingSummaryResult(
+            title: dto.title, emailSubject: dto.emailSubject,
+            sections: dto.sections.map {
+                .init(heading: $0.heading, paragraph: $0.paragraph, bullets: $0.bullets)
+            },
+            actionItems: dto.actionItems.map {
+                MeetingActionItem(title: $0.text, owner: $0.owner, dueDate: $0.due)
+            },
+            decisions: dto.decisions)
+    }
+
     /// `GET /v1/usage` — plan + weekly meters for the requester's subject.
     public func usage() async throws -> UsageStatus {
         let data = try await requestData("/v1/usage", method: "GET", body: nil)

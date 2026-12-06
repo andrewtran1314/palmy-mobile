@@ -1,8 +1,9 @@
 import PalmyCore
 import SwiftUI
 
-/// Meeting detail: header, summary, action items with "Remind me",
-/// decisions, collapsible timestamped transcript, share + delete.
+/// Meeting detail: header, styled summary (picker + tone/length, AI regen
+/// with per-style field cache), action items with "Remind me", decisions,
+/// collapsible timestamped transcript, share + delete.
 struct MeetingDetailView: View {
     let itemId: UUID
     let onDeleted: () -> Void
@@ -15,12 +16,18 @@ struct MeetingDetailView: View {
     @State private var showTranscript = false
     @State private var confirmDelete = false
     @State private var transcriptSearch = ""
+    @State private var style = "default"
+    @State private var tone = "neutral"
+    @State private var length = "short"
+    @State private var styled: MeetingSummaryResult?
+    @State private var generating = false
+    @State private var quotaPaused = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
                 header
-                if !summaryLines.isEmpty { section("Summary", lines: summaryLines) }
+                summarySection
                 if !notes.actionItems.isEmpty { actionItems }
                 if !notes.decisions.isEmpty { section("Decisions", lines: notes.decisions) }
                 transcript
@@ -47,6 +54,14 @@ struct MeetingDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Weekly AI limit reached", isPresented: $quotaPaused) {
+            Button("Upgrade to Pro") {
+                NotificationCenter.default.post(name: .palmyOpenPaywall, object: nil)
+            }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("Summaries resume Monday, or go unlimited with Pro.")
+        }
     }
 
     private var header: some View {
@@ -68,12 +83,201 @@ struct MeetingDetailView: View {
         return parts.joined(separator: " · ")
     }
 
+    // MARK: Summary (styled)
+
+    private var summarySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Summary")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                if generating {
+                    ProgressView().controlSize(.mini)
+                }
+                Spacer()
+                stylePicker
+                optionsMenu
+            }
+            if let s = styled {
+                styledBody(s)
+            } else if generating {
+                // Skeleton while the first styled version is on the wire.
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(0..<3, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(PalmyTheme.surface)
+                            .frame(height: 14)
+                            .frame(maxWidth: i == 2 ? 180 : .infinity)
+                    }
+                }
+            } else if !summaryLines.isEmpty {
+                ForEach(summaryLines, id: \.self) { line in
+                    Text(line.hasPrefix("- ") ? String(line.dropFirst(2)) : line)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fg)
+                }
+            }
+        }
+    }
+
+    private var stylePicker: some View {
+        Menu {
+            ForEach(SettingsView.summaryStyles, id: \.0) { id, label in
+                Button {
+                    if id != style { selectStyle(id) }
+                } label: {
+                    if id == style { Label(label, systemImage: "checkmark") }
+                    else { Text(label) }
+                }
+            }
+        } label: {
+            Text(styleName(style))
+                .font(PalmyFont.caption.weight(.semibold))
+                .foregroundStyle(PalmyTheme.accent)
+        }
+        .accessibilityIdentifier("summaryStylePicker")
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            Menu(String(localized: "Tone · \(toneName(tone))")) {
+                ForEach(["neutral", "formal", "friendly"], id: \.self) { t in
+                    Button(toneName(t)) {
+                        if t != tone { tone = t; regenerate() }
+                    }
+                }
+            }
+            Menu(String(localized: "Length · \(lengthName(length))")) {
+                ForEach(["short", "detailed"], id: \.self) { l in
+                    Button(lengthName(l)) {
+                        if l != length { length = l; regenerate() }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("summaryOptions")
+    }
+
+    @ViewBuilder
+    private func styledBody(_ s: MeetingSummaryResult) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let subj = s.emailSubject {
+                Text(subj)
+                    .font(PalmyFont.body.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+            }
+            ForEach(Array(s.sections.enumerated()), id: \.offset) { _, sec in
+                VStack(alignment: .leading, spacing: 4) {
+                    if let h = sec.heading {
+                        Text(h)
+                            .font(PalmyFont.footnote.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                    }
+                    if let p = sec.paragraph {
+                        Text(p)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                    }
+                    ForEach(sec.bullets ?? [], id: \.self) { b in
+                        Text(b)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                    }
+                }
+            }
+            if generating {
+                // New version in flight — subtle shimmer over the old one.
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .opacity(generating ? 0.5 : 1)
+    }
+
     private var summaryLines: [String] {
         (item?.summary ?? "")
             .split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
     }
+
+    private func styleName(_ id: String) -> String {
+        SettingsView.summaryStyles.first(where: { $0.0 == id })?.1
+            ?? String(localized: "Default")
+    }
+    private func toneName(_ id: String) -> String {
+        switch id {
+        case "formal": return String(localized: "Formal")
+        case "friendly": return String(localized: "Friendly")
+        default: return String(localized: "Neutral")
+        }
+    }
+    private func lengthName(_ id: String) -> String {
+        id == "detailed" ? String(localized: "Detailed") : String(localized: "Short")
+    }
+
+    /// Style picked: render the cached `summary.<style>` instantly when it
+    /// exists, otherwise regenerate with AI (1 AI use).
+    private func selectStyle(_ id: String) {
+        style = id
+        upsertField(key: "summary.style", value: id)
+        if let cached = cachedSummary(id) {
+            styled = cached
+        } else {
+            regenerate()
+        }
+    }
+
+    private func regenerate() {
+        guard let item, !item.rawText.isEmpty, !generating else { return }
+        generating = true
+        let transcript = item.rawText
+        let meetingDate = item.createdAt
+        Task {
+            do {
+                let result = try await env.extraction.summarizeMeeting(
+                    transcript: transcript, style: style, tone: tone,
+                    length: length, meetingDate: meetingDate,
+                    uiLocale: Locale.current)
+                styled = result
+                if let data = try? JSONEncoder().encode(result),
+                   let json = String(data: data, encoding: .utf8) {
+                    upsertField(key: "summary.\(style)", value: json)
+                }
+                await env.refreshUsage()
+            } catch let e as ProviderError {
+                if case .quotaExceeded = e { quotaPaused = true }
+            } catch {}
+            generating = false
+        }
+    }
+
+    private func cachedSummary(_ id: String) -> MeetingSummaryResult? {
+        guard let raw = fieldsValue("summary.\(id)"),
+              let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(MeetingSummaryResult.self, from: data)
+    }
+
+    /// Replace-or-append one field on the item (setFields is wholesale).
+    private func upsertField(key: String, value: String) {
+        guard let item else { return }
+        let now = env.now()
+        var fields = ((try? env.repo.fields(itemId: item.id)) ?? [])
+            .filter { $0.key != key }
+        fields.append(ExtractedField(
+            id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+            deviceId: env.deviceId, itemId: item.id, key: key, value: value,
+            valueType: .text, confidence: 1, origin: .user))
+        try? env.repo.setFields(itemId: item.id, fields)
+        notes = MeetingNotes(fields: fields)
+    }
+
+    // MARK: Action items / decisions / transcript
 
     private func section(_ title: LocalizedStringKey, lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -188,6 +392,12 @@ struct MeetingDetailView: View {
 
     private func load() {
         item = try? env.repo.item(id: itemId)
-        notes = MeetingNotes(fields: (try? env.repo.fields(itemId: itemId)) ?? [])
+        let fields = (try? env.repo.fields(itemId: itemId)) ?? []
+        notes = MeetingNotes(fields: fields)
+        style = fields.first(where: { $0.key == "summary.style" })?.value
+            ?? AppPrefs.summaryStyle
+        tone = AppPrefs.summaryTone
+        length = AppPrefs.summaryLength
+        styled = cachedSummary(style)
     }
 }

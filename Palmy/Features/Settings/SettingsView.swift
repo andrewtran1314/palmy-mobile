@@ -18,6 +18,12 @@ struct SettingsView: View {
 
     @AppStorage(AppPrefs.dictationLocaleKey) private var dictationLocale = ""
     @AppStorage(AppPrefs.notetakerMaxMinutesKey) private var notetakerMax = 120
+    @AppStorage(AppPrefs.summaryStyleKey) private var summaryStyle = "default"
+    @AppStorage(AppPrefs.summaryToneKey) private var summaryTone = "neutral"
+    @AppStorage(AppPrefs.summaryLengthKey) private var summaryLength = "short"
+    @State private var showSummaryStyle = false
+    @State private var showSummaryTone = false
+    @State private var showSummaryLength = false
     @AppStorage(AppPrefs.openCaptureKey) private var openCapture = false
     @AppStorage(AppPrefs.renewalRemindDaysKey) private var renewalDays = 3
     @AppStorage(AppPrefs.reminderMinutesKey) private var reminderMinutes = 9 * 60
@@ -212,11 +218,49 @@ struct SettingsView: View {
                 value: notetakerMaxLabel, chevron: true) {
                 showRecordingLength = true
             }
+            row(String(localized: "Default summary style"),
+                subtitle: String(localized: "Applied when a meeting is summarized"),
+                value: styleLabel(summaryStyle), chevron: true) {
+                showSummaryStyle = true
+            }
+            row(String(localized: "Tone"),
+                subtitle: nil,
+                value: toneLabel(summaryTone), chevron: true) {
+                showSummaryTone = true
+            }
+            row(String(localized: "Length"),
+                subtitle: nil,
+                value: lengthLabel(summaryLength), chevron: true) {
+                showSummaryLength = true
+            }
             row(String(localized: "Coming soon"),
                 subtitle: String(localized: "Calendar"))
             .foregroundStyle(PalmyTheme.fgMuted)
         } header: {
             Text("Notetaker")
+        }
+        .confirmationDialog("Default summary style",
+                            isPresented: $showSummaryStyle,
+                            titleVisibility: .visible) {
+            ForEach(Self.summaryStyles, id: \.0) { id, label in
+                Button(label) { summaryStyle = id }
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        }
+        .confirmationDialog("Tone",
+                            isPresented: $showSummaryTone,
+                            titleVisibility: .visible) {
+            Button(String(localized: "Neutral")) { summaryTone = "neutral" }
+            Button(String(localized: "Formal")) { summaryTone = "formal" }
+            Button(String(localized: "Friendly")) { summaryTone = "friendly" }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        }
+        .confirmationDialog("Length",
+                            isPresented: $showSummaryLength,
+                            titleVisibility: .visible) {
+            Button(String(localized: "Short")) { summaryLength = "short" }
+            Button(String(localized: "Detailed")) { summaryLength = "detailed" }
+            Button(String(localized: "Cancel"), role: .cancel) {}
         }
         .confirmationDialog("Maximum recording length",
                             isPresented: $showRecordingLength,
@@ -226,6 +270,30 @@ struct SettingsView: View {
             Button(String(localized: "2 hours")) { notetakerMax = 120 }
             Button(String(localized: "Cancel"), role: .cancel) {}
         }
+    }
+
+    /// id → display name, shared with the meeting-detail style picker.
+    static let summaryStyles: [(String, String)] = [
+        ("default", String(localized: "Default")),
+        ("todo", String(localized: "To-do list")),
+        ("report", String(localized: "Report")),
+        ("email", String(localized: "Email recap")),
+        ("brief", String(localized: "Brief")),
+    ]
+
+    private func styleLabel(_ id: String) -> String {
+        Self.summaryStyles.first(where: { $0.0 == id })?.1
+            ?? String(localized: "Default")
+    }
+    private func toneLabel(_ id: String) -> String {
+        switch id {
+        case "formal": return String(localized: "Formal")
+        case "friendly": return String(localized: "Friendly")
+        default: return String(localized: "Neutral")
+        }
+    }
+    private func lengthLabel(_ id: String) -> String {
+        id == "detailed" ? String(localized: "Detailed") : String(localized: "Short")
     }
 
     private var notetakerMaxLabel: String {

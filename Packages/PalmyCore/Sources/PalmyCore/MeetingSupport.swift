@@ -133,6 +133,59 @@ public struct MeetingNotes: Sendable, Equatable {
     }
 }
 
+/// Structured result of `POST /v1/meeting/summarize` — the meeting summary
+/// rendered in a chosen style/tone/length. Cached per meeting as a
+/// `summary.<style>` field so switching back is instant and free.
+public struct MeetingSummaryResult: Codable, Sendable, Equatable {
+    public struct Section: Codable, Sendable, Equatable {
+        public var heading: String?
+        public var paragraph: String?
+        public var bullets: [String]?
+        public init(heading: String? = nil, paragraph: String? = nil,
+                    bullets: [String]? = nil) {
+            self.heading = heading; self.paragraph = paragraph; self.bullets = bullets
+        }
+    }
+    public var title: String?
+    public var emailSubject: String?
+    public var sections: [Section]
+    public var actionItems: [MeetingActionItem]
+    public var decisions: [String]
+
+    public init(title: String?, emailSubject: String?, sections: [Section],
+                actionItems: [MeetingActionItem], decisions: [String]) {
+        self.title = title; self.emailSubject = emailSubject
+        self.sections = sections; self.actionItems = actionItems
+        self.decisions = decisions
+    }
+
+    /// Plain-text rendering for copy/share/email bodies.
+    public func plainText() -> String {
+        var out: [String] = []
+        if let emailSubject { out.append(emailSubject) }
+        for s in sections {
+            if let h = s.heading { out.append("\n\(h)") }
+            if let p = s.paragraph { out.append(p) }
+            for b in s.bullets ?? [] { out.append("- \(b)") }
+        }
+        if !actionItems.isEmpty {
+            out.append("\nTo-dos")
+            for a in actionItems {
+                var line = "- \(a.title)"
+                let meta = [a.owner, a.dueDate].compactMap { $0 }.joined(separator: " · ")
+                if !meta.isEmpty { line += " — \(meta)" }
+                out.append(line)
+            }
+        }
+        if !decisions.isEmpty {
+            out.append("\nDecisions")
+            out.append(contentsOf: decisions.map { "- \($0)" })
+        }
+        return out.joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 public extension MeetingActionItem {
     /// A linked reminder for this action item. `dueDate` becomes 09:00 local;
     /// without a date the reminder stays unscheduled (suggested).

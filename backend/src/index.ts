@@ -12,7 +12,7 @@ import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
 import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM } from "./prompts";
+import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -109,7 +109,9 @@ export function createHandler(deps: HandlerDeps) {
               : url.pathname === "/v1/embed"
                 ? "embed"
                 : url.pathname === "/v1/stt-token"
-                  ? "stt"
+                ? "stt"
+                : url.pathname === "/v1/meeting/summarize"
+                  ? "extract"
                   : null;
       if (bucket === null) return jsonError(404, "not_found");
 
@@ -137,6 +139,9 @@ export function createHandler(deps: HandlerDeps) {
         if (url.pathname === "/v1/embed") return await embed(request, deps, gate);
         if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey, gate);
         if (url.pathname === "/v1/parse") return await parse(request, deps, gate);
+        if (url.pathname === "/v1/meeting/summarize") {
+          return await meetingSummarize(request, deps, gate);
+        }
         return await ocr(request, deps);
       } catch (e) {
         if (e instanceof LLMError) {
@@ -339,6 +344,101 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
   const valid = mode === "query" ? isQueryFilter(output) : isReminder(output);
   if (!valid) return jsonError(502, "invalid_model_output");
   return Response.json(output);
+}
+
+/// Structured meeting re-summary in one of the styled formats. Counts as one
+/// AI use; long transcripts get the same chunk+reduce pass as extract.
+async function meetingSummarize(request: Request, deps: HandlerDeps,
+                                gate: UsageGate | null): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (typeof body.transcript !== "string" || !body.transcript.trim()) {
+    return jsonError(400, "missing_transcript");
+  }
+  const style = typeof body.style === "string" ? body.style : "default";
+  const tone = typeof body.tone === "string" ? body.tone : "neutral";
+  const length = typeof body.length === "string" ? body.length : "short";
+  if (!["default", "todo", "report", "email", "brief"].includes(style)) {
+    return jsonError(400, "invalid_style");
+  }
+  if (!(tone in SUMMARY_TONES)) return jsonError(400, "invalid_tone");
+  if (!(length in SUMMARY_LENGTHS)) return jsonError(400, "invalid_length");
+  if (gate) {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
+
+  const text = body.transcript.slice(0, MEETING_CAP);
+  let notes = text;
+  if (text.length > MEETING_DIRECT) {
+    const parts: string[] = [];
+    for (const c of splitTranscript(text, MEETING_CHUNK)) {
+      const part = await chatCompletion(deps.env, deps.fetch, [
+        { role: "system", content: MEETING_CHUNK_SYSTEM },
+        { role: "user", content: c },
+      ]) as { notes?: string } | null;
+      if (part && typeof part.notes === "string" && part.notes.trim()) {
+        parts.push(part.notes);
+      }
+    }
+    notes = parts.join("\n") || text.slice(0, MEETING_DIRECT);
+  }
+  const meetingDate = typeof body.meetingDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.meetingDate)
+    ? body.meetingDate
+    : undefined;
+  const out = await chatCompletion(deps.env, deps.fetch, [
+    { role: "system", content: meetingSummarySystem(style, tone, length) },
+    { role: "user", content: JSON.stringify({ transcript: notes, uiLocale: body.uiLocale ?? "en", meetingDate }) },
+  ]) as Record<string, unknown> | null;
+  if (!isObj(out) || !Array.isArray(out.sections)) {
+    return jsonError(502, "invalid_model_output");
+  }
+
+  const sections = (out.sections as unknown[])
+    .filter(isObj)
+    .slice(0, 8)
+    .map((s) => {
+      const heading = typeof s.heading === "string" && s.heading.trim()
+        ? s.heading.trim().slice(0, 80) : null;
+      const paragraph = typeof s.paragraph === "string" && s.paragraph.trim()
+        ? s.paragraph.trim().slice(0, 4000) : null;
+      const bullets = Array.isArray(s.bullets)
+        ? (s.bullets as unknown[])
+            .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
+            .map((b) => b.trim().slice(0, 300)).slice(0, 10)
+        : null;
+      return paragraph || (bullets && bullets.length)
+        ? { heading, paragraph, bullets }
+        : null;
+    })
+    .filter((s): s is NonNullable<typeof s> => s !== null);
+  const decisions = (Array.isArray(out.decisions) ? out.decisions : [])
+    .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
+    .map((d) => d.trim().slice(0, 300)).slice(0, 20);
+  const actionItems = (Array.isArray(out.actionItems) ? out.actionItems : [])
+    .filter(isObj)
+    .map((a) => {
+      const t = typeof a.text === "string" ? a.text
+        : typeof a.title === "string" ? a.title : "";
+      if (!t.trim()) return null;
+      const owner = typeof a.owner === "string" && a.owner.trim()
+        ? a.owner.trim().slice(0, 60) : null;
+      const rawDue = typeof a.due === "string" ? a.due
+        : typeof a.dueDate === "string" ? a.dueDate : "";
+      return { text: t.trim().slice(0, 300), owner,
+               due: /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : null };
+    })
+    .filter((a): a is NonNullable<typeof a> => a !== null)
+    .slice(0, 20);
+  return Response.json({
+    title: typeof out.title === "string" && out.title.trim()
+      ? out.title.trim().slice(0, 120) : null,
+    emailSubject: typeof out.emailSubject === "string" && out.emailSubject.trim()
+      ? out.emailSubject.trim().slice(0, 160) : null,
+    sections,
+    actionItems,
+    decisions,
+  });
 }
 
 async function ocr(request: Request, deps: HandlerDeps): Promise<Response> {

@@ -69,3 +69,55 @@ export const MEETING_CHUNK_SYSTEM = `You condense one part of a longer meeting t
 - keep the transcript's language; drop filler and small talk.`;
 
 export const OCR_PROMPT = `Transcribe all text in this image exactly as written. Keep line breaks and Vietnamese diacritics. Output only the text. If there is no readable text, output nothing.`;
+
+/// Meeting summary styles — the /v1/meeting/summarize endpoint composes a
+/// system prompt from these, plus tone and length.
+const SUMMARY_STYLES: Record<string, string> = {
+  default:
+    `- "Overview" section: one paragraph summarizing the meeting.
+- "Key points" section: up to 5 bullets of the most important facts.`,
+  todo:
+    `- One "To-dos" section only, bullets as "- <what> — <owner or ?> — <due or ?>"; group items of the same owner consecutively.
+- No overview, no other sections. The detailed items also go into actionItems.`,
+  report:
+    `- Formal report sections with exactly these headings, in order: "Background", "Discussion", "Decisions", "Next steps".
+- "Background" and "Discussion" are short paragraphs; "Decisions" and "Next steps" are bullets.`,
+  email:
+    `- Set "emailSubject" to a short send-ready subject line.
+- Sections, in order: a greeting paragraph ("Hi all," or the transcript's equivalent), one short recap paragraph, a "To-dos" bullets section, a sign-off paragraph (no real names — a generic sign-off).`,
+  brief:
+    `- One "Brief" section only: 3–5 bullets covering the whole meeting.`,
+};
+
+export const SUMMARY_TONES: Record<string, string> = {
+  neutral: "neutral, matter-of-fact",
+  formal: "formal and precise",
+  friendly: "warm and conversational",
+};
+
+export const SUMMARY_LENGTHS: Record<string, string> = {
+  short: "Keep it tight: short paragraphs, at most 3 bullets per section.",
+  detailed: "Be thorough: fuller paragraphs, up to 8 bullets per section.",
+};
+
+/// `style` must be a key of SUMMARY_STYLES; `tone` of SUMMARY_TONES;
+/// `length` of SUMMARY_LENGTHS — callers whitelist them first.
+export function meetingSummarySystem(style: string, tone: string, length: string): string {
+  return `You summarize a meeting from its timestamped transcript (lines look like "[mm:ss] text"). The transcript may be Vietnamese, English or mixed, and may contain speech-recognition errors.
+
+Return only one JSON object, no prose, no code fences:
+{"title":string|null,"emailSubject":string|null,"sections":[{"heading":string|null,"paragraph":string|null,"bullets":[string]|null}],"actionItems":[{"text":string,"owner":string|null,"due":"YYYY-MM-DD"|null}],"decisions":[string]}
+
+- title: at most 60 characters, the meeting's subject, no trailing period. Always set it.
+- emailSubject: only for the email style, else null.
+- sections: the styled summary. Each section has a heading (null only if truly unheaded), and either a "paragraph" or a "bullets" array, not both.
+- actionItems: every to-do or commitment — "X will do Y". text = what to do; owner = named person, else null; due = "YYYY-MM-DD" only when a date or weekday was said (resolve against meetingDate when given), else null. Always return the array; [] when nothing was assigned.
+- decisions: every decision the group reached, one per string. Always return the array; [] when nothing was decided.
+- Never invent attendees, decisions or dates.
+- LANGUAGE: write everything in the transcript's dominant language. Never translate. Keep names, numbers and technical terms verbatim. The "uiLocale" value in the request is the user's interface language only — it must NOT influence the output language.
+- Tone: ${SUMMARY_TONES[tone]}.
+- Length: ${SUMMARY_LENGTHS[length]}
+
+Style "${style}":
+${SUMMARY_STYLES[style]}`;
+}
