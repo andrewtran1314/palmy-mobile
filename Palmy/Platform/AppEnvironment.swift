@@ -735,7 +735,36 @@ public final class AppEnvironment {
             UserDefaults.standard.set(data, forKey: Self.usageCacheKey)
             UserDefaults.standard.set(usageFetchedAt, forKey: Self.usageFetchedAtKey)
         }
-        if status.isPro { localPro = false }
+        if status.isPro {
+            localPro = false
+            await reconcileProFiles()
+        } else if let uid = reconcileUserId {
+            // Lapsed/cancelled — the next upgrade reconciles again.
+            UserDefaults.standard.removeObject(forKey: Self.reconciledKey(uid))
+        }
+    }
+
+    /// Re-uploads cloud-expired attachments after an upgrade to Pro. Runs
+    /// once per Pro period (UserDefaults flag keyed by user id); the flag
+    /// clears when a fetched plan is no longer Pro so a lapse + re-upgrade
+    /// reconciles again.
+    @MainActor
+    private func reconcileProFiles() async {
+        guard let uid = reconcileUserId, let engine = syncEngine else { return }
+        let key = Self.reconciledKey(uid)
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        if (try? await engine.reuploadExpiredFiles()) != nil {
+            UserDefaults.standard.set(true, forKey: key)
+        }
+    }
+
+    private var reconcileUserId: String? {
+        if let id = cloudUser?.id { return id }
+        return storeAccountId == AccountStore.unclaimedId ? nil : storeAccountId
+    }
+
+    private static func reconciledKey(_ userId: String) -> String {
+        "palmy.filesReconciled.\(userId)"
     }
 
     /// Voice meters are reported by the app after each dictation take.
@@ -758,6 +787,7 @@ public final class AppEnvironment {
         // even before (or without) server-side confirmation.
         localPro = true
         await refreshUsage()
+        await reconcileProFiles()
         try? await queue.retryQuotaJobs()
         await queue.drain()
     }

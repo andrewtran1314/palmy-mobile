@@ -205,7 +205,48 @@ describe("cron + 410 + status", () => {
     expect(body.exp.state).toBe("expiring");
     expect(body.exp.expiresAt).toBeTruthy();
     expect(body.gone.state).toBe("expired");
-    expect(body.never.state).toBe("available");
+    expect(body.never.state).toBe("missing");
+  });
+
+  it("re-uploading an expired file restores it: R2 object + expired=0", async () => {
+    const e = env();
+    const token = await seedUser(e);
+    const h = handler(e);
+    await h.fetch(put(token, "a", PNG));
+    await e.DB.prepare(
+      "UPDATE files SET expired = 1, expires_at = NULL WHERE user_id='u1' AND key='a'")
+      .run();
+    await e.FILES.objects.delete("u/u1/a"); // cron already removed it
+    const res = await h.fetch(put(token, "a", PNG));
+    expect(res.status).toBe(200);
+    expect(e.FILES.objects.has("u/u1/a")).toBe(true);
+    const row = await fileRow(e, "u1", "a");
+    expect(row.expired).toBe(0);
+    expect(row.size).toBe(PNG.length);
+    expect((await h.fetch(getFile(token, "a"))).status).toBe(200);
+  });
+
+  it("re-upload on Pro clears expiry (NULL); on Free gets a fresh 7-day window", async () => {
+    const e = env();
+    const token = await seedUser(e);
+    const h = handler(e);
+    await h.fetch(put(token, "pro", PNG));
+    await h.fetch(put(token, "free", PNG));
+    await e.DB.prepare(
+      "UPDATE files SET expired = 1, expires_at = NULL WHERE user_id = 'u1'").run();
+    // Upgrade, re-upload one file, lapse back to Free, re-upload the other.
+    await e.DB.prepare(
+      "INSERT INTO plans (user_id, tier, expires_at, updated_at) VALUES ('u1','pro',?,?)")
+      .bind(Date.now() + 86400_000, Date.now()).run();
+    expect((await h.fetch(put(token, "pro", PNG))).status).toBe(200);
+    const proRow = await fileRow(e, "u1", "pro");
+    expect(proRow.expired).toBe(0);
+    expect(proRow.expires_at).toBeNull();
+    await e.DB.prepare("DELETE FROM plans WHERE user_id = 'u1'").run();
+    expect((await h.fetch(put(token, "free", PNG))).status).toBe(200);
+    const freeRow = await fileRow(e, "u1", "free");
+    expect(freeRow.expired).toBe(0);
+    expect(freeRow.expires_at).toBe(freeRow.created_at + FILE_RETENTION_MS);
   });
 });
 

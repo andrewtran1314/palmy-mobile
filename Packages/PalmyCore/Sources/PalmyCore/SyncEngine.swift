@@ -40,6 +40,17 @@ public struct PullReply: Codable, Sendable {
     }
 }
 
+/// Per-attachment cloud state from `POST /v1/files/status`.
+public struct FileCloudStatus: Decodable, Sendable {
+    /// "available" | "expiring" | "expired" | "missing" (no server row).
+    public let state: String
+    public let expiresAt: String?
+
+    public init(state: String, expiresAt: String? = nil) {
+        self.state = state; self.expiresAt = expiresAt
+    }
+}
+
 public protocol SyncTransport: Sendable {
     func push(_ records: [SyncedRecord]) async throws -> PushReply
     func pull(cursor: Int64, limit: Int) async throws -> PullReply
@@ -50,6 +61,8 @@ public protocol SyncTransport: Sendable {
     /// are the caller's to remove on failure.
     func getFile(attachmentId: String, thumb: Bool, to dest: URL,
                  progress: (@Sendable (Int64) -> Void)?) async throws
+    /// `POST /v1/files/status` — nil when the transport can't answer.
+    func fileStatuses(ids: [String]) async throws -> [String: FileCloudStatus]?
 }
 
 public extension SyncTransport {
@@ -60,6 +73,8 @@ public extension SyncTransport {
         try data.write(to: dest)
         progress?(Int64(data.count))
     }
+
+    func fileStatuses(ids: [String]) async throws -> [String: FileCloudStatus]? { nil }
 }
 
 public enum SyncError: Error, Equatable {
@@ -367,6 +382,52 @@ public actor SyncEngine {
             }
         }
         if let firstError { throw firstError }
+    }
+
+    /// Re-uploads files the cloud no longer holds (Free-plan copies expire
+    /// after 7 days; an upgrade to Pro should restore them). Asks the
+    /// transport for per-key status in 100-id batches (the endpoint's cap)
+    /// and re-puts only keys reported "expired"/"missing"/absent whose
+    /// local binary still exists. Returns the number of files re-uploaded.
+    public func reuploadExpiredFiles() async throws -> Int {
+        let attachments = try await db.queue.read { d in
+            try Attachment.filter(Column("deletedAt") == nil).fetchAll(d)
+        }
+        let keys = attachments.map { $0.remoteKey ?? $0.id.uuidString }
+        guard !keys.isEmpty else { return 0 }
+        var statuses: [String: FileCloudStatus] = [:]
+        for batchStart in stride(from: 0, to: keys.count, by: 100) {
+            let batch = Array(keys[batchStart..<min(batchStart + 100, keys.count)])
+            guard let part = try await transport.fileStatuses(ids: batch) else { return 0 }
+            statuses.merge(part) { _, new in new }
+        }
+        var uploaded = 0
+        var firstError: Error?
+        for a in attachments {
+            let key = a.remoteKey ?? a.id.uuidString
+            switch statuses[key]?.state {
+            case "expired", "missing", nil: break
+            default: continue
+            }
+            do {
+                let url = a.fileURL(filesDir: filesDir)
+                // Local file gone → nothing to restore; it stays expired.
+                guard let data = try? Data(contentsOf: url) else { continue }
+                try await transport.putFile(attachmentId: key, thumb: false,
+                                            data: data, mime: a.mime, sha256: a.sha256)
+                if let thumbURL = a.thumbURL(filesDir: filesDir),
+                   let tdata = try? Data(contentsOf: thumbURL) {
+                    try await transport.putFile(attachmentId: key, thumb: true,
+                                                data: tdata, mime: "image/jpeg",
+                                                sha256: Self.sha256Hex(tdata))
+                }
+                uploaded += 1
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        if let firstError { throw firstError }
+        return uploaded
     }
 
     /// Lazy full-file download — viewers call this when the file isn't local.

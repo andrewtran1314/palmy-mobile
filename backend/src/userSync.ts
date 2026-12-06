@@ -507,7 +507,7 @@ export async function filesStatus(request: Request, deps: UserDeps): Promise<Res
   for (const id of body.ids as string[]) {
     const row = await fileRow(deps.env, session.userId, id);
     if (!row) {
-      out[id] = { state: "available" };
+      out[id] = { state: "missing" };
     } else if (row.expired === 1 || (row.expires_at !== null && row.expires_at <= now)) {
       out[id] = { state: "expired" };
     } else if (row.expires_at !== null) {

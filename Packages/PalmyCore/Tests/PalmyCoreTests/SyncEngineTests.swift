@@ -14,6 +14,9 @@ final class SyncEngineTests: XCTestCase {
         var failingUploads: Set<String> = []
         var failDownloads = false
         var downloadBytes = Data([0xDE, 0xAD])
+        /// nil = endpoint unsupported; set per-key states to answer.
+        var statuses: [String: FileCloudStatus]?
+        var statusRequests = 0
 
         func push(_ records: [SyncedRecord]) async throws -> PushReply {
             if let failWith { throw failWith }
@@ -34,6 +37,10 @@ final class SyncEngineTests: XCTestCase {
         func getFile(attachmentId: String, thumb: Bool) async throws -> Data {
             if failDownloads { throw SyncError.http(404) }
             return downloadBytes
+        }
+        func fileStatuses(ids: [String]) async throws -> [String: FileCloudStatus]? {
+            statusRequests += 1
+            return statuses
         }
     }
 
@@ -337,6 +344,81 @@ final class SyncEngineTests: XCTestCase {
         }
         XCTAssertEqual(goodKey, good.id.uuidString)
         XCTAssertNil(badKey, "failed upload leaves remoteKey nil for the next cycle")
+    }
+
+    // MARK: - expired-file reconcile
+
+    func testReuploadExpiredFilesUploadsOnlyGoneCloudCopies() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        let itemId = UUID()
+        let expired = try writeAttachment(name: "expired.pdf", itemId: itemId,
+                                          filesDir: filesDir, remoteKey: "expired-key")
+        let missing = try writeAttachment(name: "missing.pdf", itemId: itemId,
+                                          filesDir: filesDir, remoteKey: "missing-key")
+        let ok = try writeAttachment(name: "ok.pdf", itemId: itemId,
+                                     filesDir: filesDir, remoteKey: "ok-key")
+        let absent = try writeAttachment(name: "absent.pdf", itemId: itemId,
+                                         filesDir: filesDir, remoteKey: "absent-key")
+        try await db.queue.write { d in
+            for a in [expired, missing, ok, absent] { try a.insert(d) }
+        }
+        t.statuses = [
+            "expired-key": FileCloudStatus(state: "expired"),
+            "missing-key": FileCloudStatus(state: "missing"),
+            "ok-key": FileCloudStatus(state: "available"),
+            // "absent-key" deliberately not answered — treated as unknown.
+        ]
+
+        let n = try await engine.reuploadExpiredFiles()
+        XCTAssertEqual(n, 3)
+        XCTAssertEqual(Set(t.uploads.map(\.id)),
+                       ["expired-key", "missing-key", "absent-key"])
+    }
+
+    func testReuploadExpiredFilesSkipsAttachmentsWithoutLocalFile() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        let itemId = UUID()
+        let gone = try writeAttachment(name: "gone.pdf", itemId: itemId,
+                                       filesDir: filesDir, remoteKey: "gone-key")
+        let has = try writeAttachment(name: "has.pdf", itemId: itemId,
+                                      filesDir: filesDir, remoteKey: "has-key")
+        try await db.queue.write { d in try gone.insert(d); try has.insert(d) }
+        try FileManager.default.removeItem(at: gone.fileURL(filesDir: filesDir))
+        t.statuses = ["gone-key": FileCloudStatus(state: "expired"),
+                      "has-key": FileCloudStatus(state: "expired")]
+
+        let n = try await engine.reuploadExpiredFiles()
+        XCTAssertEqual(n, 1, "no local binary → stays expired, not uploaded")
+        XCTAssertEqual(t.uploads.map(\.id), ["has-key"])
+    }
+
+    func testReuploadExpiredFilesNoopsWhenAllAvailableOrUnsupported() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        let itemId = UUID()
+        let a = try writeAttachment(name: "a.pdf", itemId: itemId,
+                                    filesDir: filesDir, remoteKey: "k")
+        try await db.queue.write { d in try a.insert(d) }
+        t.statuses = ["k": FileCloudStatus(state: "expiring",
+                                           expiresAt: "2026-12-15T00:00:00Z")]
+        var n = try await engine.reuploadExpiredFiles()
+        XCTAssertEqual(n, 0)
+        XCTAssertTrue(t.uploads.isEmpty)
+        // Transport without the endpoint: nothing happens.
+        t.statuses = nil
+        n = try await engine.reuploadExpiredFiles()
+        XCTAssertEqual(n, 0)
+        XCTAssertTrue(t.uploads.isEmpty)
+    }
+
+    func testReuploadExpiredFilesUsesIdWhenNoRemoteKey() async throws {
+        let (engine, db, _, t, filesDir) = try await makeStack()
+        let itemId = UUID()
+        let a = try writeAttachment(name: "a.pdf", itemId: itemId, filesDir: filesDir)
+        try await db.queue.write { d in try a.insert(d) }
+        t.statuses = [a.id.uuidString: FileCloudStatus(state: "expired")]
+        let n = try await engine.reuploadExpiredFiles()
+        XCTAssertEqual(n, 1)
+        XCTAssertEqual(t.uploads.map(\.id), [a.id.uuidString])
     }
 
     func testDownloadFileCachesAtAttachmentPath() async throws {
