@@ -51,6 +51,8 @@ cat > build/ExportOptions.plist <<PLIST
 		<string>Palmy AppStore</string>
 		<key>${PREFIX}.share</key>
 		<string>Palmy Share AppStore</string>
+		<key>${PREFIX}.activity</key>
+		<string>Palmy Activity AppStore</string>
 	</dict>
 	<key>uploadSymbols</key>
 	<true/>

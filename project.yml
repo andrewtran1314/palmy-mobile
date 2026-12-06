@@ -161,15 +161,24 @@ targets:
       path: PalmyActivity/PalmyActivity.entitlements
     info:
       path: PalmyActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Palmy
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PalmyAppGroup: $(PALMY_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(PALMY_BUNDLE_PREFIX).activity
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_KEY_CFBundleDisplayName: Palmy
-    configs:
-      Release:
-        CODE_SIGN_STYLE: Automatic
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Palmy Activity AppStore
   PalmyTests:
     type: bundle.unit-test
     platform: iOS

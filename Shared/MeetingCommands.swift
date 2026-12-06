@@ -25,7 +25,7 @@ public enum MeetingCommands {
     }
 }
 
-public struct PauseMeetingIntent: AppIntent {
+public struct PauseMeetingIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Pause recording"
     public static let openAppWhenRun = false
     public init() {}
@@ -35,7 +35,7 @@ public struct PauseMeetingIntent: AppIntent {
     }
 }
 
-public struct ResumeMeetingIntent: AppIntent {
+public struct ResumeMeetingIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Resume recording"
     public static let openAppWhenRun = false
     public init() {}
@@ -45,7 +45,7 @@ public struct ResumeMeetingIntent: AppIntent {
     }
 }
 
-public struct StopMeetingIntent: AppIntent {
+public struct StopMeetingIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Stop and save"
     public static let openAppWhenRun = false
     public init() {}
