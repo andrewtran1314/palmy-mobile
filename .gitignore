@@ -11,3 +11,4 @@ DerivedData/
 build/
 .swiftpm/
 Config/Local.xcconfig
+Config/LocalDebug.xcconfig

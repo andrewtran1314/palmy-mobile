@@ -14,6 +14,8 @@ struct SettingsView: View {
     @State private var showLeaves = false
     @State private var showActionButton = false
     @State private var showDictation = false
+    @State private var showDictationStyle = false
+    @AppStorage(AppPrefs.dictationStyleKey) private var dictationStyle = "asSpoken"
     @State private var showRecordingLength = false
 
     @AppStorage(AppPrefs.dictationLocaleKey) private var dictationLocale = ""
@@ -150,6 +152,23 @@ struct SettingsView: View {
                 showDictation = true
             }
             .accessibilityIdentifier("settingsDictation")
+
+            row(String(localized: "Dictation style"),
+                subtitle: String(localized: "Default for Dictate with Palmy"),
+                value: DictateStyle(rawValue: dictationStyle)?.label
+                    ?? String(localized: "As spoken"),
+                chevron: true) {
+                showDictationStyle = true
+            }
+            .accessibilityIdentifier("settingsDictationStyle")
+            .confirmationDialog("Dictation style",
+                                isPresented: $showDictationStyle,
+                                titleVisibility: .visible) {
+                ForEach(DictateStyle.allCases) { s in
+                    Button(s.label) { dictationStyle = s.rawValue }
+                }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            }
 
             DatePicker(String(localized: "Default reminder time"),
                        selection: $reminderTime,
@@ -372,9 +391,9 @@ struct SettingsView: View {
     private var actionButtonSheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
-                Text("Settings › Action Button › Shortcut → “Capture with Palmy”.")
+                Text("Settings › Action Button › Shortcut → “Capture with Palmy” or “Dictate with Palmy”.")
                     .font(PalmyFont.body)
-                Text("A long press opens the capture session instantly.")
+                Text("Capture opens the session instantly. Dictate listens, formats your words, and copies them so you can paste into any app. You can also add Dictate to Control Center and the Lock Screen (iOS 18+).")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
                 Spacer()

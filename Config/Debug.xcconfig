@@ -1,0 +1,6 @@
+// Debug configuration = shared defaults + machine values + debug-only
+// secrets (Test Store key, -PalmyTestLogin creds). Release never sees
+// LocalDebug.xcconfig, so the Release build guard can't trip on it.
+#include "Base.xcconfig"
+#include? "Local.xcconfig"
+#include? "LocalDebug.xcconfig"

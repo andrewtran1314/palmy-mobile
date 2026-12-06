@@ -8,6 +8,10 @@ import WidgetKit
 struct PalmyActivityBundle: WidgetBundle {
     var body: some Widget {
         MeetingLiveActivity()
+        DictateLockScreenWidget()
+        if #available(iOS 18.0, *) {
+            DictateControl()
+        }
     }
 }
 

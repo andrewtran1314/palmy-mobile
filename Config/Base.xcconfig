@@ -1,11 +1,14 @@
-// Shared defaults; machine-specific values live in Local.xcconfig (gitignored).
+// Shared defaults. Debug.xcconfig/Release.xcconfig include this plus
+// Local.xcconfig (gitignored); Debug additionally pulls LocalDebug.xcconfig
+// (gitignored) for secrets that must never reach a Release build.
 PALMY_PROXY_URL = http:/$()/localhost:8787
 PALMY_CLIENT_KEY =
 PALMY_GOOGLE_CLIENT_ID = 199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n.apps.googleusercontent.com
 PALMY_GOOGLE_SCHEME = com.googleusercontent.apps.199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n
 // RevenueCat keys (not secrets). RELEASE key is the public appl_… key —
 // empty for now, purchases off. DEBUG key is the Test Store test_… key;
-// it must NEVER reach a Release build (the SDK hard-crashes on it).
+// it must NEVER reach a Release build (the SDK hard-crashes on it) —
+// keep it in the Debug-only LocalDebug.xcconfig.
 PALMY_REVENUECAT_KEY =
 PALMY_REVENUECAT_KEY_DEBUG =
 // Entitlement identifier in RevenueCat ("Pro" in the onboarding wizard).
@@ -17,7 +20,7 @@ PALMY_BUILD_NUMBER = 1
 PALMY_BUNDLE_PREFIX = com.andrewtran.palmy
 PALMY_APP_GROUP = group.$(PALMY_BUNDLE_PREFIX)
 // DEBUG-only auto-login test account (-PalmyTestLogin). Values live in
-// Local.xcconfig; the Release build guard fails if either is non-empty.
+// the Debug-only LocalDebug.xcconfig; Release never includes it.
 PALMY_TEST_EMAIL =
 PALMY_TEST_PASSWORD =
 

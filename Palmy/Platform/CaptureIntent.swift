@@ -15,6 +15,7 @@ struct CaptureWithPalmyIntent: AppIntent {
 }
 
 /// Set by the intent before the app is fully up; consumed by RootView.
+/// (The dictate intent lives in Shared/ so the widget extension can use it.)
 enum CaptureLaunchRequest {
     static var openCapture = false
 }
@@ -35,5 +36,13 @@ struct PalmyShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Capture",
             systemImageName: "mic.fill")
+        AppShortcut(
+            intent: DictateWithPalmyIntent(),
+            phrases: [
+                "Dictate with \(.applicationName)",
+                "Dictate anywhere with \(.applicationName)",
+            ],
+            shortTitle: "Dictate",
+            systemImageName: "waveform")
     }
 }

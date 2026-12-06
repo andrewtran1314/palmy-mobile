@@ -122,3 +122,36 @@ Return only one JSON object, no prose, no code fences:
 Style "${style}":
 ${SUMMARY_STYLES[style]}`;
 }
+
+/// Dictate-anywhere formatter — /v1/format composes a prompt from these.
+const FORMAT_STYLES: Record<string, string> = {
+  message:
+    `A short chat message ready to paste: casual, complete sentences, no greeting or sign-off.`,
+  email:
+    `A send-ready email: a "subject" line plus greeting, body paragraphs and a generic sign-off (no real names).`,
+  note:
+    `A tidy note: a short title line optional, then clean paragraphs — keep every fact.`,
+  bullets:
+    `Bulleted key points: lines starting with "- ", one point each, nothing else.`,
+};
+
+const FORMAT_TONES: Record<string, string> = {
+  neutral: "neutral, matter-of-fact",
+  formal: "formal and precise",
+  friendly: "warm and conversational",
+};
+
+/// `style` must be a key of FORMAT_STYLES; `tone` of FORMAT_TONES.
+export function formatSystem(style: string, tone: string): string {
+  return `You rewrite dictated speech into a ${style}. The input is a raw transcript and may contain speech-recognition errors, filler words and self-corrections.
+
+Return only one JSON object, no prose, no code fences:
+{"text":string,"subject":string|null}
+
+- text: the rewritten text. ${FORMAT_STYLES[style]}
+- subject: only for the email style — a short send-ready subject line; null otherwise.
+- Fix grammar and punctuation, drop filler ("um", "you know", "à", "ừ"), and apply the LAST phrasing when the speaker corrects themselves. Keep every fact.
+- LANGUAGE: output in the input's language — the request's "language" value, when present, is authoritative. Never translate. The "uiLocale" value is the user's interface language only.
+- Tone: ${FORMAT_TONES[tone]}.
+- Under 4,000 characters input → the output stays compact; never pad.`;
+}

@@ -12,7 +12,7 @@ import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
 import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -127,6 +127,8 @@ export function createHandler(deps: HandlerDeps) {
                 ? "stt"
                 : url.pathname === "/v1/meeting/summarize"
                   ? "extract"
+                  : url.pathname === "/v1/format"
+                  ? "parse"
                   : null;
       if (bucket === null) return jsonError(404, "not_found");
 
@@ -166,6 +168,7 @@ export function createHandler(deps: HandlerDeps) {
         if (url.pathname === "/v1/embed") return await embed(request, deps, gate);
         if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey, gate);
         if (url.pathname === "/v1/parse") return await parse(request, deps, gate);
+        if (url.pathname === "/v1/format") return await format(request, deps, gate);
         if (url.pathname === "/v1/meeting/summarize") {
           return await meetingSummarize(request, deps, gate);
         }
@@ -202,6 +205,7 @@ const MEETING_DIRECT = 12_000;
 /// Input caps keep the AI endpoints doing Palmy's job only.
 const EXTRACT_CAP: Record<string, number> = { free: 8_000, pro: 20_000 };
 const PARSE_CAP = 300;
+const FORMAT_CAP = 4_000;
 /// Anonymous AI calls per client IP per day (CF-Connecting-IP).
 const ANON_IP_DAILY_AI = 30;
 
@@ -383,6 +387,52 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
   const valid = mode === "query" ? isQueryFilter(output) : isReminder(output);
   if (!valid) return jsonError(502, "invalid_model_output");
   return Response.json(output);
+}
+
+/// Dictate-anywhere formatter: {text, style, tone, language, uiLocale} →
+/// {text, subject?}. Keeps the input language, ≤4,000 chars, 1 AI use.
+async function format(request: Request, deps: HandlerDeps,
+                      gate: UsageGate | null): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (typeof body.text !== "string" || !body.text.trim()) {
+    return jsonError(400, "missing_text");
+  }
+  const style = typeof body.style === "string" ? body.style : "message";
+  const tone = typeof body.tone === "string" ? body.tone : "neutral";
+  if (!["message", "email", "note", "bullets"].includes(style)) {
+    return jsonError(400, "invalid_style");
+  }
+  if (!(tone in SUMMARY_TONES)) return jsonError(400, "invalid_tone");
+  if (body.text.length > FORMAT_CAP) return jsonError(400, "text_too_long");
+  if (gate) {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
+
+  const out = await chatCompletion(deps.env, deps.fetch, [
+    { role: "system", content: formatSystem(style, tone) },
+    { role: "user", content: JSON.stringify({
+        text: body.text.slice(0, FORMAT_CAP),
+        language: typeof body.language === "string" && body.language ? body.language : undefined,
+        uiLocale: body.uiLocale ?? "en",
+      }) },
+  ]) as Record<string, unknown> | null;
+  if (!isObj(out) || typeof out.text !== "string" || !out.text.trim()) {
+    return jsonError(502, "invalid_model_output");
+  }
+  const subject = typeof out.subject === "string" && out.subject.trim()
+    ? out.subject.trim().slice(0, 120) : null;
+  // Models often echo "Subject: …" as the first line of the email body —
+  // the subject travels in its own field, so drop the duplicate.
+  let text = out.text.trim();
+  if (subject) {
+    const first = text.split("\n", 1)[0];
+    if (/^subject\s*:/i.test(first)) {
+      text = text.slice(first.length).trimStart();
+    }
+  }
+  return Response.json({ text: text.slice(0, 20_000), subject });
 }
 
 /// Structured meeting re-summary in one of the styled formats. Counts as one

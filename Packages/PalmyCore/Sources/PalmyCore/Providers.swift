@@ -263,6 +263,23 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             decisions: dto.decisions)
     }
 
+    /// `POST /v1/format` — style a dictated take (message/email/note/bullets).
+    /// Keeps the input language; email may add a subject. 1 AI use
+    /// (402 → quotaExceeded).
+    public func formatDictation(text: String, style: String, tone: String,
+                                language: String? = nil,
+                                uiLocale: Locale) async throws -> (text: String, subject: String?) {
+        var body: [String: Any] = ["text": text, "style": style, "tone": tone,
+                                   "uiLocale": uiLocale.identifier]
+        if let language, !language.isEmpty { body["language"] = language }
+        let data = try await post("/v1/format", body: body)
+        struct DTO: Decodable { let text: String; let subject: String? }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return (dto.text, dto.subject)
+    }
+
     /// `GET /v1/usage` — plan + weekly meters for the requester's subject.
     public func usage() async throws -> UsageStatus {
         let data = try await requestData("/v1/usage", method: "GET", body: nil)

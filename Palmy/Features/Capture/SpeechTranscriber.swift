@@ -16,6 +16,9 @@ final class SpeechTranscriber {
     private(set) var recordedSeconds: Double = 0
     /// True once the per-take cap is 30 s away.
     private(set) var capWarning = false
+    /// True when this take ran on the cloud STT engine (voice-seconds
+    /// reporting applies only then — on-device Apple dictation is free).
+    private(set) var usedCloudSTT = false
     var locale: Locale
     /// Supplies top tags + title words as contextual strings.
     var contextProvider: () async -> [String] = { [] }
@@ -61,6 +64,7 @@ final class SpeechTranscriber {
     func start() {
         isRunning = true
         capWarning = false
+        usedCloudSTT = false
         startedAt = Date()
         recordedSeconds = 0
         if let fakeWords {
@@ -72,6 +76,7 @@ final class SpeechTranscriber {
         Task { @MainActor in
             let ctx = await contextProvider()
             if let key = await tokenFetcher() {
+                usedCloudSTT = true
                 let s = SonioxEngine(apiKey: key,
                                      languageHints: Self.languageHints(for: locale),
                                      contextTerms: ctx)

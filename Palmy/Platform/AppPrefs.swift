@@ -16,6 +16,13 @@ enum AppPrefs {
         UserDefaults.standard.string(forKey: dictationLocaleKey) ?? ""
     }
 
+    /// Dictate-anywhere default style (asSpoken/message/email/note/bullets).
+    static let dictationStyleKey = "palmy.dictationStyle"
+    static var dictationStyle: String {
+        get { UserDefaults.standard.string(forKey: dictationStyleKey) ?? "asSpoken" }
+        set { UserDefaults.standard.set(newValue, forKey: dictationStyleKey) }
+    }
+
     /// Launch straight into the capture session when true.
     static let openCaptureKey = "palmy.openCaptureOnLaunch"
     static var openCaptureOnLaunch: Bool {

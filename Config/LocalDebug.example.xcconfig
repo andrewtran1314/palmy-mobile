@@ -1,0 +1,7 @@
+// Copy to LocalDebug.xcconfig and fill in. Gitignored; included ONLY by
+// the Debug configuration — secrets here can never reach a Release build.
+// RevenueCat Test Store key (test_…) — crashes Release launches.
+PALMY_REVENUECAT_KEY_DEBUG =
+// -PalmyTestLogin auto sign-in account (App Review demo account).
+PALMY_TEST_EMAIL =
+PALMY_TEST_PASSWORD =

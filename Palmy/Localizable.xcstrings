@@ -6789,6 +6789,196 @@
           }
         }
       }
+    },
+    "Ready to paste": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẵn sàng để dán"
+          }
+        }
+      }
+    },
+    "As spoken": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nguyên lời"
+          }
+        }
+      }
+    },
+    "Message": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tin nhắn"
+          }
+        }
+      }
+    },
+    "Bullets": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gạch đầu dòng"
+          }
+        }
+      }
+    },
+    "Copied — paste it anywhere": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép — dán vào bất cứ đâu"
+          }
+        }
+      }
+    },
+    "Save to Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu vào Palmy"
+          }
+        }
+      }
+    },
+    "Dictate again": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc lại"
+          }
+        }
+      }
+    },
+    "Dictation style": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểu đọc"
+          }
+        }
+      }
+    },
+    "Default for Dictate with Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định của Đọc cho Palmy"
+          }
+        }
+      }
+    },
+    "AI limit reached — used As spoken instead.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đến giới hạn AI — đã dùng Nguyên lời."
+          }
+        }
+      }
+    },
+    "Upgrade": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nâng cấp"
+          }
+        }
+      }
+    },
+    "Couldn't reach the formatter — used As spoken instead.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không kết nối được — đã dùng Nguyên lời."
+          }
+        }
+      }
+    },
+    "Microphone and speech access are off — enable them in Settings.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Micrô và quyền nhận dạng giọng nói đang tắt — bật trong Cài đặt."
+          }
+        }
+      }
+    },
+    "Dictate with Palmy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đọc cho Palmy"
+          }
+        }
+      }
+    },
+    "Tone: %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tông: %@"
+          }
+        }
+      }
+    },
+    "Subject: %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chủ đề: %@"
+          }
+        }
+      }
+    },
+    "Speak, pick a style, paste anywhere.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nói, chọn kiểu, dán vào bất cứ đâu."
+          }
+        }
+      }
+    },
+    "Settings › Action Button › Shortcut → “Capture with Palmy” or “Dictate with Palmy”.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cài đặt › Action Button › Shortcut → “Capture with Palmy” hoặc “Dictate with Palmy”."
+          }
+        }
+      }
+    },
+    "Capture opens the session instantly. Dictate listens, formats your words, and copies them so you can paste into any app. You can also add Dictate to Control Center and the Lock Screen (iOS 18+).": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture mở phiên ghi ngay. Dictate nghe, định dạng lời nói và sao chép để bạn dán vào bất kỳ ứng dụng nào. Bạn cũng có thể thêm Dictate vào Control Center và Màn hình khóa (iOS 18+)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

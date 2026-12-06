@@ -28,6 +28,7 @@ struct RootView: View {
     /// Post-save toast state.
     @State private var savedToast: CaptureCoordinator.SavedResult?
     @State private var showAsk = false
+    @State private var showDictate = false
     @State private var askContext: String?
     /// A question sent automatically once Ask opens (Library's last row).
     @State private var askQuestion: String?
@@ -162,6 +163,11 @@ struct RootView: View {
             CaptureLaunchRequest.openCapture = false
             sessionEntry = .idle
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .palmyOpenDictate)) { _ in
+            DictateLaunchRequest.openDictate = false
+            showDictate = true
+        }
         .animation(.easeOut(duration: 0.2), value: savedToast != nil)
         .environment(meetingSession)
         .onAppear { meetingSession.env = env }
@@ -208,6 +214,16 @@ struct RootView: View {
                 .presentationBackground(PalmyTheme.bg)
                 .presentationDragIndicator(.visible)
             }
+        }
+        .sheet(isPresented: $showDictate) {
+            DictateView(vm: DictateViewModel(env: env,
+                                             coordinator: coordinator
+                                                ?? CaptureCoordinator(env: env))) {
+                showDictate = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(PalmyTheme.bg)
+            .presentationDragIndicator(.visible)
         }
         #if DEBUG
         .onChange(of: showShareSheet) { _, on in
@@ -292,10 +308,17 @@ struct RootView: View {
             if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
             }
+            if args.contains("-PalmyDictate") {
+                showDictate = true
+            }
             // "Open Capture on launch" setting + the Action Button intent.
             if AppPrefs.openCaptureOnLaunch || CaptureLaunchRequest.openCapture {
                 CaptureLaunchRequest.openCapture = false
                 sessionEntry = .idle
+            }
+            if DictateLaunchRequest.openDictate {
+                DictateLaunchRequest.openDictate = false
+                showDictate = true
             }
             #if DEBUG
             if args.contains("-PalmyResetOnboarding") { onboarded = false }

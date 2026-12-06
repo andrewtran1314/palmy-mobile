@@ -1,0 +1,3 @@
+// Release configuration = shared defaults + machine values only.
+#include "Base.xcconfig"
+#include? "Local.xcconfig"

@@ -20,8 +20,8 @@ targets:
     type: application
     platform: iOS
     configFiles:
-      Debug: Config/Base.xcconfig
-      Release: Config/Base.xcconfig
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
     sources:
       - Palmy
       - Shared
@@ -110,8 +110,8 @@ targets:
     type: app-extension
     platform: iOS
     configFiles:
-      Debug: Config/Base.xcconfig
-      Release: Config/Base.xcconfig
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
     sources:
       - PalmyShare
       - Shared
@@ -158,12 +158,13 @@ targets:
     type: app-extension
     platform: iOS
     configFiles:
-      Debug: Config/Base.xcconfig
-      Release: Config/Base.xcconfig
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
     sources:
       - PalmyActivity
       - Shared/MeetingLiveActivityAttributes.swift
       - Shared/MeetingCommands.swift
+      - Shared/DictateIntent.swift
       - Palmy/Localizable.xcstrings
     entitlements:
       path: PalmyActivity/PalmyActivity.entitlements
@@ -191,8 +192,8 @@ targets:
     type: bundle.unit-test
     platform: iOS
     configFiles:
-      Debug: Config/Base.xcconfig
-      Release: Config/Base.xcconfig
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
     sources:
       - PalmyTests
     dependencies:
@@ -206,8 +207,8 @@ targets:
     type: bundle.ui-testing
     platform: iOS
     configFiles:
-      Debug: Config/Base.xcconfig
-      Release: Config/Base.xcconfig
+      Debug: Config/Debug.xcconfig
+      Release: Config/Release.xcconfig
     sources:
       - PalmyUITests
     dependencies:
