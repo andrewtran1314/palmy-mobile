@@ -74,6 +74,8 @@ targets:
         NSSpeechRecognitionUsageDescription: Palmy turns what you say into notes and reminders, on your phone.
         UIBackgroundModes:
           - audio
+          - fetch
+          - processing
         NSSupportsLiveActivities: true
         UILaunchScreen:
           UIColorName: LaunchBackground
