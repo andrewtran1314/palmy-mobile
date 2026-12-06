@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import PalmyCore
 import Speech
 
 /// On-device dictation via SFSpeechRecognizer: dictation hint + punctuation,
@@ -11,6 +12,12 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     private(set) var level: Float = 0
     private(set) var isRunning = false
     private(set) var recordedSeconds: Double = 0
+    /// Word timings of the current task's latest result — drives the
+    /// Notetaker's utterance splitting. Reset on every task restart.
+    private(set) var timedWords: [TimedWord] = []
+    /// Seconds of audio handled by earlier tasks in this take — add it to
+    /// `TimedWord.timestamp` for take-relative times.
+    private(set) var taskTimeOffset: TimeInterval = 0
     var onEvent: (@Sendable (TranscriptionEvent) -> Void)?
 
     var locale: Locale
@@ -24,6 +31,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var startedAt: Date?
+    private var taskStartedAt: Date?
     /// Max 5 minutes per take; warn 30 s before.
     private let capSeconds: TimeInterval = 300
     private var capTimer: Timer?
@@ -96,27 +104,49 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
             req.requiresOnDeviceRecognition = true
         }
         request = req
+        taskStartedAt = Date()
+        timedWords = []
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self else { return }
             DispatchQueue.main.async {
                 if let result {
+                    self.timedWords = result.bestTranscription.segments.map {
+                        TimedWord(timestamp: $0.timestamp, duration: $0.duration,
+                                  text: $0.substring)
+                    }
                     self.unfinalText = result.isFinal
                         ? "" : result.bestTranscription.formattedString
                 }
                 let taskEnded = result?.isFinal == true || error != nil
                 if taskEnded && self.isRunning {
                     // Task hit its limit or ended — restart and keep going.
-                    let segment = result?.bestTranscription.formattedString ?? ""
-                    self.finalText = TranscriptStitcher.append(
-                        existing: self.finalText, segment: segment)
-                    self.unfinalText = ""
-                    self.request?.endAudio()
-                    self.task = nil
-                    self.request = nil
+                    self.foldTask(result?.bestTranscription.formattedString)
                     self.startTask(recognizer: recognizer)
                 }
             }
         }
+    }
+
+    /// Fold the current task's text into `finalText`, bank its audio time in
+    /// `taskTimeOffset`, and clear for the next task.
+    private func foldTask(_ lastText: String?) {
+        let segment = lastText ?? unfinalText
+        finalText = TranscriptStitcher.append(existing: finalText, segment: segment)
+        unfinalText = ""
+        if let taskStartedAt { taskTimeOffset += Date().timeIntervalSince(taskStartedAt) }
+        self.taskStartedAt = nil
+        timedWords = []
+        request?.endAudio()
+        task = nil
+        request = nil
+    }
+
+    /// End the current recognition task and start a fresh one mid-take —
+    /// keeps on-device recognition fresh during pauses.
+    func restartTask() {
+        guard isRunning, let recognizer else { return }
+        foldTask(nil)
+        startTask(recognizer: recognizer)
     }
 
     func stop() {

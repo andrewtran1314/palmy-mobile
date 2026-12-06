@@ -17,11 +17,18 @@ final class MeetingActivity {
     func update(recorder: MeetingRecorder) {
         guard let activity else { return }
         let state = MeetingActivityAttributes.ContentState(
+            phase: recorder.phase == .paused ? "paused" : "recording",
             startedAt: recorder.startedAt ?? Date(),
-            elapsedBeforeStart: recorder.startedAt == nil ? recorder.elapsed : 0,
-            paused: recorder.phase == .paused,
-            lastLine: String(recorder.lastLine.suffix(80)),
-            phase: "recording")
+            pausedElapsed: recorder.accumulatedSeconds,
+            lastLine: String(recorder.lastLine.suffix(80)))
+        Task { await activity.update(.init(state: state, staleDate: nil)) }
+    }
+
+    /// "Saving…" while the meeting item is written, then "Notes ready".
+    func saving() {
+        guard let activity else { return }
+        var state = activity.content.state
+        state.phase = "saving"
         Task { await activity.update(.init(state: state, staleDate: nil)) }
     }
 
@@ -29,13 +36,12 @@ final class MeetingActivity {
     func finish(durationSeconds: Int, todoCount: Int) {
         guard let activity else { return }
         let state = MeetingActivityAttributes.ContentState(
-            startedAt: Date(), phase: "ready",
-            durationSeconds: durationSeconds, todoCount: todoCount)
+            phase: "ready", durationSeconds: durationSeconds, todoCount: todoCount)
         Task {
             await activity.update(.init(state: state, staleDate: nil))
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             await activity.end(.init(state: state, staleDate: nil),
-                               dismissalPolicy: .default)
+                               dismissalPolicy: .after(Date().addingTimeInterval(8 * 60)))
         }
         self.activity = nil
     }

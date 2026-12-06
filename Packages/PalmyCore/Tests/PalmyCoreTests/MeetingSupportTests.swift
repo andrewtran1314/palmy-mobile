@@ -31,6 +31,63 @@ final class MeetingSupportTests: XCTestCase {
             elapsed: 7200, maxLength: 7200))
     }
 
+    // MARK: - UtteranceSplitter
+
+    private func w(_ t: TimeInterval, _ d: TimeInterval = 0.4,
+                   text: String) -> TimedWord {
+        TimedWord(timestamp: t, duration: d, text: text)
+    }
+
+    func testUtteranceSplitsOnPauseGap() {
+        let utts = UtteranceSplitter.utterances(from: [
+            w(0.0, text: "Let's"), w(0.5, text: "start"), w(1.0, text: "now"),
+            // 1.4 s gap → new line
+            w(2.8, text: "Next"), w(3.3, text: "topic"),
+        ])
+        XCTAssertEqual(utts.count, 2)
+        XCTAssertEqual(utts[0].seconds, 0)
+        XCTAssertEqual(utts[0].text, "Let's start now")
+        XCTAssertEqual(utts[1].seconds, 2)
+        XCTAssertEqual(utts[1].text, "Next topic")
+    }
+
+    func testUtteranceNoSplitUnderGap() {
+        let utts = UtteranceSplitter.utterances(from: [
+            w(0.0, text: "one"), w(0.5, text: "two"), w(1.0, text: "three"),
+        ])
+        XCTAssertEqual(utts.count, 1)
+        XCTAssertEqual(utts[0].text, "one two three")
+    }
+
+    func testUtteranceSplitsOnSentencePunctuation() {
+        let utts = UtteranceSplitter.utterances(from: [
+            w(0.0, text: "We"), w(0.3, text: "agreed."),
+            // only 0.3 s later — still a new line after "."
+            w(0.7, text: "Ship"), w(1.0, text: "it"),
+        ])
+        XCTAssertEqual(utts.count, 2)
+        XCTAssertEqual(utts[0].text, "We agreed.")
+        XCTAssertEqual(utts[1].text, "Ship it")
+    }
+
+    func testUtterancePunctuationHugsPreviousWord() {
+        let utts = UtteranceSplitter.utterances(from: [
+            w(0.0, text: "Done"), w(0.4, text: "."), w(2.0, text: "Go"),
+        ])
+        XCTAssertEqual(utts.count, 2)
+        XCTAssertEqual(utts[0].text, "Done.")
+        XCTAssertEqual(utts[1].text, "Go")
+    }
+
+    func testUtteranceRestartOffset() {
+        // Second take: timestamps restart at 0; offset keeps meeting time.
+        let utts = UtteranceSplitter.utterances(from: [
+            w(0.0, text: "after"), w(0.4, text: "restart"),
+        ], offsetSeconds: 65)
+        XCTAssertEqual(utts.count, 1)
+        XCTAssertEqual(utts[0].seconds, 65)
+    }
+
     private func field(_ key: String, _ value: String) -> ExtractedField {
         ExtractedField(id: UUID(), createdAt: Date(), updatedAt: Date(),
                        deletedAt: nil, deviceId: "d", itemId: UUID(),

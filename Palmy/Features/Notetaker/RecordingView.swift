@@ -93,13 +93,24 @@ struct RecordingView: View {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
-        .onDisappear { activity.cancel() }
-        .alert("Stop and save this meeting?", isPresented: $confirmStop) {
-            Button("Stop and save", role: .destructive) {
-                recorder.stop()
+        // Push every state change immediately — pause/resume from the app UI,
+        // Live Activity commands, or the silence/max-length auto-stop.
+        .onChange(of: recorder.phase) { _, phase in
+            switch phase {
+            case .stopped:
+                activity.saving()
                 activity.finish(durationSeconds: Int(recorder.elapsed), todoCount: 0)
                 onFinish(recorder)
                 dismiss()
+            default:
+                activity.update(recorder: recorder)
+            }
+        }
+        .onDisappear { activity.cancel() }
+        .alert("Stop and save this meeting?", isPresented: $confirmStop) {
+            Button("Stop and save", role: .destructive) {
+                // onChange(of: recorder.phase) does saving→ready + onFinish.
+                recorder.stop()
             }
             Button("Keep recording", role: .cancel) {}
         }

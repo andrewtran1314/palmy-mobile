@@ -22,7 +22,12 @@ final class MeetingRecorder {
 
     /// Wall clock of the current run segment (pause-aware).
     private(set) var startedAt: Date?
-    private var accumulated: TimeInterval = 0
+    /// Seconds banked by earlier run segments — `elapsed` adds the live run.
+    private(set) var accumulatedSeconds: TimeInterval = 0
+    private var accumulated: TimeInterval {
+        get { accumulatedSeconds }
+        set { accumulatedSeconds = newValue }
+    }
 
     var locale: Locale
     /// Auto-stop after this much silence (15 min).
@@ -33,9 +38,15 @@ final class MeetingRecorder {
     private var engine: AppleSpeechEngine?
     private var tick: Timer?
     private var lastTextChangeAt = Date()
-    private var lastText = ""
-    /// Seconds where the current unfinalized text began.
-    private var liveStartSeconds: Int = 0
+    /// Meeting-time seconds where the current take began — utterance
+    /// timestamps are `takeBaseSeconds + task offset + word.timestamp`.
+    private var takeBaseSeconds: TimeInterval = 0
+    /// Utterances of the current take already moved into `segments` —
+    /// finalized lines are immutable, only the last one stays live.
+    private var emittedInTake = 0
+    /// Last time the utterance split changed — drives the ~2 s
+    /// silence-restart that keeps on-device recognition fresh.
+    private var lastUtteranceAt = Date()
 
     /// DEBUG: `-PalmyFakeTranscript <words>` streams a canned transcript.
     private var fakeWords: [String]?
@@ -69,11 +80,32 @@ final class MeetingRecorder {
         elapsed = 0
         startedAt = Date()
         lastTextChangeAt = Date()
-        lastText = ""
-        liveStartSeconds = 0
+        takeBaseSeconds = 0
+        emittedInTake = 0
+        lastUtteranceAt = Date()
         // Drop any command left behind by a previous run's Live Activity.
         _ = MeetingCommands.take()
         phase = .recording
+        #if DEBUG
+        // `-PalmyLiveCommand pause@6,stop@14` — simulates Live Activity
+        // intent commands after N seconds (screenshot automation).
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyLiveCommand"),
+           ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+            for spec in ProcessInfo.processInfo.arguments[i + 1].split(separator: ",") {
+                let parts = spec.split(separator: "@")
+                guard let c = parts.first, parts.count > 1,
+                      let delay = Double(parts[1]) else { continue }
+                Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+                    switch c {
+                    case "pause": self?.pause()
+                    case "resume": self?.resume()
+                    case "stop": self?.stop()
+                    default: break
+                    }
+                }
+            }
+        }
+        #endif
         if fakeWords == nil { startEngine() }
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.onTick()
@@ -88,10 +120,14 @@ final class MeetingRecorder {
             guard let self else { return }
             switch event {
             case .finished:
-                // Cap/interruption mid-meeting: take the text and chain a
-                // fresh take so recording just continues.
-                self.foldEngineText()
-                if self.phase == .recording { self.startEngine() }
+                // Cap/interruption mid-meeting: bank the utterances and
+                // chain a fresh take so recording just continues.
+                self.foldUtterances()
+                if self.phase == .recording {
+                    self.takeBaseSeconds = self.elapsed
+                    self.emittedInTake = 0
+                    self.startEngine()
+                }
             case .capWarning, .textChanged:
                 break
             }
@@ -100,20 +136,23 @@ final class MeetingRecorder {
         e.start()
     }
 
-    /// Cut whatever the engine finalized so far into a segment.
-    private func foldEngineText() {
-        guard let engine else { return }
-        let text = (engine.finalText + " " + engine.unfinalText)
-            .trimmingCharacters(in: .whitespaces)
-        if text.count > lastText.count {
-            let newPart = String(text.dropFirst(lastText.count))
-                .trimmingCharacters(in: .whitespaces)
-            if !newPart.isEmpty {
-                segments.append(MeetingSegment(seconds: liveStartSeconds, text: newPart))
-                liveStartSeconds = Int(elapsed)
-            }
+    /// Current take's utterances (finalized + live), timestamped relative to
+    /// the meeting start across task restarts.
+    private func currentUtterances() -> [MeetingSegment] {
+        UtteranceSplitter.utterances(
+            from: engine?.timedWords ?? [],
+            offsetSeconds: takeBaseSeconds + (engine?.taskTimeOffset ?? 0))
+    }
+
+    /// Bank every remaining utterance of the take into `segments` — called on
+    /// engine end, pause, silence-restart and stop.
+    private func foldUtterances() {
+        let utts = currentUtterances()
+        while emittedInTake < utts.count {
+            segments.append(utts[emittedInTake])
+            emittedInTake += 1
         }
-        lastText = text
+        liveLine = ""
     }
 
     private func onTick() {
@@ -132,15 +171,26 @@ final class MeetingRecorder {
         if fakeWords != nil {
             fakeTick()
         } else {
-            let text = ((engine?.finalText ?? "") + " " + (engine?.unfinalText ?? ""))
-                .trimmingCharacters(in: .whitespaces)
-            if text != lastText {
-                if text.count > lastText.count {
-                    liveLine = String(text.dropFirst(lastText.count))
-                        .trimmingCharacters(in: .whitespaces)
-                }
-                lastText = text
+            let utts = currentUtterances()
+            var changed = false
+            while emittedInTake < max(utts.count - 1, 0) {
+                segments.append(utts[emittedInTake])
+                emittedInTake += 1
+                changed = true
+            }
+            let live = utts.last?.text ?? ""
+            if live != liveLine { liveLine = live; changed = true }
+            if changed {
                 lastTextChangeAt = Date()
+                lastUtteranceAt = Date()
+            } else if engine != nil,
+                      Date().timeIntervalSince(lastUtteranceAt) > 2 {
+                // ~2 s of silence: bank the utterance and restart the task so
+                // on-device recognition stays fresh (tasks also end near the
+                // ~1 min limit — the offset carries across either way).
+                foldUtterances()
+                engine?.restartTask()
+                lastUtteranceAt = Date()
             }
             level = engine?.level ?? 0
         }
@@ -153,7 +203,7 @@ final class MeetingRecorder {
 
     func pause() {
         guard phase == .recording else { return }
-        foldEngineText()
+        foldUtterances()
         if let startedAt { accumulated += Date().timeIntervalSince(startedAt) }
         startedAt = nil
         engine?.stop()
@@ -166,8 +216,9 @@ final class MeetingRecorder {
     func resume() {
         guard phase == .paused else { return }
         startedAt = Date()
-        lastText = ""
-        liveStartSeconds = Int(elapsed)
+        takeBaseSeconds = elapsed
+        emittedInTake = 0
+        lastUtteranceAt = Date()
         phase = .recording
         if fakeWords == nil { startEngine() }
     }
@@ -180,7 +231,7 @@ final class MeetingRecorder {
 
     func stop() {
         guard phase == .recording || phase == .paused else { return }
-        if phase == .recording { foldEngineText() }
+        if phase == .recording { foldUtterances() }
         if let startedAt { accumulated += Date().timeIntervalSince(startedAt) }
         startedAt = nil
         elapsed = accumulated
@@ -201,8 +252,7 @@ final class MeetingRecorder {
             let chunk = fakeWords[fakeIndex..<(fakeIndex + take)].joined(separator: " ")
             liveLine = (liveLine + " " + chunk).trimmingCharacters(in: .whitespaces)
             if liveLine.count > 60 || fakeIndex + take >= fakeWords.count {
-                segments.append(MeetingSegment(seconds: liveStartSeconds, text: liveLine))
-                liveStartSeconds = Int(elapsed)
+                segments.append(MeetingSegment(seconds: Int(elapsed), text: liveLine))
                 liveLine = ""
             }
             fakeIndex += take

@@ -36,7 +36,7 @@ struct MeetingLiveActivity: Widget {
                         Text(ctx.state.lastLine)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
                             .truncationMode(.head)
                     }
                 }
@@ -46,35 +46,73 @@ struct MeetingLiveActivity: Widget {
             } compactLeading: {
                 Image("palmy-mark")
                     .resizable()
-                    .frame(width: 16, height: 16)
+                    .frame(width: 18, height: 18)
             } compactTrailing: {
-                elapsedText(ctx.state)
-                    .font(.caption2.monospacedDigit())
+                if ctx.state.phase == "paused" {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(marigold)
+                } else if ctx.state.phase == "ready" || ctx.state.phase == "saving" {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(marigold)
+                } else {
+                    // Text(timerInterval:) grabs all width — pin it to a
+                    // "0:00:00"-sized monospaced frame hugging the island.
+                    elapsedText(ctx.state)
+                        .font(.system(size: 11).monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 52, alignment: .trailing)
+                        .lineLimit(1)
+                }
             } minimal: {
-                Circle().fill(marigold).frame(width: 8, height: 8)
+                if ctx.state.phase == "paused" {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(marigold)
+                } else if ctx.state.phase == "ready" || ctx.state.phase == "saving" {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(marigold)
+                } else {
+                    Circle().fill(marigold).frame(width: 8, height: 8)
+                }
             }
         }
     }
 
     @ViewBuilder
     private func lockScreen(_ ctx: ActivityViewContext<MeetingActivityAttributes>) -> some View {
-        if ctx.state.phase == "ready" {
-            HStack(spacing: 10) {
-                Image("palmy-mark").resizable().frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Meeting notes ready")
-                        .font(.headline)
-                    Text("\(ctx.state.durationSeconds / 60) min · \(ctx.state.todoCount) to-dos")
-                        .font(.caption).foregroundStyle(.secondary)
+        switch ctx.state.phase {
+        case "ready":
+            Link(destination: URL(string: "palmy://notetaker")!) {
+                HStack(spacing: 10) {
+                    Image("palmy-mark").resizable().frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Meeting notes ready")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text("\(ctx.state.durationSeconds / 60) min · \(ctx.state.todoCount) to-dos")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
-                Spacer()
             }
             .padding()
-        } else {
+        case "saving":
+            HStack(spacing: 10) {
+                Image("palmy-mark").resizable().frame(width: 28, height: 28)
+                Text("Saving…")
+                    .font(.headline)
+                Spacer()
+                ProgressView()
+            }
+            .padding()
+        default:
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Circle().fill(marigold).frame(width: 8, height: 8)
-                    Text(ctx.state.paused ? "Palmy · Paused" : "Palmy · Recording")
+                    Text(ctx.state.phase == "paused" ? "Palmy · Paused" : "Palmy · Recording")
                         .font(.caption.weight(.semibold))
                     Spacer()
                     elapsedText(ctx.state)
@@ -99,13 +137,16 @@ struct MeetingLiveActivity: Widget {
         }
     }
 
+    /// Recording: ticking clock (effective start = run start minus banked
+    /// elapsed). Paused: the frozen elapsed as a static string.
     @ViewBuilder
     private func elapsedText(_ state: MeetingActivityAttributes.ContentState) -> some View {
-        if state.paused {
-            Text(Duration.seconds(Int(state.elapsedBeforeStart)),
+        if state.phase == "paused" {
+            Text(Duration.seconds(Int(state.pausedElapsed)),
                  format: .time(pattern: .minuteSecond))
         } else {
-            Text(timerInterval: state.startedAt...Date.distantFuture,
+            Text(timerInterval: state.startedAt
+                .addingTimeInterval(-state.pausedElapsed)...Date.distantFuture,
                  countsDown: false)
         }
     }
@@ -113,7 +154,7 @@ struct MeetingLiveActivity: Widget {
     @ViewBuilder
     private func buttons(_ state: MeetingActivityAttributes.ContentState) -> some View {
         HStack(spacing: 12) {
-            if state.paused {
+            if state.phase == "paused" {
                 Button(intent: ResumeMeetingIntent()) {
                     Label("Resume", systemImage: "play.fill")
                 }

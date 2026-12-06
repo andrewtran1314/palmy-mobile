@@ -6,29 +6,26 @@ import Foundation
 /// `Text(timerInterval:)` so it stays right between updates.
 public struct MeetingActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
-        /// Recording start — feeds `Text(timerInterval: start...now)`.
+        /// "recording" | "paused" | "saving" | "ready".
+        public var phase: String
+        /// Recording start of the current run — feeds
+        /// `Text(timerInterval:)` while `phase == "recording"`.
         public var startedAt: Date
-        /// Accumulated seconds before the current run segment (pause-aware).
-        /// When `paused`, the UI shows this frozen value instead of the timer.
-        public var elapsedBeforeStart: TimeInterval
-        public var paused: Bool
+        /// Frozen elapsed seconds shown while `phase == "paused"`.
+        public var pausedElapsed: TimeInterval
         /// Latest transcript line, truncated head.
         public var lastLine: String
-        /// "recording" | "ready" — "ready" shows briefly after Stop.
-        public var phase: String
-        /// "Meeting notes ready" extras for the finished state.
+        /// "Notes ready" extras for the finished state.
         public var durationSeconds: Int
         public var todoCount: Int
 
-        public init(startedAt: Date, elapsedBeforeStart: TimeInterval = 0,
-                    paused: Bool = false, lastLine: String = "",
-                    phase: String = "recording",
+        public init(phase: String = "recording", startedAt: Date = Date(),
+                    pausedElapsed: TimeInterval = 0, lastLine: String = "",
                     durationSeconds: Int = 0, todoCount: Int = 0) {
-            self.startedAt = startedAt
-            self.elapsedBeforeStart = elapsedBeforeStart
-            self.paused = paused
-            self.lastLine = lastLine
             self.phase = phase
+            self.startedAt = startedAt
+            self.pausedElapsed = pausedElapsed
+            self.lastLine = lastLine
             self.durationSeconds = durationSeconds
             self.todoCount = todoCount
         }

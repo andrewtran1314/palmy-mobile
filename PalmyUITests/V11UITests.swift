@@ -124,6 +124,43 @@ final class V11UITests: XCTestCase {
         app.terminate()
     }
 
+    /// Live Activity phases: recording → paused (frozen + pause glyph) →
+    /// ready, driven by DEBUG-injected intent commands.
+    /// Launch args are unreliable here (a lingering Live Activity can spawn
+    /// the app before XCUIApplication.launch(), which then only reactivates
+    /// it — argv stays empty), so drive pause/stop through the real buttons.
+    func testLiveActivityPhases() throws {
+        let app = launch()
+        if !app.buttons["newMeeting"].waitForExistence(timeout: 5) {
+            app.buttons["Notetaker"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
+        }
+        app.buttons["newMeeting"].tap()
+        let start = app.buttons["startRecording"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 10))
+        sleep(4)
+        app.buttons["pauseResume"].tap()
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        shoot("liveactivity-paused-light.png")
+        XCUIApplication().activate()
+        sleep(1)
+        let stop = app.buttons["stopRecording"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        stop.tap()
+        let stopSave = app.buttons["Stop and save"].firstMatch
+        XCTAssertTrue(stopSave.waitForExistence(timeout: 5))
+        stopSave.tap()
+        sleep(3) // saving → "Notes ready"
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        shoot("liveactivity-ready-light.png")
+        app.terminate()
+    }
+
     func testMeetingDetail() throws {
         let transcript = "Budget review Mai will send the deck by Friday we agreed to ship the first version in January"
         let app = launch(extra: ["-PalmyOpenSection", "notetaker",

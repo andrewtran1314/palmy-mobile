@@ -24,6 +24,67 @@ public enum MeetingTranscript {
     }
 }
 
+/// One word/piece of a live transcription with its audio timing — mirrors
+/// `SFTranscriptionSegment` so the splitter stays pure and testable.
+public struct TimedWord: Equatable, Sendable {
+    /// Seconds from the start of the current recognition task.
+    public var timestamp: TimeInterval
+    public var duration: TimeInterval
+    public var text: String
+
+    public init(timestamp: TimeInterval, duration: TimeInterval, text: String) {
+        self.timestamp = timestamp; self.duration = duration; self.text = text
+    }
+
+    public var end: TimeInterval { timestamp + duration }
+}
+
+/// Splits a running transcription into utterance lines: a new line starts at
+/// a pause of `pauseGap`+ seconds between words, or after sentence-ending
+/// punctuation. All returned lines except the last are immutable; the last
+/// is the still-growing live line. `offsetSeconds` shifts every timestamp so
+/// task restarts keep meeting-relative `[mm:ss]` marks.
+public enum UtteranceSplitter {
+    /// Silence between consecutive words that starts a new utterance.
+    public static let pauseGap: TimeInterval = 1.2
+
+    private static let sentenceTerminators: Set<Character> =
+        [".", "?", "!", "。", "？", "！"]
+
+    public static func utterances(from words: [TimedWord],
+                                  offsetSeconds: TimeInterval = 0) -> [MeetingSegment] {
+        var out: [MeetingSegment] = []
+        var text = ""
+        var start = 0.0
+        var prevEnd: TimeInterval?
+        for w in words {
+            let piece = w.text.trimmingCharacters(in: .whitespaces)
+            if piece.isEmpty { continue }
+            let gapBreak = prevEnd.map { w.timestamp - $0 >= pauseGap } ?? false
+            let punctBreak = text.last.map(sentenceTerminators.contains) ?? false
+            if gapBreak || punctBreak {
+                out.append(MeetingSegment(seconds: Int(offsetSeconds + start),
+                                          text: text))
+                text = ""
+            }
+            if text.isEmpty {
+                start = w.timestamp
+                text = piece
+            } else if piece.first.map({ !CharacterSet.alphanumerics.contains($0.unicodeScalars.first!) }) == true {
+                // Punctuation hugs the previous word.
+                text += piece
+            } else {
+                text += " " + piece
+            }
+            prevEnd = w.end
+        }
+        if !text.isEmpty {
+            out.append(MeetingSegment(seconds: Int(offsetSeconds + start), text: text))
+        }
+        return out
+    }
+}
+
 /// When to auto-stop a meeting recording. Pure so tests can drive the clock.
 public enum MeetingAutoStop {
     /// Stop when no new transcript text has arrived for `silenceLimit`
