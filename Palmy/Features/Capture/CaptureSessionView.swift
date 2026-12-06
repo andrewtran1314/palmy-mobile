@@ -58,12 +58,16 @@ struct CaptureSessionView: View {
             composer
             saveButton
         }
-        .background(PalmyTheme.bg)
-        // Voice-reactive glow while dictation listens (static under Reduce
-        // Motion; flat when the mic isn't live).
-        .background(vm?.listening == true
-                    ? AnyView(ListeningGlow(level: liveTranscriber.level))
-                    : AnyView(EmptyView()))
+        // bg first, then the glow above it but under the content — flat
+        // when the mic isn't live, static under Reduce Motion.
+        .background {
+            ZStack {
+                PalmyTheme.bg
+                if vm?.listening == true {
+                    ListeningGlow(level: liveTranscriber.level)
+                }
+            }
+        }
         .dismissKeyboardOnTap()
         .fullScreenCover(isPresented: $showScanner) {
             DocumentScanner(

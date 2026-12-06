@@ -87,9 +87,14 @@ struct RecordingView: View {
             .padding(.bottom, 40)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PalmyTheme.bg)
-        // Voice-reactive glow behind everything (Reduce Motion: static low).
-        .background(ListeningGlow(level: recorder.level, flat: flat))
+        // bg first, then the voice-reactive glow above it but under the
+        // content (Reduce Motion: static low intensity).
+        .background {
+            ZStack {
+                PalmyTheme.bg
+                ListeningGlow(level: recorder.level, flat: flat)
+            }
+        }
         .overlay(alignment: .topLeading) {
             Button(action: onMinimize) {
                 Image(systemName: "chevron.down")
