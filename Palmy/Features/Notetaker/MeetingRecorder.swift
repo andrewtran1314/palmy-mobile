@@ -67,6 +67,8 @@ final class MeetingRecorder {
         lastTextChangeAt = Date()
         lastText = ""
         liveStartSeconds = 0
+        // Drop any command left behind by a previous run's Live Activity.
+        _ = MeetingCommands.take()
         phase = .recording
         if fakeWords == nil { startEngine() }
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in

@@ -45,4 +45,12 @@ final class MeetingActivity {
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
         self.activity = nil
     }
+
+    /// End any activity left running when the app was killed mid-recording —
+    /// the recorder is gone, so there's nothing to resume.
+    static func discardAll() {
+        for activity in Activity<MeetingActivityAttributes>.activities {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
 }

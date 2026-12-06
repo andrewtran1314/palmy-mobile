@@ -84,6 +84,7 @@ struct RecordingView: View {
         }
         .background(PalmyTheme.bg)
         .onAppear {
+            if recorder.phase == .idle { recorder.start() }
             activity.start(title: title, startedAt: recorder.startedAt ?? Date())
         }
         .task {

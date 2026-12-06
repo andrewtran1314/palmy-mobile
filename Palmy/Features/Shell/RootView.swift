@@ -174,6 +174,7 @@ struct RootView: View {
         }
         #endif
         .task {
+            MeetingActivity.discardAll()
             if viewModel == nil {
                 let vm = DrawerViewModel(queue: env.queue)
                 viewModel = vm
@@ -396,6 +397,7 @@ struct RootView: View {
         }
         if args.contains("-PalmyOpenDrawer") { openDrawer() }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
+        if args.contains("-PalmyNotifDemo") { scheduleNotifDemo() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
             let title = args[idx + 1]
             Task {
@@ -444,6 +446,35 @@ struct RootView: View {
             content: content,
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 75, repeats: false))
         center.add(request) { _ in }
+    }
+
+    /// Screenshot hook: three sample notifications ~4s apart using the real
+    /// copy builder + categories.
+    private func scheduleNotifDemo() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let now = Date()
+            let samples: [(String, String, String, String, UNNotificationInterruptionLevel, [String: Any])] = [
+                ("Water bill due tomorrow", "186.000 ₫ · EVN", "bills", "bill", .timeSensitive, ["itemId": UUID().uuidString]),
+                ("Netflix renews in 3 days", "260.000 ₫ · monthly", "renewals", "renewal", .active, ["subId": UUID().uuidString]),
+                ("FPT Play trial ends tomorrow", "Cancel today if you don't need it", "renewals", "renewal", .timeSensitive, ["subId": UUID().uuidString]),
+            ]
+            for (i, s) in samples.enumerated() {
+                let content = UNMutableNotificationContent()
+                content.title = s.0; content.body = s.1
+                content.threadIdentifier = s.2
+                content.categoryIdentifier = s.3
+                content.interruptionLevel = s.4
+                content.userInfo = s.5
+                content.sound = .default
+                center.add(UNNotificationRequest(
+                    identifier: "palmy.demo.\(i)", content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(
+                        timeInterval: TimeInterval(4 + i * 3), repeats: false))) { _ in }
+            }
+            _ = now
+        }
     }
     #endif
 }

@@ -68,12 +68,21 @@ struct NotetakerView: View {
             .accessibilityIdentifier("newMeeting")
         }
         .background(PalmyTheme.bg)
-        .onAppear(perform: reload)
+        .onAppear {
+            reload()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-PalmyAutoMeeting"),
+               !recording, recorder.phase == .idle {
+                recordingTitle = defaultTitle
+                recorder = MeetingRecorder(locale: dictationLocale())
+                recording = true
+            }
+            #endif
+        }
         .sheet(isPresented: $setup) {
             MeetingSetupSheet(defaultTitle: defaultTitle) { title in
                 recordingTitle = title
                 recorder = MeetingRecorder(locale: dictationLocale())
-                recorder.start()
                 recording = true
             }
             .presentationDetents([.height(340)])
