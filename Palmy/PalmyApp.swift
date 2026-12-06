@@ -115,7 +115,10 @@ struct PalmyApp: App {
         if ProcessInfo.processInfo.arguments.contains("-PalmyMascotGallery") {
             MascotGallery()
         } else {
-            RootView().onAppear { DemoData.seedIfRequested(env: env) }
+            RootView().onAppear {
+                DemoData.seedIfRequested(env: env)
+                DemoData.seedMeetingsIfRequested(env: env)
+            }
         }
         #else
         RootView()

@@ -1,0 +1,145 @@
+import { describe, it, expect, vi } from "vitest";
+import { createHandler } from "../src/index";
+import { InMemoryUsageCounter } from "../src/rateLimit";
+import { fakeD1 } from "./fakeD1";
+
+const now = () => new Date("2026-12-03T10:00:00Z");
+const env = { APP_ATTEST_MODE: "off", LLM_PROVIDER: "deepseek", LLM_API_KEY: "k" } as any;
+
+const goodAnswer = {
+  answer: "The team decided to ship in January.",
+  citations: [
+    { meetingId: "m1", start: 12, quote: "ship in January" },
+    { meetingId: "nope", start: 12, quote: "invented" },
+    { meetingId: "m1", start: 999, quote: "bad start" },
+    { meetingId: "m1", start: 40, quote: "follow up next week" },
+  ],
+  followups: ["Who owns the launch?", "When is the review?", "What about QA?", "extra"],
+  actionItems: [{ text: "Send the deck", due: "2026-12-11" }, { text: "", due: null }],
+  email: { subject: "Launch recap", body: "Hi all, we decided to ship in January." },
+  offTopic: false,
+};
+
+const ctx = [
+  { meetingId: "m1", start: 12, text: "[0:12] let's ship in January" },
+  { meetingId: "m1", start: 40, text: "[0:40] Mai will follow up next week" },
+];
+
+function llmFetch(payload: unknown, spy?: (body: any) => void) {
+  return vi.fn(async (_url: any, init?: any) => {
+    if (spy && init?.body) spy(JSON.parse(String(init.body)));
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] }),
+      { status: 200, headers: { "content-type": "application/json" } }
+    );
+  });
+}
+
+function handler(payload: unknown = goodAnswer, spy?: (body: any) => void) {
+  return createHandler({ fetch: llmFetch(payload, spy) as any, counter: new InMemoryUsageCounter(), now, env });
+}
+
+function post(body: unknown) {
+  return new Request("https://x/v1/meeting/ask", {
+    method: "POST",
+    headers: { "X-Device-Token": "dev1" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("POST /v1/meeting/ask", () => {
+  it("answers with filtered citations and sanitized fields", async () => {
+    const res = await handler().fetch(post({ question: "When do we ship?", context: ctx }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.answer).toContain("January");
+    // Only citations whose meetingId+start match a sent window survive.
+    expect(json.citations).toEqual([
+      { meetingId: "m1", start: 12, quote: "ship in January" },
+      { meetingId: "m1", start: 40, quote: "follow up next week" },
+    ]);
+    expect(json.followups).toHaveLength(3);
+    expect(json.actionItems).toEqual([{ text: "Send the deck", due: "2026-12-11" }]);
+    expect(json.email.subject).toBe("Launch recap");
+    expect(json.offTopic).toBe(false);
+  });
+
+  it("400s on empty/missing question and context", async () => {
+    for (const body of [
+      {}, { question: "", context: ctx }, { question: "  ", context: ctx },
+      { question: "q" }, { question: "q", context: [] },
+      { question: "q", context: [{ text: "" }] },
+      { question: "q", context: [{ text: "t" }] }, // start missing
+    ]) {
+      const res = await handler().fetch(post(body));
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("400s questions over 500 chars", async () => {
+    const res = await handler().fetch(
+      post({ question: "x".repeat(501), context: ctx }));
+    expect(res.status).toBe(400);
+    expect((await res.json() as any).error).toBe("question_too_long");
+    const ok = await handler().fetch(
+      post({ question: "x".repeat(500), context: ctx }));
+    expect(ok.status).toBe(200);
+  });
+
+  it("truncates context to 12k chars, dropping trailing windows", async () => {
+    let sent: any;
+    const big = [
+      { meetingId: "m1", start: 0, text: "a".repeat(8000) },
+      { meetingId: "m1", start: 10, text: "b".repeat(8000) },
+      { meetingId: "m1", start: 20, text: "c".repeat(100) },
+    ];
+    const res = await handler(undefined, (b) => { sent = b; })
+      .fetch(post({ question: "q", context: big }));
+    expect(res.status).toBe(200);
+    const userMsg = JSON.parse(sent.messages[1].content);
+    expect(userMsg.context).toHaveLength(2);
+    expect(userMsg.context[0].text).toHaveLength(8000);
+    expect(userMsg.context[1].text).toHaveLength(4000);
+  });
+
+  it("trims history to the last 4 turns", async () => {
+    let sent: any;
+    const history = Array.from({ length: 6 }, (_, i) => ({ q: `q${i}`, a: `a${i}` }));
+    await handler(undefined, (b) => { sent = b; })
+      .fetch(post({ question: "q", context: ctx, history }));
+    const userMsg = JSON.parse(sent.messages[1].content);
+    expect(userMsg.history).toHaveLength(4);
+    expect(userMsg.history[0].q).toBe("q2");
+  });
+
+  it("off-topic swaps the pre-charged use for a half and strips citations", async () => {
+    const dbEnv = { ...env, DB: fakeD1() } as any;
+    const h = createHandler({
+      fetch: llmFetch({
+        answer: "Sorry, your meetings don't cover that.",
+        citations: [{ meetingId: "m1", start: 12, quote: "x" }],
+        followups: ["f"], offTopic: true,
+      }) as any,
+      counter: new InMemoryUsageCounter(), now, env: dbEnv,
+    });
+    const res = await h.fetch(
+      post({ question: "What's the capital of France?", context: ctx }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.offTopic).toBe(true);
+    expect(json.citations).toEqual([]);
+    expect(json.followups).toEqual([]);
+    // Whole use pre-charged by countAi, then swapped to a half.
+    const row = await dbEnv.DB.prepare(
+      "SELECT ai, ai_half FROM usage WHERE subject = 'device:dev1'").first() as any;
+    expect(row.ai).toBe(0);
+    expect(row.ai_half).toBe(1);
+  });
+
+  it("502s on malformed model output", async () => {
+    for (const bad of [{ nope: 1 }, { answer: "" }, "x"]) {
+      const res = await handler(bad).fetch(post({ question: "q", context: ctx }));
+      expect(res.status).toBe(502);
+    }
+  });
+});

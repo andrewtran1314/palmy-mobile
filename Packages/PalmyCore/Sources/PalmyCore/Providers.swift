@@ -263,6 +263,50 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             decisions: dto.decisions)
     }
 
+    /// `POST /v1/meeting/ask` — Q&A over client-retrieved transcript
+    /// windows. 1 AI use (off-topic refusals cost half; 402 → quotaExceeded).
+    public func askMeeting(question: String, context: [MeetingAskWindow],
+                           history: [MeetingAskTurn], language: String? = nil,
+                           uiLocale: Locale) async throws -> MeetingAskResult {
+        var body: [String: Any] = [
+            "question": question,
+            "context": context.map { w -> [String: Any] in
+                var d: [String: Any] = ["start": w.start, "text": w.text]
+                if let id = w.meetingId { d["meetingId"] = id }
+                return d
+            },
+            "history": history.map { ["q": $0.q, "a": $0.a] },
+            "uiLocale": uiLocale.identifier,
+        ]
+        if let language, !language.isEmpty { body["language"] = language }
+        let data = try await post("/v1/meeting/ask", body: body)
+        struct DTO: Decodable {
+            struct C: Decodable { let meetingId: String?; let start: Int; let quote: String }
+            struct A: Decodable { let text: String; let due: String? }
+            struct E: Decodable { let subject: String; let body: String }
+            let answer: String
+            let citations: [C]?
+            let followups: [String]?
+            let actionItems: [A]?
+            let email: E?
+            let offTopic: Bool?
+        }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return MeetingAskResult(
+            answer: dto.answer,
+            citations: (dto.citations ?? []).map {
+                .init(meetingId: $0.meetingId, start: $0.start, quote: $0.quote)
+            },
+            followups: dto.followups ?? [],
+            actionItems: dto.actionItems?.map {
+                MeetingActionItem(title: $0.text, owner: nil, dueDate: $0.due)
+            },
+            email: dto.email.map { .init(subject: $0.subject, body: $0.body) },
+            offTopic: dto.offTopic ?? false)
+    }
+
     /// `POST /v1/format` — style a dictated take (message/email/note/bullets).
     /// Keeps the input language; email may add a subject. 1 AI use
     /// (402 → quotaExceeded).

@@ -214,3 +214,190 @@ public extension MeetingActionItem {
         return f.date(from: String(s.prefix(10)))
     }
 }
+
+/// Shared meeting constants + the /v1/meeting/ask payload shapes.
+public enum MeetingItem {
+    /// Summary text when a recording captured no speech — settled, never
+    /// leaves the item on the "Palmy is reading this…" row.
+    public static let noSpeechSummary = "No speech recorded"
+
+    /// Hidden field keys used by the meeting features.
+    public static let askSuggestionsKey = "ask.suggestions"
+    public static let askSavedKey = "ask.saved"
+
+    /// Suggested ask chips stored by the meeting extract.
+    public static func askSuggestions(from fields: [ExtractedField]) -> [String] {
+        guard let raw = fields.first(where: { $0.key == askSuggestionsKey })?.value,
+              let data = raw.data(using: .utf8),
+              let list = try? JSONDecoder().decode([String].self, from: data)
+        else { return [] }
+        return list
+    }
+
+    /// "Save to notes" Q&As persisted on the meeting.
+    public static func savedAnswers(from fields: [ExtractedField]) -> [MeetingSavedAnswer] {
+        guard let raw = fields.first(where: { $0.key == askSavedKey })?.value,
+              let data = raw.data(using: .utf8),
+              let list = try? JSONDecoder().decode([MeetingSavedAnswer].self, from: data)
+        else { return [] }
+        return list
+    }
+
+    public static func savedAnswersJSON(_ answers: [MeetingSavedAnswer]) -> String {
+        guard let data = try? JSONEncoder().encode(answers) else { return "[]" }
+        return String(data: data, encoding: .utf8) ?? "[]"
+    }
+}
+
+/// One transcript window sent to /v1/meeting/ask.
+public struct MeetingAskWindow: Codable, Sendable, Equatable {
+    public var meetingId: String?
+    /// Start offset in seconds (the first utterance's [mm:ss]).
+    public var start: Int
+    public var text: String
+
+    public init(meetingId: String? = nil, start: Int, text: String) {
+        self.meetingId = meetingId; self.start = start; self.text = text
+    }
+}
+
+/// One previous Q&A turn (in-memory only, last ≤4 are sent).
+public struct MeetingAskTurn: Codable, Sendable, Equatable {
+    public var q: String
+    public var a: String
+    public init(q: String, a: String) { self.q = q; self.a = a }
+}
+
+/// Response of POST /v1/meeting/ask.
+public struct MeetingAskResult: Sendable, Equatable {
+    public struct Citation: Sendable, Equatable, Codable {
+        public var meetingId: String?
+        public var start: Int
+        public var quote: String
+        public init(meetingId: String? = nil, start: Int, quote: String) {
+            self.meetingId = meetingId; self.start = start; self.quote = quote
+        }
+    }
+    public struct Email: Sendable, Equatable {
+        public var subject: String
+        public var body: String
+        public init(subject: String, body: String) {
+            self.subject = subject; self.body = body
+        }
+    }
+    public var answer: String
+    public var citations: [Citation]
+    public var followups: [String]
+    public var actionItems: [MeetingActionItem]?
+    public var email: Email?
+    public var offTopic: Bool
+
+    public init(answer: String, citations: [Citation] = [], followups: [String] = [],
+                actionItems: [MeetingActionItem]? = nil, email: Email? = nil,
+                offTopic: Bool = false) {
+        self.answer = answer; self.citations = citations
+        self.followups = followups; self.actionItems = actionItems
+        self.email = email; self.offTopic = offTopic
+    }
+}
+
+/// One entry in the hidden `ask.saved` field — a Q&A the user kept.
+public struct MeetingSavedAnswer: Codable, Sendable, Equatable {
+    public var q: String
+    public var a: String
+    public var citations: [MeetingAskResult.Citation]
+    /// Unix seconds.
+    public var savedAt: TimeInterval
+
+    public init(q: String, a: String, citations: [MeetingAskResult.Citation],
+                savedAt: TimeInterval) {
+        self.q = q; self.a = a; self.citations = citations; self.savedAt = savedAt
+    }
+}
+
+/// Cross-meeting retrieval: split a timestamped transcript into windows of
+/// `size` utterances, each window keeping the first utterance's start.
+public enum MeetingRetrieval {
+    /// All transcript windows of one meeting (4–6 utterances each).
+    public static func windows(from rawText: String, size: Int = 5)
+        -> [(start: Int, text: String)] {
+        var utterances: [(seconds: Int, text: String)] = []
+        for line in rawText.split(separator: "\n") {
+            let s = String(line)
+            guard let (sec, text) = parseLine(s), !text.isEmpty else { continue }
+            utterances.append((sec, text))
+        }
+        var out: [(start: Int, text: String)] = []
+        var i = 0
+        while i < utterances.count {
+            let end = min(i + size, utterances.count)
+            let chunk = utterances[i..<end]
+            out.append((start: chunk[chunk.startIndex].seconds,
+                        text: chunk.map { "\(MeetingTranscript.stamp($0.seconds)) \($0.text)" }
+                            .joined(separator: "\n")))
+            i = end
+        }
+        return out
+    }
+
+    /// "[mm:ss] text" → (seconds, text); nil for non-timestamped lines.
+    public static func parseLine(_ line: String) -> (seconds: Int, text: String)? {
+        guard line.hasPrefix("["),
+              let close = line.firstIndex(of: "]") else { return nil }
+        let stamp = String(line[line.index(after: line.startIndex)..<close])
+        let parts = stamp.split(separator: ":")
+        guard parts.count == 2,
+              let m = Int(parts[0]), let s = Int(parts[1]) else { return nil }
+        return (m * 60 + s,
+                String(line[line.index(after: close)...])
+                    .trimmingCharacters(in: .whitespaces))
+    }
+
+    /// Folded-token overlap between a window and the query — the offline /
+    /// embed-failure rank. Pure so tests can pin the ordering.
+    public static func keywordScore(window: String, query: String) -> Double {
+        let q = tokens(query)
+        guard !q.isEmpty else { return 0 }
+        let w = Set(tokens(window))
+        var hits = 0.0
+        for t in q {
+            if w.contains(t) { hits += 1 }
+            else if w.contains(where: { $0.hasPrefix(t) || t.hasPrefix($0) }) {
+                hits += 0.5
+            }
+        }
+        return hits / Double(q.count)
+    }
+
+    private static func tokens(_ s: String) -> [String] {
+        SearchIndex.foldSearchText(s)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 2 }
+    }
+
+    /// Rank `candidates` (meeting-scored windows) by keyword overlap, take
+    /// the top `maxWindows` within `charCap`, keep chronological order per
+    /// meeting for the model.
+    public static func topWindows(_ candidates: [(meetingId: UUID, start: Int, text: String)],
+                                  query: String, maxWindows: Int = 10,
+                                  charCap: Int = 12_000)
+        -> [(meetingId: UUID, start: Int, text: String)] {
+        let scored = candidates
+            .map { ($0, keywordScore(window: $0.text, query: query)) }
+            .sorted { $0.1 > $1.1 }
+        var picked: [(meetingId: UUID, start: Int, text: String)] = []
+        var chars = 0
+        for (w, score) in scored where score > 0 {
+            if picked.count >= maxWindows || chars + w.text.count > charCap { break }
+            picked.append(w)
+            chars += w.text.count
+        }
+        // Stable presentation: group by meeting, chronological inside.
+        return picked.sorted {
+            $0.meetingId.uuidString == $1.meetingId.uuidString
+                ? $0.start < $1.start
+                : $0.meetingId.uuidString < $1.meetingId.uuidString
+        }
+    }
+}

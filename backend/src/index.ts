@@ -10,9 +10,9 @@ import {
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, visionCompletion, LLMError } from "./llm";
-import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
+import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -127,6 +127,8 @@ export function createHandler(deps: HandlerDeps) {
                 ? "stt"
                 : url.pathname === "/v1/meeting/summarize"
                   ? "extract"
+                  : url.pathname === "/v1/meeting/ask"
+                    ? "extract"
                   : url.pathname === "/v1/format"
                   ? "parse"
                   : null;
@@ -171,6 +173,9 @@ export function createHandler(deps: HandlerDeps) {
         if (url.pathname === "/v1/format") return await format(request, deps, gate);
         if (url.pathname === "/v1/meeting/summarize") {
           return await meetingSummarize(request, deps, gate);
+        }
+        if (url.pathname === "/v1/meeting/ask") {
+          return await meetingAsk(request, deps, gate);
         }
         return await ocr(request, deps);
       } catch (e) {
@@ -322,6 +327,9 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
   if (cleaned === null) delete o.cleanedText;
   else o.cleanedText = cleaned;
   if (!isRecurring(o.recurring)) delete o.recurring;
+  if (body.source === "meeting") {
+    o.askSuggestions = sanitizeAskSuggestions(o.askSuggestions);
+  }
 
   // bge-m3 vectors are best-effort: never let them fail the extract.
   const vectors = await itemVectors(
@@ -527,6 +535,134 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
     sections,
     actionItems,
     decisions,
+  });
+}
+
+/// Meeting Q&A over client-retrieved transcript windows. 1 AI use; an
+/// off-topic refusal is swapped to a half. Citations are dropped unless
+/// their start+meetingId match a context window the client sent.
+const ASK_QUESTION_CAP = 500;
+const ASK_CONTEXT_CAP = 12_000;
+
+async function meetingAsk(request: Request, deps: HandlerDeps,
+                          gate: UsageGate | null): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const question = typeof body.question === "string" ? body.question.trim() : "";
+  if (!question) return jsonError(400, "missing_question");
+  if (question.length > ASK_QUESTION_CAP) return jsonError(400, "question_too_long");
+  if (!Array.isArray(body.context) || body.context.length === 0) {
+    return jsonError(400, "missing_context");
+  }
+
+  interface Window { meetingId: string | null; start: number | string; text: string }
+  const windows: Window[] = [];
+  let budget = ASK_CONTEXT_CAP;
+  for (const w of body.context as unknown[]) {
+    if (!isObj(w)) continue;
+    const text = typeof w.text === "string" ? w.text.trim() : "";
+    const start = typeof w.start === "number" || typeof w.start === "string"
+      ? w.start : null;
+    if (!text || start === null) continue;
+    if (budget <= 0) break;
+    const clipped = text.length > budget ? text.slice(0, budget) : text;
+    budget -= clipped.length;
+    windows.push({
+      meetingId: typeof w.meetingId === "string" && w.meetingId ? w.meetingId : null,
+      start, text: clipped,
+    });
+  }
+  if (windows.length === 0) return jsonError(400, "missing_context");
+
+  const history = (Array.isArray(body.history) ? body.history : [])
+    .filter(isObj)
+    .map((h) => ({
+      q: typeof h.q === "string" ? h.q.slice(0, ASK_QUESTION_CAP) : "",
+      a: typeof h.a === "string" ? h.a.slice(0, 4000) : "",
+    }))
+    .filter((h) => h.q && h.a)
+    .slice(-4);
+
+  if (gate) {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
+
+  const out = await chatCompletion(deps.env, deps.fetch, [
+    { role: "system", content: MEETING_ASK_SYSTEM },
+    { role: "user", content: JSON.stringify({
+        question,
+        context: windows,
+        history,
+        language: typeof body.language === "string" && body.language ? body.language : undefined,
+        uiLocale: body.uiLocale ?? "en",
+      }) },
+  ]) as Record<string, unknown> | null;
+  if (!isObj(out) || typeof out.answer !== "string" || !out.answer.trim()) {
+    return jsonError(502, "invalid_model_output");
+  }
+
+  if (out.offTopic === true) {
+    if (gate) await chargeHalfAi(gate);
+    return Response.json({
+      answer: out.answer.trim().slice(0, 2000),
+      citations: [], followups: [], offTopic: true,
+    });
+  }
+
+  // Citations must point at a window the client actually sent.
+  const known = new Set(
+    windows.map((w) => `${w.meetingId ?? ""}${String(w.start)}`)
+  );
+  const citations = (Array.isArray(out.citations) ? out.citations : [])
+    .filter(isObj)
+    .map((c) => {
+      const start = typeof c.start === "number" || typeof c.start === "string"
+        ? c.start : null;
+      const quote = typeof c.quote === "string" ? c.quote.trim() : "";
+      if (start === null || !quote) return null;
+      const meetingId = typeof c.meetingId === "string" && c.meetingId
+        ? c.meetingId : null;
+      if (!known.has(`${meetingId ?? ""}${String(start)}`)) return null;
+      return { meetingId, start, quote: quote.slice(0, 300) };
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null)
+    .slice(0, 5);
+
+  const followups = (Array.isArray(out.followups) ? out.followups : [])
+    .filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+    .map((f) => f.trim().slice(0, 80))
+    .slice(0, 3);
+
+  const actionItems = Array.isArray(out.actionItems)
+    ? (out.actionItems as unknown[]).filter(isObj)
+        .map((a) => {
+          const t = typeof a.text === "string" ? a.text
+            : typeof a.title === "string" ? a.title : "";
+          if (!t.trim()) return null;
+          const rawDue = typeof a.due === "string" ? a.due
+            : typeof a.dueDate === "string" ? a.dueDate : "";
+          return { text: t.trim().slice(0, 300),
+                   due: /^\d{4}-\d{2}-\d{2}$/.test(rawDue) ? rawDue : null };
+        })
+        .filter((a): a is NonNullable<typeof a> => a !== null)
+        .slice(0, 20)
+    : undefined;
+
+  const email = isObj(out.email)
+      && typeof out.email.subject === "string" && out.email.subject.trim()
+      && typeof out.email.body === "string" && out.email.body.trim()
+    ? { subject: out.email.subject.trim().slice(0, 160),
+        body: out.email.body.trim().slice(0, 20_000) }
+    : undefined;
+
+  return Response.json({
+    answer: out.answer.trim().slice(0, 4000),
+    citations,
+    followups,
+    ...(actionItems ? { actionItems } : {}),
+    ...(email ? { email } : {}),
+    offTopic: false,
   });
 }
 

@@ -84,6 +84,49 @@ final class MeetingSession {
         await finishAsync(rec)
     }
 
+    /// Launch recovery: pending-audio dirs left by a killed recording are
+    /// batch-transcribed and finalized into meeting items, then removed.
+    /// Runs per store bind — recovered dirs are deleted so it never
+    /// double-creates; a dir where nothing transcribes stays for the next
+    /// launch.
+    static func recoverPendingMeetings(env: AppEnvironment) async {
+        let ids = PendingAudioWriter.strandedMeetingIds()
+        guard !ids.isEmpty else { return }
+        let id = AppPrefs.dictationLocale
+        let tr = MeetingBatchTranscriber(
+            locale: id.isEmpty ? .current : Locale(identifier: id))
+        for meetingId in ids {
+            var segs: [MeetingSegment] = []
+            for f in PendingAudioWriter.strandedSegments(meetingId: meetingId) {
+                if let s = await tr.transcribe(f) { segs.append(contentsOf: s) }
+            }
+            // All failed → keep the audio for the next launch.
+            guard !segs.isEmpty else { continue }
+            segs.sort { $0.seconds < $1.seconds }
+            let now = env.now()
+            let item = Item(id: meetingId, createdAt: now, updatedAt: now,
+                            deletedAt: nil, deviceId: env.deviceId,
+                            source: .meeting, kind: .meeting, title: "",
+                            summary: "",
+                            rawText: MeetingTranscript.render(segs),
+                            language: nil, status: .captured,
+                            contentHash: nil, duplicateOf: nil)
+            try? env.repo.insert(item, attachments: [])
+            if let last = segs.last {
+                try? env.repo.setFields(itemId: item.id, [
+                    ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
+                                   deletedAt: nil, deviceId: env.deviceId,
+                                   itemId: item.id, key: "durationSeconds",
+                                   value: String(last.seconds),
+                                   valueType: .text, confidence: 1, origin: .user),
+                ])
+            }
+            try? FileManager.default.removeItem(
+                at: PendingAudioWriter.pendingDirectory(meetingId: meetingId))
+            try? await env.queue.enqueueExtract(itemId: item.id)
+        }
+    }
+
     private func finishAsync(_ rec: MeetingRecorder) async {
         guard let env else { return }
         await rec.drainPendingForStop()

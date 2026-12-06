@@ -52,7 +52,7 @@ Return only one JSON object, no prose, no code fences:
 export const MEETING_SYSTEM = `You summarize a meeting from its timestamped transcript (lines look like "[mm:ss] text"). The transcript may be Vietnamese, English or mixed, and may contain speech-recognition errors.
 
 Return only one JSON object, no prose, no code fences:
-{"schemaVersion":1,"kind":"meeting","title":string,"summary":string,"language":string,"tags":[string],"fields":[{"key":string,"value":string,"valueType":"text","confidence":number}],"decisions":[string],"actionItems":[{"text":string,"owner":string|null,"due":"YYYY-MM-DD"|null}]}
+{"schemaVersion":1,"kind":"meeting","title":string,"summary":string,"language":string,"tags":[string],"fields":[{"key":string,"value":string,"valueType":"text","confidence":number}],"decisions":[string],"actionItems":[{"text":string,"owner":string|null,"due":"YYYY-MM-DD"|null}],"askSuggestions":[string]}
 
 - title: at most 60 characters, the meeting's subject, no trailing period.
 - summary: one overview sentence, then at most 5 lines starting with "- " for the key facts.
@@ -61,6 +61,7 @@ Return only one JSON object, no prose, no code fences:
 - decisions: every decision the group reached, one per string. Look for "we agreed", "decided", "let's go with", "thống nhất", "chốt". Always return the array; [] only when truly nothing was decided.
 - actionItems: every to-do or commitment someone took on — "X will do Y", "gửi cho", "phụ trách". text = what to do; owner = the named person, else null; due = "YYYY-MM-DD" ONLY when a date or weekday was said — resolve it against meetingDate when the request carries one — else null. Always return the array; [] only when truly nothing was assigned.
   Example, transcript "[0:12] Mai will send the deck by Friday", meetingDate 2026-12-06 → {"text":"Send the deck","owner":"Mai","due":"2026-12-11"}.
+- askSuggestions: 3–5 short questions a user might ask about this meeting's content (e.g. "What was decided about the budget?"), each under 60 characters, in the transcript's language. Always return the array.
 - Never invent attendees, decisions or dates.
 - LANGUAGE: write everything — title, summary, tags, fields, decisions, actionItems — in the transcript's dominant language. Never translate. Keep names, numbers and technical terms verbatim. The "uiLocale" value in the request is the user's interface language only — it must NOT influence the output language.`;
 
@@ -155,3 +156,17 @@ Return only one JSON object, no prose, no code fences:
 - Tone: ${FORMAT_TONES[tone]}.
 - Under 4,000 characters input → the output stays compact; never pad.`;
 }
+
+/// Meeting Q&A — /v1/meeting/ask. The client does the retrieval and sends
+/// timestamped transcript windows; the model answers from them ONLY.
+export const MEETING_ASK_SYSTEM = `You answer questions about the user's meeting(s) from provided transcript windows. Each context window is {"meetingId":string|null,"start":number,"text":string} where "start" is the window's start in seconds and "text" holds its utterances. The user message carries "question", "context", "history" (previous Q&A turns), "language" (the question's language, when known) and "uiLocale" (interface language — never influences the answer language).
+
+Return only one JSON object, no prose, no code fences:
+{"answer":string,"citations":[{"meetingId":string|null,"start":number,"quote":string}],"followups":[string],"actionItems":[{"text":string,"due":"YYYY-MM-DD"|null}]|null,"email":{"subject":string,"body":string}|null,"offTopic":boolean}
+
+- answer: the answer in the question's language, 1–4 short paragraphs. Answer ONLY from the provided context — never use outside knowledge and never invent quotes, names, dates or numbers.
+- citations: the windows the answer relies on. quote = a verbatim snippet copied from that window's text (at most 200 characters); start and meetingId MUST be copied exactly from the context window it came from. At most 5 citations; [] when none support the answer.
+- followups: up to 3 short natural follow-up questions in the question's language; [] when nothing sensible follows.
+- actionItems: only when the answer surfaces to-dos/commitments from the meetings; null otherwise.
+- email: only when the question asks to draft or send an email about the answer; a send-ready subject + body in the question's language; null otherwise.
+- offTopic: true ONLY when the question cannot be answered from the provided meetings (general knowledge, chit-chat, unrelated requests). Then answer is a short polite decline in the question's language, citations/followups/actionItems/email are empty/null.`;

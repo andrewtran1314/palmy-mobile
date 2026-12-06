@@ -7009,6 +7009,138 @@
           }
         }
       }
+    },
+    "Ask": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi"
+          }
+        }
+      }
+    },
+    "Ask a follow-up…": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi tiếp…"
+          }
+        }
+      }
+    },
+    "Ask about this meeting…": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi về cuộc họp này…"
+          }
+        }
+      }
+    },
+    "Ask about your meetings…": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỏi về các cuộc họp…"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép"
+          }
+        }
+      }
+    },
+    "Couldn't reach Palmy — try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không liên hệ được Palmy — thử lại nhé."
+          }
+        }
+      }
+    },
+    "Couldn't summarize": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tóm tắt được"
+          }
+        }
+      }
+    },
+    "Open citation at %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở trích dẫn tại %@"
+          }
+        }
+      }
+    },
+    "Save to notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu vào ghi chú"
+          }
+        }
+      }
+    },
+    "Saved answers": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Câu trả lời đã lưu"
+          }
+        }
+      }
+    },
+    "Waiting for your weekly AI quota": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chờ hạn mức AI tuần của bạn"
+          }
+        }
+      }
+    },
+    "You're offline — connect to ask.": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đang ngoại tuyến — kết nối để hỏi."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -8,6 +8,8 @@ import SwiftUI
 /// collapsible timestamped transcript, share + delete.
 struct MeetingDetailView: View {
     let itemId: UUID
+    /// Citation deep-link: expand the transcript and land on this offset.
+    var focusSeconds: Int? = nil
     let onDeleted: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +18,7 @@ struct MeetingDetailView: View {
     @State private var notes = MeetingNotes(fields: [])
     @State private var doneActions: Set<Int> = []
     @State private var showTranscript = false
+    @State private var highlightedLine: Int?
     @State private var confirmDelete = false
     @State private var transcriptSearch = ""
     @State private var style = "default"
@@ -26,19 +29,36 @@ struct MeetingDetailView: View {
     @State private var quotaPaused = false
     @State private var copiedToast = false
     @State private var showMail = false
+    @State private var askVM: MeetingAskViewModel?
+    /// Non-nil presents the answer sheet (.sheet(item:) — never a blank).
+    @State private var presentedAskVM: MeetingAskViewModel?
+    @State private var askMail: AskMailDraft?
+    @State private var jobError: String?
+    @State private var jobFailed = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
-                header
-                summarySection
-                if !notes.actionItems.isEmpty { actionItems }
-                if !notes.decisions.isEmpty { section("Decisions", lines: notes.decisions) }
-                transcript
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
+                    header
+                    summarySection
+                    if !notes.actionItems.isEmpty { actionItems }
+                    if !notes.decisions.isEmpty { section("Decisions", lines: notes.decisions) }
+                    if !savedAnswers.isEmpty { savedAnswersSection }
+                    transcript
+                }
+                .padding(PalmyTheme.Spacing.lg)
             }
-            .padding(PalmyTheme.Spacing.lg)
+            .onChange(of: highlightedLine) { _, line in
+                if let line {
+                    withAnimation { proxy.scrollTo(line, anchor: .center) }
+                }
+            }
         }
         .background(PalmyTheme.bg)
+        .safeAreaInset(edge: .bottom) {
+            askComposer
+        }
         .overlay(alignment: .top) {
             if copiedToast {
                 Text("Copied")
@@ -72,13 +92,34 @@ struct MeetingDetailView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            if let focusSeconds {
+                showTranscript = true
+                highlightedLine = lineIndex(for: focusSeconds)
+            }
+        }
         .sheet(isPresented: $showMail) {
             if let item {
                 MailComposer(subject: styled?.emailSubject ?? item.title,
                              body: emailBody()) { showMail = false }
                     .ignoresSafeArea()
             }
+        }
+        .sheet(item: $presentedAskVM) { vm in
+            MeetingAskSheet(vm: vm,
+                            onCitation: openCitation,
+                            onSave: { round in saveAnswer(round) },
+                            onRemind: { remindMe($0) },
+                            onEmail: { askMail = AskMailDraft(subject: $0.subject, body: $0.body) },
+                            onUpgrade: {
+                                NotificationCenter.default.post(
+                                    name: .palmyOpenPaywall, object: nil)
+                            })
+        }
+        .sheet(item: $askMail) { mail in
+            MailComposer(subject: mail.subject, body: mail.body) { askMail = nil }
+                .ignoresSafeArea()
         }
         .alert("Delete this meeting?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
@@ -150,7 +191,42 @@ struct MeetingDetailView: View {
                         .font(PalmyFont.body)
                         .foregroundStyle(PalmyTheme.fg)
                 }
+            } else {
+                emptySummaryState
             }
+        }
+    }
+
+    /// No summary yet — honest state instead of an empty section: failed
+    /// (with Retry), quota-paused, or still being read.
+    @ViewBuilder
+    private var emptySummaryState: some View {
+        if item?.status == .failed || jobFailed {
+            HStack(spacing: 10) {
+                Text("Couldn't summarize")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Button("Retry") {
+                    Task {
+                        jobFailed = false; jobError = nil
+                        try? await env.queue.enqueueExtract(itemId: itemId)
+                        await env.queue.drain()
+                        load()
+                    }
+                }
+                .font(PalmyFont.caption.weight(.semibold))
+                .foregroundStyle(PalmyTheme.accent)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("summaryRetry")
+            }
+        } else if jobError?.hasPrefix("quotaExceeded") == true {
+            Text("Waiting for your weekly AI quota")
+                .font(PalmyFont.footnote)
+                .foregroundStyle(PalmyTheme.fgMuted)
+        } else if item != nil, !(item?.rawText.isEmpty ?? true) {
+            Text("Palmy is reading this…")
+                .font(PalmyFont.footnote)
+                .foregroundStyle(PalmyTheme.fgMuted)
         }
     }
 
@@ -238,6 +314,122 @@ struct MeetingDetailView: View {
             .split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+    }
+
+    // MARK: Ask
+
+    /// Bottom-anchored composer + ask.suggestions chips, respecting the
+    /// safe area and keyboard (safeAreaInset lifts with it).
+    @ViewBuilder
+    private var askComposer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let chips = MeetingItem.askSuggestions(
+                from: (try? env.repo.fields(itemId: itemId)) ?? [])
+            if !chips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(chips.prefix(5), id: \.self) { chip in
+                            Button { ask(chip) } label: {
+                                Text(chip)
+                                    .font(PalmyFont.caption.weight(.medium))
+                                    .foregroundStyle(PalmyTheme.fg)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .background(PalmyTheme.surface, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, PalmyTheme.Spacing.lg)
+                }
+            }
+            MeetingAskBar(placeholder: "Ask about this meeting…",
+                          enabled: env.isOnline) { ask($0) }
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+            if !env.isOnline {
+                Text("You're offline — connect to ask.")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .padding(.horizontal, PalmyTheme.Spacing.lg)
+            }
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .background(PalmyTheme.bg)
+        .accessibilityIdentifier("meetingAskComposer")
+    }
+
+    private func ask(_ q: String) {
+        if askVM == nil {
+            askVM = MeetingAskViewModel(env: env, scope: .meeting(itemId))
+        }
+        presentedAskVM = askVM
+        askVM?.ask(q)
+    }
+
+    /// Citation tap inside the answer sheet: the sheet drops to medium
+    /// (handled there), the transcript opens and lands on the line.
+    private func openCitation(_ c: MeetingAskResult.Citation) {
+        showTranscript = true
+        highlightedLine = lineIndex(for: c.start)
+    }
+
+    /// First utterance at-or-after `seconds`, else the last one.
+    private func lineIndex(for seconds: Int) -> Int? {
+        let lines = transcriptLines
+        if let i = lines.firstIndex(where: { ($0.seconds ?? 0) >= seconds }) {
+            return i
+        }
+        return lines.indices.last
+    }
+
+    /// "Save to notes" → append to the hidden ask.saved field; the row
+    /// list shows them under "Saved answers" and they sync like any field.
+    private func saveAnswer(_ round: MeetingAskViewModel.Round) {
+        guard let item else { return }
+        let now = env.now()
+        var fields = ((try? env.repo.fields(itemId: item.id)) ?? [])
+        var saved = MeetingItem.savedAnswers(from: fields)
+        saved.append(MeetingSavedAnswer(q: round.question, a: round.result.answer,
+                                        citations: round.result.citations,
+                                        savedAt: now.timeIntervalSince1970))
+        fields = fields.filter { $0.key != MeetingItem.askSavedKey }
+        fields.append(ExtractedField(
+            id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+            deviceId: env.deviceId, itemId: item.id,
+            key: MeetingItem.askSavedKey,
+            value: MeetingItem.savedAnswersJSON(saved),
+            valueType: .text, confidence: 1, origin: .user))
+        try? env.repo.setFields(itemId: item.id, fields)
+        notes = MeetingNotes(fields: fields)
+    }
+
+    private var savedAnswers: [MeetingSavedAnswer] {
+        MeetingItem.savedAnswers(from: (try? env.repo.fields(itemId: itemId)) ?? [])
+    }
+
+    private var savedAnswersSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Saved answers")
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+            ForEach(Array(savedAnswers.enumerated()), id: \.offset) { _, s in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.q)
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                    Text(s.a)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fg)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PalmyTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            }
+        }
     }
 
     private func styleName(_ id: String) -> String {
@@ -396,20 +588,37 @@ struct MeetingDetailView: View {
                     .padding(.horizontal, 10)
                     .frame(height: 34)
                     .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 8))
-                ForEach(filteredTranscript, id: \.self) { line in
-                    Text(line)
+                ForEach(filteredTranscript, id: \.offset) { line in
+                    Text(line.text)
                         .font(PalmyFont.footnote)
                         .foregroundStyle(PalmyTheme.fg)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(
+                            line.offset == highlightedLine
+                                ? PalmyTheme.accentSoft : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6))
+                        .id(line.offset)
                 }
             }
         }
     }
 
-    private var filteredTranscript: [String] {
-        let lines = (item?.rawText ?? "").split(separator: "\n").map(String.init)
+    /// Raw transcript lines with parsed [mm:ss] offsets so citations can
+    /// scroll to and highlight the right utterance.
+    private var transcriptLines: [(offset: Int, seconds: Int?, text: String)] {
+        (item?.rawText ?? "").split(separator: "\n").enumerated().map { i, l in
+            let s = String(l)
+            let parsed = MeetingRetrieval.parseLine(s)
+            return (i, parsed?.seconds, s)
+        }
+    }
+
+    private var filteredTranscript: [(offset: Int, seconds: Int?, text: String)] {
+        let lines = transcriptLines
         let q = transcriptSearch.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return lines }
-        return lines.filter { $0.lowercased().contains(q) }
+        return lines.filter { $0.text.lowercased().contains(q) }
     }
 
     // MARK: Share
@@ -504,6 +713,13 @@ struct MeetingDetailView: View {
         tone = AppPrefs.summaryTone
         length = AppPrefs.summaryLength
         styled = cachedSummary(style)
+        jobFailed = item?.status == .failed
+        Task {
+            if let e = try? await env.queue.lastJobError(itemId: itemId) {
+                jobError = e.error
+                jobFailed = e.state == .failed || (item?.status == .failed)
+            }
+        }
         #if DEBUG
         // `-PalmySummaryStyle todo` forces a regen in that style so each
         // of the five styles can be screenshotted on the same meeting.

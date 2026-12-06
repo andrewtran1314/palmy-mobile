@@ -234,6 +234,107 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(tags.map(\.name), ["newtag"])
     }
 
+    // MARK: meeting summary states
+
+    private func makeMeeting(rawText: String) -> Item {
+        var item = makeItem(rawText: rawText)
+        item.source = .meeting
+        item.kind = .meeting
+        return item
+    }
+
+    /// An empty transcript settles "No speech recorded" — no AI call,
+    /// no lingering "Palmy is reading this…".
+    func testEmptyMeetingTranscriptSettlesWithoutAiCall() async throws {
+        let provider = StubExtractionProvider()
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeMeeting(rawText: "   \n  ")
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        XCTAssertEqual(provider.calls, 0)
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.summary, MeetingItem.noSpeechSummary)
+        XCTAssertEqual(saved?.status, .ready)
+        let job = try await jobFor(itemId: item.id, repo: repo)
+        XCTAssertEqual(job.state, .done)
+    }
+
+    /// askSuggestions from the meeting extract land in the hidden field.
+    func testMeetingAskSuggestionsStoredAsField() async throws {
+        let provider = StubExtractionProvider()
+        var result = stubResult()
+        result.askSuggestions = ["What was decided?", "Who owns the deck?"]
+        provider.results = [.success(result)]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeMeeting(rawText: "[0:01] hello")
+        try await repo.insert(item, attachments: [])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let fields = try await repo.fields(itemId: item.id)
+        let raw = fields.first { $0.key == "ask.suggestions" }?.value
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: Data(raw!.utf8)),
+                       ["What was decided?", "Who owns the deck?"])
+    }
+
+    /// Killed-app orphan: meeting with an empty summary and no live job
+    /// gets re-enqueued on launch.
+    func testRequeueOrphanedMeetingSummaries() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(stubResult()), .success(stubResult())]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+
+        // Orphan: no job row at all.
+        let orphan = makeMeeting(rawText: "[0:01] discuss budget")
+        try await repo.insert(orphan, attachments: [])
+        // Done already: summary present → untouched.
+        var done = makeMeeting(rawText: "[0:01] hi")
+        done.summary = "A summary"
+        done.status = .ready
+        try await repo.insert(done, attachments: [])
+        // Failed item stays failed (manual Retry only).
+        var failed = makeMeeting(rawText: "[0:02] hi")
+        failed.status = .failed
+        try await repo.insert(failed, attachments: [])
+        // Live job exists → skipped (would be enqueued otherwise).
+        let busy = makeMeeting(rawText: "[0:03] hi")
+        try await repo.insert(busy, attachments: [])
+        try await queue.enqueueExtract(itemId: busy.id)
+        // No transcript → settles in place, no job.
+        let silent = makeMeeting(rawText: "  ")
+        try await repo.insert(silent, attachments: [])
+        // Non-meeting items are out of scope.
+        let doc = makeItem(rawText: "doc text")
+        try await repo.insert(doc, attachments: [])
+
+        let count = try await queue.requeueOrphanedMeetingSummaries()
+        XCTAssertEqual(count, 2, "orphan requeued + silent settled")
+
+        let orphanJobCount = try await repo.db.queue.read { db in
+            try AIJob
+                .filter(Column("itemId") == orphan.id && Column("deletedAt") == nil)
+                .fetchCount(db)
+        }
+        XCTAssertEqual(orphanJobCount, 1)
+        let silentSaved = try await repo.item(id: silent.id)
+        XCTAssertEqual(silentSaved?.summary, MeetingItem.noSpeechSummary)
+        // Both live jobs drain to a summary.
+        await queue.drain()
+        let orphanSaved = try await repo.item(id: orphan.id)
+        let busySaved = try await repo.item(id: busy.id)
+        XCTAssertEqual(orphanSaved?.summary, "ai summary")
+        XCTAssertEqual(busySaved?.summary, "ai summary")
+        // The busy item's single job was drained, not duplicated.
+        let busyJobs = try await repo.db.queue.read { db in
+            try AIJob
+                .filter(Column("itemId") == busy.id && Column("deletedAt") == nil)
+                .fetchCount(db)
+        }
+        XCTAssertEqual(busyJobs, 1)
+    }
+
     private func jobFor(itemId: UUID, repo: ItemRepository) async throws -> AIJob {
         try await repo.db.queue.read { db in
             try AIJob.filter(Column("itemId") == itemId).fetchOne(db)!

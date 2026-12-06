@@ -116,3 +116,18 @@ export function isReminder(v: unknown): boolean {
   if (v.fireAt !== null && !isStr(v.fireAt)) return false;
   return true;
 }
+
+/// askSuggestions is optional in the meeting output: keep the first 5 valid
+/// questions (non-empty strings, ≤80 chars after trim); drop the rest.
+export function sanitizeAskSuggestions(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const t of v) {
+    if (!isStr(t)) continue;
+    const s = t.trim();
+    if (s.length === 0 || s.length > 80) continue;
+    out.push(s);
+    if (out.length === 5) break;
+  }
+  return out;
+}

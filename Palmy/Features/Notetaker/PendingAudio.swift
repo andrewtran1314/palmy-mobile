@@ -47,6 +47,15 @@ final class PendingAudioWriter {
             .appendingPathComponent("pending-audio/\(meetingId.uuidString)")
     }
 
+    /// meetingIds whose pending-audio dirs survived a previous launch
+    /// (killed mid-recording — the item was never written).
+    static func strandedMeetingIds() -> [UUID] {
+        let root = AccountStore.current.appendingPathComponent("pending-audio")
+        guard let names = try? FileManager.default.contentsOfDirectory(
+            atPath: root.path) else { return [] }
+        return names.compactMap(UUID.init(uuidString:))
+    }
+
     /// Segments left behind by a previous run (crash / force-quit) — so the
     /// audio is still transcribed rather than stranded.
     static func strandedSegments(meetingId: UUID) -> [SegmentFile] {

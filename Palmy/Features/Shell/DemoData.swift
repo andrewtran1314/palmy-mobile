@@ -289,6 +289,62 @@ enum DemoData {
         }
     }
 
+    /// `-PalmyDemoMeeting` seeds three meetings for the ask-feature screens:
+    /// a finished one (summary + ask.suggestions chips), a failed one
+    /// ("Couldn't summarize" + Retry) and a no-speech one.
+    static func seedMeetingsIfRequested(env: AppEnvironment) {
+        guard ProcessInfo.processInfo.arguments.contains("-PalmyDemoMeeting") else { return }
+        guard ((try? env.repo.meetingItems()) ?? []).isEmpty else { return }
+        let now = env.now()
+        let dev = env.deviceId
+        do {
+            let transcript = [
+                "[0:00] Alright, Q1 budget review. Mai, walk us through the numbers.",
+                "[0:34] Marketing is 12% over — the Tet campaign ran long. I'd keep it.",
+                "[1:12] Agreed, but we freeze new spend until February.",
+                "[1:40] Linh owns the onboarding flow for the beta, Duy takes the crash fixes.",
+                "[2:05] We ship the beta on Friday. Launch email goes out the same morning.",
+                "[2:48] I'll send the deck by Friday and flag the pricing question for next week.",
+                "[3:15] Decision: keep the Tet campaign, freeze new marketing spend, ship Friday.",
+            ].joined(separator: "\n")
+            let done = Item(id: UUID(), createdAt: now.addingTimeInterval(-3 * 3600),
+                            updatedAt: now, deletedAt: nil, deviceId: dev,
+                            source: .meeting, kind: .meeting,
+                            title: "Q1 budget review",
+                            summary: "- Keep the Tet campaign, freeze new marketing spend until February\n- Beta ships Friday; Linh owns onboarding, Duy owns crash fixes\n- Mai sends the deck Friday and raises pricing next week",
+                            rawText: transcript, language: "en", status: .ready,
+                            contentHash: nil, duplicateOf: nil)
+            try env.repo.insert(done, attachments: [])
+            try env.repo.setFields(itemId: done.id, [
+                ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
+                               deletedAt: nil, deviceId: dev, itemId: done.id,
+                               key: "durationSeconds", value: "221",
+                               valueType: .text, confidence: 1, origin: .ai),
+                ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
+                               deletedAt: nil, deviceId: dev, itemId: done.id,
+                               key: MeetingItem.askSuggestionsKey,
+                               value: "[\"What did we decide about marketing spend?\",\"Who owns the beta launch?\",\"What slipped to next week?\"]",
+                               valueType: .text, confidence: 1, origin: .ai),
+            ])
+            let failed = Item(id: UUID(), createdAt: now.addingTimeInterval(-26 * 3600),
+                              updatedAt: now, deletedAt: nil, deviceId: dev,
+                              source: .meeting, kind: .meeting,
+                              title: "Design sync", summary: "",
+                              rawText: transcript, language: "en",
+                              status: .failed, contentHash: nil, duplicateOf: nil)
+            try env.repo.insert(failed, attachments: [])
+            let silent = Item(id: UUID(), createdAt: now.addingTimeInterval(-50 * 3600),
+                              updatedAt: now, deletedAt: nil, deviceId: dev,
+                              source: .meeting, kind: .meeting,
+                              title: "Hallway chat", summary: MeetingItem.noSpeechSummary,
+                              rawText: "", language: nil, status: .ready,
+                              contentHash: nil, duplicateOf: nil)
+            try env.repo.insert(silent, attachments: [])
+        } catch {
+            NSLog("DemoData meetings seed failed: \(error)")
+        }
+    }
+
     /// Renders a simple demo bill image (UIGraphicsImageRenderer) and registers
     /// it as the item's first attachment so the "Original" thumbnail appears.
     private static func makeBillAttachment(itemId: UUID, deviceId: String, now: Date,

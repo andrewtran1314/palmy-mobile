@@ -16,6 +16,9 @@ public struct ExtractionResult: Codable, Sendable {
     public var vectors: [ExtractionVector]?
     /// Optional recurring-charge hint — feeds "Track as subscription".
     public var recurring: RecurringInfo?
+    /// Meetings only: 3–5 suggested ask questions generated with the
+    /// default summary. Stored as the hidden `ask.suggestions` field.
+    public var askSuggestions: [String]?
 
     public init(schemaVersion: Int, kind: ItemKind, title: String, summary: String,
                 language: String, fields: [FieldDraft], tags: [String] = [],
@@ -42,6 +45,7 @@ public struct ExtractionResult: Codable, Sendable {
         cleanedText = try c.decodeIfPresent(String.self, forKey: .cleanedText)
         vectors = try c.decodeIfPresent([ExtractionVector].self, forKey: .vectors)
         recurring = try c.decodeIfPresent(RecurringInfo.self, forKey: .recurring)
+        askSuggestions = try c.decodeIfPresent([String].self, forKey: .askSuggestions)
     }
 }
 

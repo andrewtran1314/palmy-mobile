@@ -82,6 +82,19 @@ public actor AIJobQueue {
             return
         }
 
+        // A meeting with no speech can never produce a summary — settle it
+        // instead of spending an AI call (and never leave it "reading").
+        if item.source == .meeting
+            && item.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            item.summary = MeetingItem.noSpeechSummary
+            item.status = .ready
+            item.updatedAt = now
+            try? await repo.update(item)
+            job.state = .done
+            try? await update(job)
+            return
+        }
+
         job.state = .running
         try? await update(job)
         item.status = .processing
@@ -160,6 +173,20 @@ public actor AIJobQueue {
             let tagNames = result.tags.filter {
                 !dismissed.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
             }
+            // Meeting ask suggestions: generated once with the default
+            // summary and stored as a hidden field — they feed the
+            // per-meeting composer chips and are never regenerated.
+            if item.source == .meeting,
+               let suggestions = result.askSuggestions, !suggestions.isEmpty {
+                merged.append(ExtractedField(
+                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                    deviceId: item.deviceId, itemId: item.id,
+                    key: "ask.suggestions",
+                    value: (try? String(data: JSONEncoder().encode(suggestions),
+                                        encoding: .utf8)) ?? "[]",
+                    valueType: .text, confidence: 1, origin: .ai))
+                try await repo.setFields(itemId: item.id, merged)
+            }
             try await repo.setAITags(itemId: item.id, names: tagNames,
                                      deviceId: item.deviceId, now: now)
             item.kind = result.kind
@@ -222,6 +249,54 @@ public actor AIJobQueue {
             job.nextAttemptAt = now.addingTimeInterval(Self.backoffs[job.attempts - 1])
             try? await update(job)
             try? await setItemStatus(&item, .captured)
+        }
+    }
+
+    /// Meetings stuck on "reading" because the app was killed between the
+    /// item write and the job row (or the job was lost): any meeting whose
+    /// summary is still empty, that is not failed, and has no live aiJob
+    /// gets re-enqueued. Returns how many were requeued.
+    @discardableResult
+    public func requeueOrphanedMeetingSummaries() async throws -> Int {
+        let now = self.now()
+        let orphans: [Item] = try await repo.db.queue.read { db in
+            try Item
+                .filter(Column("deletedAt") == nil
+                        && Column("source") == ItemSource.meeting.rawValue
+                        && (Column("summary") == nil || Column("summary") == "")
+                        && Column("status") != ItemStatus.failed.rawValue)
+                .fetchAll(db)
+                .filter { item in
+                    (try? AIJob
+                        .filter(Column("itemId") == item.id
+                                && Column("deletedAt") == nil)
+                        .fetchCount(db)) == 0
+                }
+        }
+        for item in orphans {
+            // No transcript → settle without a job; else enqueue.
+            if item.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                var it = item
+                it.summary = MeetingItem.noSpeechSummary
+                it.status = .ready
+                it.updatedAt = now
+                try await repo.update(it)
+            } else {
+                try await enqueueExtract(itemId: item.id)
+            }
+        }
+        return orphans.count
+    }
+
+    /// The last error of the item's newest live job — the UI maps
+    /// "quotaExceeded:*" / "rateLimited" / failure onto its summary states.
+    public func lastJobError(itemId: UUID) async throws -> (error: String, state: AIJobState)? {
+        try await repo.db.queue.read { db in
+            guard let job = try AIJob
+                .filter(Column("itemId") == itemId && Column("deletedAt") == nil)
+                .order(Column("updatedAt").desc)
+                .fetchOne(db) else { return nil }
+            return (job.lastError ?? "", job.state)
         }
     }
 

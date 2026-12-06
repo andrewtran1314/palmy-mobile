@@ -246,4 +246,22 @@ describe("POST /v1/extract — meeting branch", () => {
     expect(dec).toHaveLength(1);
     expect(dec[0].value).toBe("Real decision");
   });
+
+  it("sanitizes askSuggestions: max 5 short strings", async () => {
+    const out = {
+      ...meetingOut,
+      askSuggestions: ["What was decided?", "", "  ", 42, "x".repeat(90),
+                       "q3", "q4", "q5", "q6"],
+    };
+    const h = createHandler({
+      fetch: llmFetch(out) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "[0:00] hi", source: "meeting" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.askSuggestions).toEqual(
+      ["What was decided?", "q3", "q4", "q5", "q6"]);
+  });
 });

@@ -266,6 +266,11 @@ struct RootView: View {
                                        semantic: env.semanticSearch)
             libraryVM = lvm
             lvm.start()
+            // Meetings orphaned by a killed app: re-read empty summaries,
+            // then finalize any pending-audio left mid-recording.
+            try? await env.queue.requeueOrphanedMeetingSummaries()
+            await MeetingSession.recoverPendingMeetings(env: env)
+            await env.queue.drain()
             if !didRunLaunchTasks {
                 didRunLaunchTasks = true
                 #if DEBUG

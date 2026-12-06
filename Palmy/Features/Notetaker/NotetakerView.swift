@@ -1,8 +1,10 @@
+import GRDB
 import PalmyCore
 import SwiftUI
 
-/// Notetaker tab — meeting list grouped by day, empty state, "New meeting"
-/// starts the pre-record sheet; a finished recording becomes a meeting item.
+/// Notetaker tab — meeting list grouped by day, cross-meeting ask bar under
+/// the header, "+" opens the pre-record sheet; a finished recording becomes
+/// a meeting item.
 struct NotetakerView: View {
     let overdue: Int
     let onMenu: () -> Void
@@ -12,16 +14,39 @@ struct NotetakerView: View {
 
     @State private var meetings: [Item] = []
     @State private var fieldsByItem: [UUID: [ExtractedField]] = [:]
+    @State private var jobErrors: [UUID: String] = [:]
     @State private var setup = false
     @State private var detailItemId: UUID?
+    /// Citation → detail: deep-scroll to this transcript offset on open.
+    @State private var detailFocusSeconds: Int?
+    @State private var askVM: MeetingAskViewModel?
+    /// Non-nil presents the answer sheet (.sheet(item:) — never a blank).
+    @State private var presentedAskVM: MeetingAskViewModel?
+    @State private var askMail: AskMailDraft?
 
     var body: some View {
         VStack(spacing: 0) {
-            MainTabHeader(overdue: overdue, onMenu: onMenu, onBell: onBell) {
+            MainTabHeader(overdue: overdue, onMenu: onMenu, onBell: onBell,
+                          center: {
                 Text("Notetaker")
                     .font(PalmyFont.largeTitle)
                     .foregroundStyle(PalmyTheme.fg)
+            }, trailing: AnyView(
+                Button { setup = true } label: {
+                    PalmyIcon(.add, size: 22)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New meeting")
+                .accessibilityIdentifier("newMeeting")
+            ))
+            MeetingAskBar(placeholder: "Ask about your meetings…") { q in
+                openAsk(q)
             }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, PalmyTheme.Spacing.sm)
+            .accessibilityIdentifier("meetingAskBar")
             if meetings.isEmpty && !session.active {
                 Spacer()
                 VStack(spacing: PalmyTheme.Spacing.md) {
@@ -31,6 +56,14 @@ struct NotetakerView: View {
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 300)
+                    Button { setup = true } label: {
+                        Text("New meeting")
+                            .font(PalmyFont.body.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(height: 44)
+                    .accessibilityIdentifier("newMeetingLink")
                 }
                 Spacer()
             } else {
@@ -53,18 +86,6 @@ struct NotetakerView: View {
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
             }
-            Button { setup = true } label: {
-                Text("New meeting")
-                    .font(PalmyFont.body.weight(.semibold))
-                    .foregroundStyle(PalmyTheme.onAccent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: 14))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.bottom, 96)
-            .accessibilityIdentifier("newMeeting")
         }
         .background(PalmyTheme.bg)
         .onAppear {
@@ -95,9 +116,92 @@ struct NotetakerView: View {
             }
             .presentationDetents([.height(340)])
         }
-        .navigationDestination(item: $detailItemId) { id in
-            MeetingDetailView(itemId: id) { detailItemId = nil; reload() }
+        .sheet(item: $presentedAskVM) { vm in
+            MeetingAskSheet(vm: vm,
+                            onCitation: openCitation,
+                            onSave: saveAnswer,
+                            onRemind: remindAbout,
+                            onEmail: { askMail = AskMailDraft(subject: $0.subject, body: $0.body) },
+                            onUpgrade: {
+                                NotificationCenter.default.post(
+                                    name: .palmyOpenPaywall, object: nil)
+                            })
         }
+        .sheet(item: $askMail) { mail in
+            MailComposer(subject: mail.subject, body: mail.body) { askMail = nil }
+                .ignoresSafeArea()
+        }
+        .navigationDestination(item: $detailItemId) { id in
+            MeetingDetailView(itemId: id,
+                              focusSeconds: detailItemId == id ? detailFocusSeconds : nil) {
+                detailItemId = nil; detailFocusSeconds = nil; reload()
+            }
+        }
+    }
+
+    // MARK: cross-meeting ask
+
+    private func openAsk(_ question: String) {
+        if askVM == nil {
+            askVM = MeetingAskViewModel(env: env, scope: .allMeetings)
+        }
+        presentedAskVM = askVM
+        askVM?.ask(question)
+    }
+
+    /// Citation tap: close the sheet, push the meeting, land on the line.
+    private func openCitation(_ c: MeetingAskResult.Citation) {
+        guard let raw = c.meetingId, let id = UUID(uuidString: raw) else { return }
+        presentedAskVM = nil
+        detailFocusSeconds = c.start
+        detailItemId = id
+    }
+
+    /// "Save to notes" → the most-cited meeting (top context window when
+    /// the answer carried no citations).
+    private func saveAnswer(_ round: MeetingAskViewModel.Round) {
+        var counts: [String: Int] = [:]
+        for c in round.result.citations {
+            if let id = c.meetingId { counts[id, default: 0] += 1 }
+        }
+        let target = counts.max(by: { $0.value < $1.value })?.key
+            ?? round.contextMeetingIds.first
+        guard let raw = target, let id = UUID(uuidString: raw),
+              let item = try? env.repo.item(id: id) else { return }
+        appendSavedAnswer(round, to: item)
+        reload()
+    }
+
+    private func appendSavedAnswer(_ round: MeetingAskViewModel.Round, to item: Item) {
+        let now = env.now()
+        var fields = ((try? env.repo.fields(itemId: item.id)) ?? [])
+        var saved = MeetingItem.savedAnswers(from: fields)
+        saved.append(MeetingSavedAnswer(q: round.question, a: round.result.answer,
+                                        citations: round.result.citations,
+                                        savedAt: now.timeIntervalSince1970))
+        fields = fields.filter { $0.key != "ask.saved" }
+        fields.append(ExtractedField(
+            id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+            deviceId: env.deviceId, itemId: item.id, key: "ask.saved",
+            value: MeetingItem.savedAnswersJSON(saved),
+            valueType: .text, confidence: 1, origin: .user))
+        try? env.repo.setFields(itemId: item.id, fields)
+    }
+
+    /// Remind me on an ask action item — anchored to the meeting the
+    /// answer leaned on most (same rule as "Save to notes").
+    private func remindAbout(_ a: MeetingActionItem) {
+        let target = askVM?.rounds.last?.result.citations
+            .compactMap(\.meetingId)
+            .first.flatMap(UUID.init(uuidString:))
+            ?? meetings.first?.id
+        guard let id = target else { return }
+        let r = a.reminder(itemId: id, deviceId: env.deviceId,
+                           now: env.now(),
+                           timeZoneId: TimeZone.current.identifier,
+                           hour: AppPrefs.reminderMinutes / 60)
+        try? env.repo.saveReminder(r)
+        Task { await env.rescheduleNotifications() }
     }
 
     /// In-progress meeting pinned at the top — reopens the recording screen.
@@ -177,9 +281,18 @@ struct NotetakerView: View {
         }
     }
 
+    /// Honest state under an empty summary: failed, quota-paused, or
+    /// still being read — never "reading" forever.
     private func firstSummaryLine(_ item: Item) -> String {
         let s = item.summary.split(separator: "\n").first.map(String.init) ?? ""
-        return s.isEmpty ? String(localized: "Palmy is reading this…") : s
+        if !s.isEmpty { return s }
+        if item.status == .failed {
+            return String(localized: "Couldn't summarize")
+        }
+        if jobErrors[item.id]?.hasPrefix("quotaExceeded") == true {
+            return String(localized: "Waiting for your weekly AI quota")
+        }
+        return String(localized: "Palmy is reading this…")
     }
 
     private func duration(_ item: Item) -> String? {
@@ -199,5 +312,18 @@ struct NotetakerView: View {
         for m in meetings {
             fieldsByItem[m.id] = (try? env.repo.fields(itemId: m.id)) ?? []
         }
+        // Latest extract job error per meeting still waiting on a summary —
+        // drives the "waiting for quota" row copy.
+        let pendingIds = Set(meetings.filter { $0.summary.isEmpty }.map(\.id))
+        jobErrors = (try? env.db.queue.read { d in
+            var map: [UUID: String] = [:]
+            for job in try AIJob
+                .filter(Column("type") == AIJobType.extract.rawValue)
+                .order(Column("updatedAt").desc).fetchAll(d)
+            where pendingIds.contains(job.itemId) && map[job.itemId] == nil {
+                map[job.itemId] = job.lastError ?? ""
+            }
+            return map
+        }) ?? [:]
     }
 }
