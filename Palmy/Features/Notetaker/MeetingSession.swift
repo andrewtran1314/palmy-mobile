@@ -72,6 +72,18 @@ final class MeetingSession {
         Task { await finishAsync(rec) }
     }
 
+    /// Sign-out hook: stop an active recording and await its save so the
+    /// meeting lands in the OLD account's store before the rebind.
+    func stopAndSave() async {
+        guard let rec = recorder, active else { return }
+        // Mark stopped + kill the monitor first so tick can't race a
+        // second finish().
+        lastPhase = .stopped
+        monitor?.invalidate(); monitor = nil
+        rec.stop()
+        await finishAsync(rec)
+    }
+
     private func finishAsync(_ rec: MeetingRecorder) async {
         guard let env else { return }
         await rec.drainPendingForStop()

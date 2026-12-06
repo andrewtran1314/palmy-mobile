@@ -12,6 +12,20 @@ final class CaptureUITests: XCTestCase {
         return app
     }
 
+    /// The composer appears while its sheet is still animating in, so a
+    /// single early tap can miss; tap until the field really holds focus.
+    private func focusComposer(_ app: XCUIApplication) -> XCUIElement {
+        let editor = app.textFields["sessionComposer"]
+        for _ in 0..<10 {
+            if (editor.value(forKey: "hasKeyboardFocus") as? Bool) == true {
+                break
+            }
+            editor.tap()
+            usleep(300_000)
+        }
+        return editor
+    }
+
     /// Type → Save: the fastest capture path (session opened in type mode).
     func testCaptureFromHomeTakesAtMostTwoTaps() throws {
         let app = launchApp(extra: ["-PalmyOpenType"])
@@ -19,7 +33,7 @@ final class CaptureUITests: XCTestCase {
         let editor0 = app.textFields["sessionComposer"]
         XCTAssertTrue(editor0.waitForExistence(timeout: 10))
 
-        editor0.tap()
+        _ = focusComposer(app)
         editor0.typeText("milk 50k")
 
         // Tap 2: Save.
@@ -38,7 +52,7 @@ final class CaptureUITests: XCTestCase {
         let app = launchApp(extra: ["-PalmyOpenType"])
         let editor = app.textFields["sessionComposer"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        editor.tap()
+        _ = focusComposer(app)
         editor.typeText("milk 50k")
         app.buttons["Save"].tap()
 

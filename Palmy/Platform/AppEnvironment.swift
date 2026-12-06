@@ -8,15 +8,23 @@ import RevenueCat
 /// Application Support as a simulator fallback when the group is unavailable.
 @Observable
 public final class AppEnvironment {
-    public let db: PalmyDatabase
-    public let repo: ItemRepository
-    public let queue: AIJobQueue
-    public let capture: CaptureService
+    // IUO: bindStore (called from init and rebindStore) fills these;
+    // they are never nil by the time the app touches them.
+    public private(set) var db: PalmyDatabase!
+    public private(set) var repo: ItemRepository!
+    public private(set) var queue: AIJobQueue!
+    public private(set) var capture: CaptureService!
     public let extraction: ProxyExtractionProvider
     public let ocr: OCRRouter
-    public let notifications: NotificationAdapter
+    public private(set) var notifications: NotificationAdapter!
     public let deviceId: String
-    public let filesDir: URL
+    public private(set) var filesDir: URL!
+    /// App Group (or test) container root; stores live under `accounts/`.
+    public let base: URL
+    /// Bumped on every store rebind — views re-create their VMs on it.
+    public private(set) var storeGeneration = 0
+    /// The account id the store services are bound to (`_unclaimed` or a user id).
+    private(set) var storeAccountId = AccountStore.unclaimedId
     /// Copies Palmy.sqlite + files/ from Application Support into `base`
     /// when they exist there but not in `base`. No-op when base IS
     /// Application Support (sim builds without the group entitlement).
@@ -82,10 +90,32 @@ public final class AppEnvironment {
 
     // MARK: - Palmy Cloud
 
-    public struct CloudUser: Equatable {
+    public struct CloudUser: Equatable, Codable {
         public let id: String
         public let email: String
         public let name: String?
+    }
+
+    private static let lastUserIdKey = "palmy.lastUserId"
+    private static let lastUserKey = "palmy.lastUser"
+
+    /// Last signed-in user, cached so an offline launch restores the
+    /// session (and picks the right store) without a /v1/me round-trip.
+    private static func cachedUser() -> CloudUser? {
+        guard let data = UserDefaults.standard.data(forKey: lastUserKey),
+              let u = try? JSONDecoder().decode(CloudUser.self, from: data)
+        else { return nil }
+        return u
+    }
+
+    private static func cacheUser(_ u: CloudUser) {
+        UserDefaults.standard.set(u.id, forKey: lastUserIdKey)
+        UserDefaults.standard.set(try? JSONEncoder().encode(u), forKey: lastUserKey)
+    }
+
+    private static func clearCachedUser() {
+        UserDefaults.standard.removeObject(forKey: lastUserIdKey)
+        UserDefaults.standard.removeObject(forKey: lastUserKey)
     }
 
     public private(set) var cloudUser: CloudUser?
@@ -126,11 +156,17 @@ public final class AppEnvironment {
         now = Self.parseClock()
         let token = Keychain.deviceToken()
         deviceId = token
+        self.base = base
 
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
 
-        db = try! PalmyDatabase(path: base.appendingPathComponent("Palmy.sqlite").path)
-        repo = ItemRepository(db: db)
+        // Store bookkeeping before anything opens a db: retire a claimed
+        // unclaimed dir, then fold the pre-per-account root store into
+        // accounts/<lastUserId> or accounts/_unclaimed.
+        AccountStore.retireClaimedUnclaimed(base: base)
+        AccountStore.migrateLegacy(
+            base: base,
+            ownerId: UserDefaults.standard.string(forKey: Self.lastUserIdKey))
 
         let proxyBase = URL(string: Bundle.main.object(forInfoDictionaryKey: "PalmyProxyURL") as? String
                             ?? "http://localhost:8787")!
@@ -142,19 +178,61 @@ public final class AppEnvironment {
                                              session: .shared,
                                              clientKey: clientKey,
                                              sessionToken: { Keychain.sessionToken })
-        queue = AIJobQueue(repo: repo, provider: extraction,
-                           validator: ExtractionValidator(), now: Date.init)
-
-        let files = base.appendingPathComponent("files", isDirectory: true)
-        try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-        filesDir = files
-
         ocr = OCRRouter(onDevice: VisionOCRProvider(),
                         cloud: CloudOCRProvider(baseURL: proxyBase,
                                                 deviceToken: { token },
                                                 clientKey: clientKey))
+
+        // Bind to the cached user's store when a session exists, else the
+        // unclaimed store — the signed-in user's data is never bound for
+        // anyone else.
+        let initialAccountId: String
+        if Keychain.sessionToken != nil, let cached = Self.cachedUser() {
+            cloudUser = cached
+            initialAccountId = cached.id
+        } else {
+            initialAccountId = AccountStore.unclaimedId
+        }
+        bindStore(accountId: initialAccountId)
+
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.isOnline = online }
+        }
+        monitor.start(queue: DispatchQueue(label: "palmy.net"))
+        pathMonitor = monitor
+
+        // Last known server usage — shown offline with an "as of …" stamp.
+        if let data = UserDefaults.standard.data(forKey: Self.usageCacheKey),
+           let cached = try? JSONDecoder().decode(UsageStatus.self, from: data) {
+            usageStatus = cached
+            usageFetchedAt = UserDefaults.standard
+                .object(forKey: Self.usageFetchedAtKey) as? Date
+        }
+    }
+
+    /// (Re)build every store-bound service against `accounts/<id>/`:
+    /// db, repo, job queue, files dir, capture, notifications, vector
+    /// index + semantic search. Shared services (extraction/ocr/proxy)
+    /// are untouched.
+    private func bindStore(accountId: String) {
+        let dir = AccountStore.storeDir(base: base, accountId: accountId)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let db = try! PalmyDatabase(path: dir.appendingPathComponent("Palmy.sqlite").path)
+        self.db = db
+        let repo = ItemRepository(db: db)
+        self.repo = repo
+        queue = AIJobQueue(repo: repo, provider: extraction,
+                           validator: ExtractionValidator(), now: Date.init)
+
+        let files = dir.appendingPathComponent("files", isDirectory: true)
+        try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        filesDir = files
+
         capture = CaptureService(repo: repo, ocr: ocr, queue: queue,
-                                 deviceId: token, filesDir: files)
+                                 deviceId: deviceId, filesDir: files)
         let repoRef = repo
         notifications = NotificationAdapter(
             center: SystemNotificationCenter(),
@@ -174,32 +252,37 @@ public final class AppEnvironment {
                 return ReminderContext()
             })
 
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            let online = path.status == .satisfied
-            Task { @MainActor in self?.isOnline = online }
-        }
-        monitor.start(queue: DispatchQueue(label: "palmy.net"))
-        pathMonitor = monitor
-
-        // Last known server usage — shown offline with an "as of …" stamp.
-        if let data = UserDefaults.standard.data(forKey: Self.usageCacheKey),
-           let cached = try? JSONDecoder().decode(UsageStatus.self, from: data) {
-            usageStatus = cached
-            usageFetchedAt = UserDefaults.standard
-                .object(forKey: Self.usageFetchedAtKey) as? Date
-        }
-
+        let index = VectorIndex()
+        vectorIndex = index
         let extractionProvider = extraction
-        let repository = repo
         semanticSearch = SemanticSearch(
-            index: vectorIndex,
+            index: index,
             cache: QueryVectorCache(db: db),
             embed: { texts in try await extractionProvider.embed(texts, purpose: "query") },
             isOnline: { [weak self] in self?.isOnline ?? false },
-            reloadIndex: { [vectorIndex] in
-                try? await vectorIndex.reload(repo: repository)
+            reloadIndex: { [index] in
+                try? await index.reload(repo: repo)
             })
+
+        AccountStore.current = dir
+        storeAccountId = accountId
+    }
+
+    /// Swap to another account's store: detach the old store's sync
+    /// plumbing, rebuild store services, drop per-account caches, and
+    /// bump the generation so the shell remounts.
+    private func rebindStore(accountId: String) {
+        if let observer = dirtyObserver {
+            db.queue.remove(transactionObserver: observer)
+            dirtyObserver = nil
+        }
+        syncTask?.cancel()
+        syncTask = nil
+        syncEngine = nil
+        bindStore(accountId: accountId)
+        usageStatus = nil
+        usageFetchedAt = nil
+        storeGeneration += 1
     }
 
     private static func parseClock() -> @Sendable () -> Date {
@@ -246,7 +329,46 @@ public final class AppEnvironment {
                    },
                    onSessionInvalid: { [weak self] in
                        await self?.signOutLocally()
+                   },
+                   ownerId: AccountStore.owner(of: AccountStore.current),
+                   sessionUserId: {
+                       UserDefaults.standard.string(forKey: Self.lastUserIdKey)
                    })
+    }
+
+    /// Bind the store belonging to `userId`. On the device's first
+    /// sign-in (no account dirs yet, unclaimed data present, no store for
+    /// this user) the unclaimed store is claimed into the account;
+    /// otherwise the account dir is created/stamped. A dir owned by a
+    /// DIFFERENT user is a bug — fail safe: never stamp, never bind.
+    @MainActor
+    public func activateStore(for userId: String) {
+        let dir = AccountStore.storeDir(base: base, accountId: userId)
+        if storeAccountId == userId, AccountStore.owner(of: dir) == userId {
+            return
+        }
+        if AccountStore.accountIds(base: base).isEmpty,
+           AccountStore.unclaimedHasData(base: base),
+           !AccountStore.hasStore(at: dir) {
+            // The unclaimed db may still be open as the active store —
+            // checkpoint before its files are copied.
+            if storeAccountId == AccountStore.unclaimedId {
+                try? db.queue.writeWithoutTransaction {
+                    try $0.checkpoint(.truncate)
+                }
+            }
+            try? AccountStore.claimUnclaimed(base: base, userId: userId)
+        } else {
+            try? FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true)
+            let owner = AccountStore.owner(of: dir)
+            if owner == nil {
+                AccountStore.stampOwner(dir, userId)
+            } else if owner != userId {
+                return  // fail safe — never bind another user's store
+            }
+        }
+        rebindStore(accountId: userId)
     }
 
     /// Called after the app is up: restores a stored session and kicks sync.
@@ -270,33 +392,41 @@ public final class AppEnvironment {
         }
         #endif
         guard Keychain.sessionToken != nil else { return }
-        if syncEngine == nil { syncEngine = makeEngine() }
-        if cloudUser == nil {
-            // Fetch the profile lazily; failures leave name/email blank.
-            struct MeReply: Decodable {
-                struct User: Decodable { let id: String; let email: String; let name: String? }
-                let user: User
-            }
-            var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/me"))
-            if let key = clientKey, !key.isEmpty {
-                req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
-            }
-            req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
-            if let token = Keychain.sessionToken {
-                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            }
-            if let (data, res) = try? await URLSession.shared.data(for: req),
-               (res as? HTTPURLResponse)?.statusCode == 200,
-               let me = try? JSONDecoder().decode(MeReply.self, from: data) {
-                cloudUser = CloudUser(id: me.user.id, email: me.user.email,
-                                      name: me.user.name)
-                if revenueCatAvailable {
-                    _ = try? await Purchases.shared.logIn(me.user.id)
-                }
+        // Refresh the profile first; offline keeps the cached user.
+        struct MeReply: Decodable {
+            struct User: Decodable { let id: String; let email: String; let name: String? }
+            let user: User
+        }
+        var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/me"))
+        if let key = clientKey, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+        }
+        req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
+        if let token = Keychain.sessionToken {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let (data, res) = try? await URLSession.shared.data(for: req),
+           (res as? HTTPURLResponse)?.statusCode == 200,
+           let me = try? JSONDecoder().decode(MeReply.self, from: data) {
+            let user = CloudUser(id: me.user.id, email: me.user.email,
+                                 name: me.user.name)
+            cloudUser = user
+            Self.cacheUser(user)
+            if revenueCatAvailable {
+                _ = try? await Purchases.shared.logIn(me.user.id)
             }
         }
-        startDirtyObserver()
-        scheduleSync(after: 0)
+        if cloudUser == nil { cloudUser = Self.cachedUser() }
+        if let user = cloudUser {
+            activateStore(for: user.id)
+            // Engine only runs on a store owned by the session user —
+            // never on _unclaimed or a store owned by someone else.
+            if AccountStore.owner(of: AccountStore.current) == user.id {
+                if syncEngine == nil { syncEngine = makeEngine() }
+                startDirtyObserver()
+                scheduleSync(after: 0)
+            }
+        }
         await checkAppleCredential()
     }
 
@@ -316,9 +446,15 @@ public final class AppEnvironment {
     private func acceptSession(token: String, userId: String,
                                email: String, name: String?) async {
         Keychain.setSessionToken(token)
-        cloudUser = CloudUser(id: userId, email: email, name: name)
+        let user = CloudUser(id: userId, email: email, name: name)
+        Self.cacheUser(user)
+        cloudUser = user
+        activateStore(for: userId)
         if revenueCatAvailable {
             _ = try? await Purchases.shared.logIn(userId)
+        }
+        guard AccountStore.owner(of: AccountStore.current) == userId else {
+            return  // fail safe: don't sync a store owned by another user
         }
         syncEngine = makeEngine()
         startDirtyObserver()
@@ -406,20 +542,34 @@ public final class AppEnvironment {
               cloudUser != nil else { return }
         let state = await AppleSignIn.credentialState(userId: appleSub)
         if state == .revoked || state == .notFound {
-            signOutLocally()
+            await signOutLocally()
         }
     }
 
+    /// Runs before sign-out so a live recording is saved into the OLD
+    /// account's store (set by RootView → MeetingSession.stopAndSave).
+    @ObservationIgnored public var prepareSignOut: (@MainActor () async -> Void)?
+
     /// Local-only sign-out — keeps data, stops syncing. Called on session_invalid too.
+    /// Saves any in-flight recording to the old store, then rebinds to
+    /// `_unclaimed` so nothing of the old account is shown or pushed.
     @MainActor
-    public func signOutLocally() {
+    public func signOutLocally() async {
+        await prepareSignOut?()
         if revenueCatAvailable {
-            Task { _ = try? await Purchases.shared.logOut() }
+            _ = try? await Purchases.shared.logOut()
         }
         Keychain.setSessionToken(nil)
+        Self.clearCachedUser()
         cloudUser = nil
         syncEngine = nil
-        dirtyObserver = nil
+        localPro = false
+        usageStatus = nil
+        usageFetchedAt = nil
+        UserDefaults.standard.removeObject(forKey: Self.usageCacheKey)
+        UserDefaults.standard.removeObject(forKey: Self.usageFetchedAtKey)
+        rebindStore(accountId: AccountStore.unclaimedId)
+        await rescheduleNotifications()
     }
 
     /// Tells the cloud to drop the session, then signs out locally.
@@ -435,10 +585,11 @@ public final class AppEnvironment {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         _ = try? await URLSession.shared.data(for: req)
-        signOutLocally()
+        await signOutLocally()
     }
 
-    /// Deletes the account and all cloud data; keeps local data, signs out.
+    /// Deletes the account and all cloud data, signs out, then removes
+    /// that account's local store dir (other accounts' stores stay).
     @MainActor
     public func deleteAccount() async throws {
         var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/account"))
@@ -454,7 +605,12 @@ public final class AppEnvironment {
         guard (res as? HTTPURLResponse)?.statusCode == 200 else {
             throw SyncError.http((res as? HTTPURLResponse)?.statusCode ?? 0)
         }
-        signOutLocally()
+        let userId = cloudUser?.id
+        await signOutLocally()
+        if let userId {
+            try? FileManager.default.removeItem(
+                at: AccountStore.storeDir(base: base, accountId: userId))
+        }
     }
 
     /// Foreground trigger — syncs after a short settle delay.
@@ -511,7 +667,7 @@ public final class AppEnvironment {
 
     /// Fires a debounced sync 2 s after local writes land on syncable tables.
     /// Local vector index + query cache for "Related by meaning" search.
-    public let vectorIndex = VectorIndex()
+    public private(set) var vectorIndex: VectorIndex!
     private(set) var semanticSearch: SemanticSearch? = nil
 
     /// Re-extract items that predate the summary/vector format — at most 20
@@ -531,6 +687,7 @@ public final class AppEnvironment {
         let done = defaults.integer(forKey: countKey)
         let remaining = 20 - done
         guard remaining > 0 else { return }
+        guard let repo, let queue else { return }
         Task { [repo, queue] in
             guard let items = try? repo.itemsNeedingBackfill(limit: remaining),
                   !items.isEmpty else { return }

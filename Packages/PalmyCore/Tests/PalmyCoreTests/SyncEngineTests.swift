@@ -373,4 +373,52 @@ final class SyncEngineTests: XCTestCase {
             atPath: a.fileURL(filesDir: filesDir).path),
             "no partial file is left behind")
     }
+
+    // MARK: store owner guard (per-account stores)
+
+    /// A store owned by "a" must never push/pull under session "b" —
+    /// the sync refuses before touching the transport.
+    func testStoreOwnerMismatchRefusesSync() async throws {
+        let (_, db, repo, t, filesDir) = try await makeStack()
+        let engine = SyncEngine(db: db, repo: repo, transport: t,
+                                filesDir: filesDir, deviceId: "dev",
+                                ownerId: "a", sessionUserId: { "b" })
+        try await db.queue.write { d in try Self.item().insert(d) }
+        do {
+            _ = try await engine.sync()
+            XCTFail("expected storeOwnerMismatch")
+        } catch {
+            XCTAssertEqual(error as? SyncError, .storeOwnerMismatch)
+        }
+        XCTAssertTrue(t.pushed.isEmpty)
+        XCTAssertEqual(t.pulls, 0)
+    }
+
+    /// A nil session user (e.g. cleared on sign-out while an old engine's
+    /// retry is in flight) must also refuse — the guard skips nothing.
+    func testNilSessionUserRefusesOwnedStore() async throws {
+        let (_, db, repo, t, filesDir) = try await makeStack()
+        let engine = SyncEngine(db: db, repo: repo, transport: t,
+                                filesDir: filesDir, deviceId: "dev",
+                                ownerId: "a", sessionUserId: { nil })
+        try await db.queue.write { d in try Self.item().insert(d) }
+        do {
+            _ = try await engine.sync()
+            XCTFail("expected storeOwnerMismatch")
+        } catch {
+            XCTAssertEqual(error as? SyncError, .storeOwnerMismatch)
+        }
+        XCTAssertTrue(t.pushed.isEmpty)
+        XCTAssertEqual(t.pulls, 0)
+    }
+
+    func testMatchingOwnerAndSessionSyncs() async throws {
+        let (_, db, repo, t, filesDir) = try await makeStack()
+        let engine = SyncEngine(db: db, repo: repo, transport: t,
+                                filesDir: filesDir, deviceId: "dev",
+                                ownerId: "a", sessionUserId: { "a" })
+        try await db.queue.write { d in try Self.item().insert(d) }
+        _ = try await engine.sync()
+        XCTAssertEqual(t.pushed.count, 1)
+    }
 }

@@ -8,7 +8,6 @@ struct DrawerView: View {
     let dailyCap: Int
     let onNavigate: (RootView.PushedScreen) -> Void
     @Environment(AppEnvironment.self) private var env
-    @State private var signingIn = false
     @State private var subCount = 0
 
     var body: some View {
@@ -87,8 +86,9 @@ struct DrawerView: View {
         }
     }
 
-    /// Signed out: mascot + "Stored on this phone" + Google button.
     /// Signed in: initial avatar, name/email and the sync status line.
+    /// (Signed out never reaches the drawer — the account gate is a
+    /// mandatory full-screen cover over the shell.)
     @ViewBuilder private var header: some View {
         if let user = env.cloudUser {
             HStack(spacing: 10) {
@@ -109,44 +109,6 @@ struct DrawerView: View {
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .lineLimit(1)
                 }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
-                HStack(spacing: 10) {
-                    PalmyMascot(state: .idle, size: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("You")
-                            .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
-                            .foregroundStyle(PalmyTheme.fg)
-                        Text("Stored on this phone")
-                            .font(PalmyFont.footnote)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                    }
-                }
-                Button {
-                    signingIn = true
-                    Task {
-                        try? await env.signInWithGoogle()
-                        signingIn = false
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        Image("ic-google")
-                            .resizable()
-                            .frame(width: 20, height: 20)
-                        Text(signingIn ? "Signing in…" : "Continue with Google")
-                            .font(PalmyFont.body)
-                            .foregroundStyle(PalmyTheme.fg)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PalmyTheme.border, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .disabled(signingIn)
-                .accessibilityIdentifier("continueWithGoogle")
             }
         }
     }

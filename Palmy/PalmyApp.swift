@@ -39,6 +39,10 @@ struct PalmyApp: App {
                     env.backfillExtracts()
                     env.advanceSubscriptions()
                 }
+                .onReceive(NotificationCenter.default.publisher(
+                    for: .palmyIngestInbox)) { _ in
+                    ingestInbox()
+                }
                 .onOpenURL { url in
                     // palmy://notetaker from the Live Activity.
                     if url.host == "notetaker" || url.path == "/notetaker" {
@@ -60,6 +64,15 @@ struct PalmyApp: App {
             return
         }
         #endif
+        // Signed out there is no account store to receive shares — leave
+        // payloads pending; they're ingested after sign-in. DEBUG flows
+        // that skip the auth gate (ShareUITests etc.) still ingest.
+        #if DEBUG
+        let skipGate = RootView.authGateSkipped()
+        #else
+        let skipGate = false
+        #endif
+        guard env.cloudUser != nil || skipGate else { return }
         Task {
             let inbox = Inbox()
             for payload in inbox.pending() {

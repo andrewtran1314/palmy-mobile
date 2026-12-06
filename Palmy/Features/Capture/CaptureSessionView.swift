@@ -672,9 +672,9 @@ struct CaptureSessionView: View {
         t.tokenFetcher = { try? await env.extraction.sttToken() ?? nil }
         let repo = env.repo
         t.contextProvider = {
-            let tags = (try? repo.allTags(limit: 100).map(\.name)) ?? []
+            let tags = (try? repo?.allTags(limit: 100).map(\.name)) ?? []
             var words: [String] = []
-            if let items = try? repo.recent(limit: 60) {
+            if let items = try? repo?.recent(limit: 60) {
                 for item in items {
                     for w in item.title.split(whereSeparator: {
                         $0.isWhitespace || $0.isPunctuation }) {

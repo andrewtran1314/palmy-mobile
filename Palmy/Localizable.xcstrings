@@ -6999,6 +6999,16 @@
           }
         }
       }
+    },
+    "Import items from before you signed in": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập các mục đã lưu trước khi đăng nhập"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

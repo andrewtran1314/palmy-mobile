@@ -121,6 +121,8 @@ struct AttachmentViewer: View {
                     return String(localized: "This file isn't in the cloud")
                 }
                 return String(localized: "Couldn't download the file")
+            case .storeOwnerMismatch:
+                return String(localized: "Sign in to download this file")
             }
         }
         if let url = error as? URLError {

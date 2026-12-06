@@ -40,6 +40,9 @@ struct RootView: View {
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
+    /// Debug args + AttachmentImageMigration run once per launch, not
+    /// per store rebind.
+    @State private var didRunLaunchTasks = false
     /// App-level meeting recording owner — the pill + cover live here so a
     /// minimized recording keeps running across tabs and pushed screens.
     @State private var meetingSession = MeetingSession()
@@ -50,6 +53,8 @@ struct RootView: View {
     static func authGateSkipped() -> Bool {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
+        // UI tests run under XCTest but still need the real gate.
+        if args.contains("-PalmyForceAuthGate") { return false }
         return args.contains("-PalmyNoAuthGate")
             || args.contains("-PalmyNoOnboarding")
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -125,6 +130,9 @@ struct RootView: View {
                     }
                 }
             }
+            // Store rebind: remount every tab against the new db — views
+            // and their view models must never show another account.
+            .id(env.storeGeneration)
             .offset(x: drawerOpen ? 24 : 0)
 
             if drawerOpen {
@@ -233,45 +241,63 @@ struct RootView: View {
             }
         }
         #endif
-        .task {
+        // Re-runs on every store rebind (sign-in/out): all view models
+        // are rebuilt against the new store, never reused across accounts.
+        .task(id: env.storeGeneration) {
             MeetingActivity.discardAll()
-            if viewModel == nil {
-                let vm = DrawerViewModel(queue: env.queue)
-                viewModel = vm
-                await vm.refresh()
+            let vm = DrawerViewModel(queue: env.queue)
+            viewModel = vm
+            await vm.refresh()
+            let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue,
+                                     now: env.now, isOnline: { env.isOnline },
+                                     filesDir: env.filesDir)
+            let coord = CaptureCoordinator(env: env)
+            coord.onDroppedIn = { id in
+                withAnimation(PalmyTheme.spring) { tvm.droppedInItemId = id }
             }
-            if todayVM == nil {
-                let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue,
-                                         now: env.now, isOnline: { env.isOnline },
-                                         filesDir: env.filesDir)
-                let coord = CaptureCoordinator(env: env)
-                coord.onDroppedIn = { id in
-                    withAnimation(PalmyTheme.spring) { tvm.droppedInItemId = id }
-                }
-                todayVM = tvm
-                coordinator = coord
-                tvm.start()
+            todayVM = tvm
+            coordinator = coord
+            tvm.start()
+            let rvm = RemindersViewModel(db: env.db, now: env.now)
+            remindersVM = rvm
+            rvm.start()
+            let lvm = LibraryViewModel(db: env.db, now: env.now,
+                                       filesDir: env.filesDir,
+                                       semantic: env.semanticSearch)
+            libraryVM = lvm
+            lvm.start()
+            if !didRunLaunchTasks {
+                didRunLaunchTasks = true
+                #if DEBUG
+                applyDebugArgs()
+                #endif
+                // Once per install, off the main actor: shrink old image
+                // attachments in place and give them thumbnails.
+                Task.detached { _ = await AttachmentImageMigration.run(db: env.db, filesDir: env.filesDir) }
             }
-            if remindersVM == nil {
-                let rvm = RemindersViewModel(db: env.db, now: env.now)
-                remindersVM = rvm
-                rvm.start()
+        }
+        .onChange(of: env.cloudUser?.id) { _, _ in
+            // Account switch: close every surface and land on Home root —
+            // nothing from the previous session stays on screen.
+            drawerOpen = false
+            pushedScreen = nil
+            sessionEntry = nil
+            showAsk = false
+            showDictate = false
+            detailItemId = nil
+            askContext = nil
+            askQuestion = nil
+            savedToast = nil
+            tabRaw = PalmyTab.home.rawValue
+            if env.cloudUser != nil {
+                // Shares dropped while signed out land in this account.
+                NotificationCenter.default.post(name: .palmyIngestInbox, object: nil)
             }
-            if libraryVM == nil {
-                let lvm = LibraryViewModel(db: env.db, now: env.now,
-                                           filesDir: env.filesDir,
-                                           semantic: env.semanticSearch)
-                libraryVM = lvm
-                lvm.start()
-            }
-            #if DEBUG
-            applyDebugArgs()
-            #endif
-            // Once per install, off the main actor: shrink old image
-            // attachments in place and give them thumbnails.
-            Task.detached { _ = await AttachmentImageMigration.run(db: env.db, filesDir: env.filesDir) }
         }
         .onAppear {
+            env.prepareSignOut = { [meetingSession] in
+                await meetingSession.stopAndSave()
+            }
             // Notification taps deep-link into the pushed screen.
             NotificationDelegate.shared.onOpenItem = { id in detailItemId = id }
             NotificationDelegate.shared.onOpenSubscription = { pushedScreen = .subscriptions }
@@ -321,14 +347,15 @@ struct RootView: View {
                 showDictate = true
             }
             #if DEBUG
+            if args.contains("-PalmyForceAuthGate") { onboarded = true }
             if args.contains("-PalmyResetOnboarding") { onboarded = false }
             let obArg = args.first { $0.hasPrefix("-PalmyOnboardingStep") }
-            if let obArg, let n = Int(obArg.dropFirst("-PalmyOnboardingStep".count)) {
-                onboardingStep = n
+            let obStep = obArg.flatMap { Int($0.dropFirst("-PalmyOnboardingStep".count)) }
+            if let obStep {
+                onboardingStep = obStep
                 showOnboarding = true
-            } else if let i = args.firstIndex(of: "-PalmyOnboarding"),
-                      args.indices.contains(i + 1), let n = Int(args[i + 1]) {
-                onboardingStep = n
+            } else if let step = palmyOnboardingArg(args) {
+                onboardingStep = step
                 showOnboarding = true
             } else if !onboarded, !args.contains("-PalmyNoOnboarding") {
                 showOnboarding = true
@@ -337,6 +364,12 @@ struct RootView: View {
             if !onboarded { showOnboarding = true }
             #endif
         }
+    }
+
+    private func palmyOnboardingArg(_ args: [String]) -> Int? {
+        guard let i = args.firstIndex(of: "-PalmyOnboarding"),
+              args.indices.contains(i + 1) else { return nil }
+        return Int(args[i + 1])
     }
 
     /// Bottom chrome: one row 8pt above the safe area — the tab capsule on
@@ -437,7 +470,7 @@ struct RootView: View {
     private func settingsViewModel() -> SettingsViewModel {
         let vm = SettingsViewModel(repo: env.repo, filesDir: env.filesDir,
                                    notifications: env.notifications)
-        vm.onDeleteAll = { env.signOutLocally() }
+        vm.onDeleteAll = { Task { await env.signOutLocally() } }
         return vm
     }
 

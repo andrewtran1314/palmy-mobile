@@ -123,8 +123,7 @@ public actor SyncEngine {
         if syncing { return false }
         syncing = true
         defer { syncing = false }
-        if let ownerId, let sessionUserId = sessionUserId(),
-           sessionUserId != ownerId {
+        if let ownerId, sessionUserId() != ownerId {
             throw SyncError.storeOwnerMismatch
         }
         do {
