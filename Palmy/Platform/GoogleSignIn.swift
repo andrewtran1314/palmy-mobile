@@ -50,18 +50,10 @@ enum GoogleSignIn {
 
         let verifier = PKCE.verifier()
         let state = UUID().uuidString
-        var comps = URLComponents(string: authBase)!
-        comps.queryItems = [
-            .init(name: "client_id", value: clientID),
-            .init(name: "redirect_uri", value: redirectURI),
-            .init(name: "response_type", value: "code"),
-            .init(name: "scope", value: "openid email profile"),
-            .init(name: "state", value: state),
-            .init(name: "code_challenge", value: PKCE.challenge(verifier)),
-            .init(name: "code_challenge_method", value: "S256"),
-        ]
+        let url = Self.authURL(clientID: clientID, redirectURI: redirectURI,
+                               state: state, verifier: verifier)
 
-        let callback = try await webSession(url: comps.url!, scheme: reversed)
+        let callback = try await webSession(url: url, scheme: reversed)
         guard let c = URLComponents(url: callback, resolvingAgainstBaseURL: false),
               c.queryItems?.first(where: { $0.name == "state" })?.value == state
         else { throw Err.badState }
@@ -106,6 +98,27 @@ enum GoogleSignIn {
         return SignInResult(sessionToken: auth.sessionToken,
                             userId: auth.user.id, email: auth.user.email,
                             name: auth.user.name)
+    }
+
+    /// The OAuth authorization URL. `prompt=select_account` keeps the
+    /// account chooser without forcing re-consent — a fresh consent grant
+    /// (and the "you gave Palmy access" security email) is what Google
+    /// sends when consent is re-shown, so we never request `consent` or
+    /// `access_type=offline`.
+    static func authURL(clientID: String, redirectURI: String,
+                        state: String, verifier: String) -> URL {
+        var comps = URLComponents(string: authBase)!
+        comps.queryItems = [
+            .init(name: "client_id", value: clientID),
+            .init(name: "redirect_uri", value: redirectURI),
+            .init(name: "response_type", value: "code"),
+            .init(name: "scope", value: "openid email profile"),
+            .init(name: "state", value: state),
+            .init(name: "prompt", value: "select_account"),
+            .init(name: "code_challenge", value: PKCE.challenge(verifier)),
+            .init(name: "code_challenge_method", value: "S256"),
+        ]
+        return comps.url!
     }
 
     private struct AuthReply: Decodable {
