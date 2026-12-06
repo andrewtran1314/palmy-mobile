@@ -1,0 +1,133 @@
+import Foundation
+import Observation
+import PalmyCore
+import SwiftUI
+
+/// App-level owner of an in-progress meeting recording. The recorder, the
+/// Live Activity and the finish→save flow live here, so minimizing the
+/// recording screen never tears anything down. RootView holds the session
+/// and injects it into the environment.
+@Observable
+@MainActor
+final class MeetingSession {
+    /// Live recorder for the current meeting; nil when idle.
+    private(set) var recorder: MeetingRecorder?
+    var title = ""
+    /// The full-screen recording cover is up.
+    var presented = false
+
+    @ObservationIgnored weak var env: AppEnvironment?
+    @ObservationIgnored private var activity = MeetingActivity()
+    @ObservationIgnored private var monitor: Timer?
+    @ObservationIgnored private var lastPhase: MeetingRecorder.Phase = .idle
+
+    var active: Bool {
+        recorder?.phase == .recording || recorder?.phase == .paused
+    }
+
+    /// Setup sheet confirmed: create the recorder and present the screen.
+    /// RecordingView.onAppear starts it once the cover is up.
+    func begin(title: String, locale: Locale) {
+        self.title = title
+        recorder = MeetingRecorder(locale: locale)
+        lastPhase = .idle
+        presented = true
+        activity.start(title: title, startedAt: Date())
+        monitor?.invalidate()
+        monitor = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+    }
+
+    /// Poll the recorder: keep the Live Activity in sync and run the
+    /// finish→save flow as soon as the meeting stops — works even when the
+    /// recording screen is minimized or stopped from the pill.
+    private func tick() {
+        guard let rec = recorder else { monitor?.invalidate(); monitor = nil; return }
+        if rec.phase != lastPhase {
+            lastPhase = rec.phase
+            switch rec.phase {
+            case .stopped:
+                activity.saving()
+                activity.finish(durationSeconds: Int(rec.elapsed), todoCount: 0)
+                finish(rec)
+                return
+            default:
+                activity.update(recorder: rec)
+            }
+        } else if rec.phase == .recording || rec.phase == .paused {
+            activity.update(recorder: rec)
+        }
+    }
+
+    /// Stop → meeting item with the timestamped transcript + AI read.
+    private func finish(_ rec: MeetingRecorder) {
+        guard let env else { return }
+        let now = env.now()
+        let item = Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                        deviceId: env.deviceId, source: .meeting, kind: .meeting,
+                        title: title, summary: "", rawText: rec.transcript,
+                        language: nil, status: .captured,
+                        contentHash: nil, duplicateOf: nil)
+        try? env.repo.insert(item, attachments: [])
+        try? env.repo.setFields(itemId: item.id, [
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: env.deviceId, itemId: item.id,
+                           key: "durationSeconds", value: String(Int(rec.elapsed)),
+                           valueType: .text, confidence: 1, origin: .user),
+        ])
+        Task {
+            try? await env.queue.enqueueExtract(itemId: item.id)
+            await env.queue.drain()
+            await env.refreshUsage()
+        }
+        monitor?.invalidate(); monitor = nil
+        recorder = nil
+        presented = false
+    }
+}
+
+/// Persistent pill above the tab bar while a minimized recording runs:
+/// accent dot, "Recording · m:ss" / "Paused · m:ss", compact stop button.
+/// Tap reopens the recording screen.
+struct RecordingPill: View {
+    let recorder: MeetingRecorder
+    let onTap: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(recorder.phase == .paused ? PalmyTheme.fgMuted : PalmyTheme.danger)
+                .frame(width: 8, height: 8)
+            Text(label)
+                .font(PalmyFont.footnote.monospacedDigit())
+                .foregroundStyle(PalmyTheme.fg)
+            Button { recorder.stop() } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .frame(width: 24, height: 24)
+                    .background(PalmyTheme.danger, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("pillStop")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(height: 40)
+        .background(PalmyTheme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 1))
+        .shadow(color: PalmyTheme.fg.opacity(0.08), radius: 6, y: 2)
+        .contentShape(Capsule())
+        .onTapGesture(perform: onTap)
+        .accessibilityIdentifier("recordingPill")
+    }
+
+    private var label: String {
+        let s = Int(recorder.elapsed)
+        let t = String(format: "%d:%02d", s / 60, s % 60)
+        return recorder.phase == .paused
+            ? String(localized: "Paused · \(t)")
+            : String(localized: "Recording · \(t)")
+    }
+}

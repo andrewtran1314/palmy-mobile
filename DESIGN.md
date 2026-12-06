@@ -59,6 +59,7 @@ Marigold mochi body (≈1.1× wide, flat bottom, two small feet), palm-leaf spro
 
 ## Refusals
 - No purple/blue gradients, no gradients at all, no gradient text, no glass/blur, no glow shadows.
+- Exception: the voice-reactive listening glow (soft blurred field driven by audio level) on recording/dictation screens.
 - No Inter/Roboto; no SF-only UI (Be Vietnam Pro carries the brand).
 - No emoji icons, no tinted rounded-square icon chips, no mixed icon libraries.
 - No rotated cards, rubber stamps, pencil squiggles, curled corners (round-2 cartoon look was rejected).

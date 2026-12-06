@@ -39,6 +39,9 @@ struct RootView: View {
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
+    /// App-level meeting recording owner — the pill + cover live here so a
+    /// minimized recording keeps running across tabs and pushed screens.
+    @State private var meetingSession = MeetingSession()
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -48,6 +51,18 @@ struct RootView: View {
                     PalmyTheme.bg.ignoresSafeArea()
                     tabContent
                     bottomChrome
+
+                    if meetingSession.active && !meetingSession.presented && !dockHidden {
+                        if let rec = meetingSession.recorder {
+                            RecordingPill(recorder: rec) {
+                                meetingSession.presented = true
+                            }
+                            .padding(.bottom, overlayBottomPad)
+                            .transition(reduceMotion
+                                        ? .opacity
+                                        : .opacity.combined(with: .move(edge: .bottom)))
+                        }
+                    }
 
                     if let toast = savedToast, !dockHidden {
                         SaveToast(result: toast,
@@ -137,6 +152,17 @@ struct RootView: View {
             sessionEntry = .idle
         }
         .animation(.easeOut(duration: 0.2), value: savedToast != nil)
+        .environment(meetingSession)
+        .onAppear { meetingSession.env = env }
+        .fullScreenCover(isPresented: Binding(
+            get: { meetingSession.presented },
+            set: { meetingSession.presented = $0 })) {
+            if let rec = meetingSession.recorder {
+                RecordingView(recorder: rec, title: meetingSession.title) {
+                    meetingSession.presented = false
+                }
+            }
+        }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(step: onboardingStep) {
                 onboarded = true

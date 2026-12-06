@@ -13,6 +13,9 @@ final class MeetingRecorder {
 
     private(set) var phase: Phase = .idle
     private(set) var level: Float = 0
+    /// Rolling 24-sample history of the smoothed mic level (~20 Hz) — the
+    /// waveform bars and listening glow animate from it.
+    private(set) var levels: [Float] = Array(repeating: 0, count: 24)
     /// Timestamped finalized segments.
     private(set) var segments: [MeetingSegment] = []
     /// The in-flight line (latest partial) for the rolling transcript.
@@ -37,6 +40,7 @@ final class MeetingRecorder {
 
     private var engine: AppleSpeechEngine?
     private var tick: Timer?
+    private var levelTick: Timer?
     private var lastTextChangeAt = Date()
     /// Meeting-time seconds where the current take began — utterance
     /// timestamps are `takeBaseSeconds + task offset + word.timestamp`.
@@ -109,6 +113,9 @@ final class MeetingRecorder {
         if fakeWords == nil { startEngine() }
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.onTick()
+        }
+        levelTick = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            self?.sampleLevel()
         }
         if fakeWords != nil { fakeIndex = 0 }
     }
@@ -238,9 +245,19 @@ final class MeetingRecorder {
         engine?.stop()
         engine = nil
         tick?.invalidate(); tick = nil
+        levelTick?.invalidate(); levelTick = nil
         liveLine = ""
         level = 0
+        levels = Array(repeating: 0, count: 24)
         phase = .stopped
+    }
+
+    /// ~20 Hz rolling level history; flat while paused or muted.
+    private func sampleLevel() {
+        let v: Float = (phase == .recording && !muted)
+            ? (engine?.level ?? level) : 0
+        levels.removeFirst()
+        levels.append(v)
     }
 
     /// DEBUG fake: stream words as ticking segments.

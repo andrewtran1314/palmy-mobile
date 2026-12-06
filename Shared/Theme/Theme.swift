@@ -48,6 +48,9 @@ public enum PalmyUIColor {
     public static let accent = UIColor.dynamic("#F2A900", "#FFC233")
     public static let onAccent = UIColor.dynamic("#1A1814", "#1A1814")
     public static let danger = UIColor.dynamic("#C4321C", "#FF7B63")
+    /// Voice-reactive listening glow — warm marigold; in dark mode slightly
+    /// deeper so it reads as a glow, not a flashlight.
+    public static let listeningGlow = UIColor.dynamic("#F2A900", "#FFB84D")
 
     // accentSoft = accent 28% over bg; dangerSoft = danger 14% over bg
     public static let accentSoft = UIColor { t in
@@ -82,6 +85,7 @@ public enum PalmyTheme {
     public static let accentSoft = Color(uiColor: PalmyUIColor.accentSoft)
     public static let dangerSoft = Color(uiColor: PalmyUIColor.dangerSoft)
     public static let accentFoot = Color(uiColor: PalmyUIColor.accentFoot)
+    public static let listeningGlow = Color(uiColor: PalmyUIColor.listeningGlow)
 
     public enum Radius {
         public static let control: CGFloat = 8

@@ -1,14 +1,15 @@
 import PalmyCore
 import SwiftUI
 
-/// Full-screen recording: big tabular timer, live level waveform, rolling
-/// transcript, Pause/Resume · Mute · Stop. The Live Activity mirrors it.
+/// Full-screen recording: minimize chevron (keeps recording), big tabular
+/// timer, voice-reactive glow + live level waveform, rolling transcript,
+/// Pause/Resume · Mute · Stop. MeetingSession owns the recorder, the Live
+/// Activity and the finish flow.
 struct RecordingView: View {
     let recorder: MeetingRecorder
     let title: String
-    let onFinish: (MeetingRecorder) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var activity = MeetingActivity()
+    let onMinimize: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmStop = false
 
     var body: some View {
@@ -24,7 +25,10 @@ struct RecordingView: View {
                 .foregroundStyle(PalmyTheme.fg)
                 .contentTransition(.numericText())
 
-            waveform
+            ZStack {
+                waveform
+            }
+            .frame(height: 28)
 
             // Rolling transcript — last few lines, auto-scrolling.
             ScrollViewReader { proxy in
@@ -82,38 +86,48 @@ struct RecordingView: View {
             }
             .padding(.bottom, 40)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PalmyTheme.bg)
+        // Voice-reactive glow behind everything (Reduce Motion: static low).
+        .background(ListeningGlow(level: recorder.level, flat: flat))
+        .overlay(alignment: .topLeading) {
+            Button(action: onMinimize) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 8)
+            .accessibilityIdentifier("minimizeRecording")
+        }
+        .gesture(
+            DragGesture(minimumDistance: 24).onEnded { v in
+                if v.translation.height > 60, abs(v.translation.height) > abs(v.translation.width) {
+                    onMinimize()
+                }
+            }
+        )
         .onAppear {
             if recorder.phase == .idle { recorder.start() }
-            activity.start(title: title, startedAt: recorder.startedAt ?? Date())
         }
-        .task {
-            while !Task.isCancelled {
-                activity.update(recorder: recorder)
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-            }
-        }
-        // Push every state change immediately — pause/resume from the app UI,
-        // Live Activity commands, or the silence/max-length auto-stop.
+        // Dismiss once the session saved the meeting (recorder torn down in
+        // the session — this fires only while the cover is still up).
         .onChange(of: recorder.phase) { _, phase in
-            switch phase {
-            case .stopped:
-                activity.saving()
-                activity.finish(durationSeconds: Int(recorder.elapsed), todoCount: 0)
-                onFinish(recorder)
-                dismiss()
-            default:
-                activity.update(recorder: recorder)
-            }
+            if phase == .stopped { onMinimize() }
         }
-        .onDisappear { activity.cancel() }
         .alert("Stop and save this meeting?", isPresented: $confirmStop) {
             Button("Stop and save", role: .destructive) {
-                // onChange(of: recorder.phase) does saving→ready + onFinish.
                 recorder.stop()
             }
             Button("Keep recording", role: .cancel) {}
         }
+    }
+
+    /// Flat bars/glow while muted or paused.
+    private var flat: Bool {
+        recorder.muted || recorder.phase == .paused
     }
 
     private var elapsedText: String {
@@ -121,18 +135,23 @@ struct RecordingView: View {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    private var waveform: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<24, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(PalmyTheme.accent)
-                    .frame(width: 4,
-                           height: 6 + CGFloat(recorder.level) * 18
-                               * CGFloat(abs(i - 12) < 6 ? 1 : 0.5))
+    @ViewBuilder private var waveform: some View {
+        if reduceMotion {
+            // Simple level meter instead of animated bars.
+            RoundedRectangle(cornerRadius: 3)
+                .fill(PalmyTheme.accent)
+                .frame(width: 6 + CGFloat(flat ? 0 : recorder.level) * 120, height: 6)
+                .frame(width: 140)
+        } else {
+            HStack(spacing: 3) {
+                ForEach(Array(recorder.levels.enumerated()), id: \.offset) { _, lv in
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(PalmyTheme.accent)
+                        .frame(width: 4, height: 6 + CGFloat(flat ? 0 : lv) * 20)
+                }
             }
+            .animation(.easeOut(duration: 0.1), value: recorder.levels)
         }
-        .frame(height: 28)
-        .animation(.easeOut(duration: 0.15), value: recorder.level)
     }
 
     private func controlButton(_ systemName: String, label: String,
@@ -157,5 +176,40 @@ struct RecordingView: View {
 
     private func scrollBottom(_ proxy: ScrollViewProxy) {
         withAnimation { proxy.scrollTo("live", anchor: .bottom) }
+    }
+}
+
+/// Soft voice-reactive field for listening screens: a large blurred accent
+/// blob whose scale/opacity breathe with the smoothed level, plus a gentle
+/// wash rising from the bottom edge. Flat at level 0; static under Reduce
+/// Motion.
+struct ListeningGlow: View {
+    /// Smoothed level 0…1.
+    var level: Float
+    /// True when muted/paused — forces the flat look regardless of level.
+    var flat: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var v: CGFloat { flat ? 0 : CGFloat(level) }
+    /// Reduce Motion pins a low static intensity.
+    private var effective: CGFloat { reduceMotion ? 0.15 : v }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Ellipse()
+                .fill(PalmyTheme.listeningGlow.opacity(0.18 + 0.17 * effective))
+                .frame(width: 340, height: 340)
+                .scaleEffect(0.8 + 0.35 * effective)
+                .blur(radius: 90)
+                .offset(y: -80)
+            Ellipse()
+                .fill(PalmyTheme.listeningGlow.opacity(0.10 + 0.12 * effective))
+                .frame(width: 420, height: 220)
+                .blur(radius: 80)
+                .offset(y: 90)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: effective)
     }
 }

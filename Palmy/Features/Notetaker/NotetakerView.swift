@@ -8,14 +8,12 @@ struct NotetakerView: View {
     let onMenu: () -> Void
     let onBell: () -> Void
     @Environment(AppEnvironment.self) private var env
+    @Environment(MeetingSession.self) private var session
 
     @State private var meetings: [Item] = []
     @State private var fieldsByItem: [UUID: [ExtractedField]] = [:]
     @State private var setup = false
-    @State private var recording = false
-    @State private var recordingTitle = ""
     @State private var detailItemId: UUID?
-    @State private var recorder = MeetingRecorder(locale: .current)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +22,7 @@ struct NotetakerView: View {
                     .font(PalmyFont.largeTitle)
                     .foregroundStyle(PalmyTheme.fg)
             }
-            if meetings.isEmpty {
+            if meetings.isEmpty && !session.active {
                 Spacer()
                 VStack(spacing: PalmyTheme.Spacing.md) {
                     PalmyMascot(state: .listening, size: 120)
@@ -37,6 +35,7 @@ struct NotetakerView: View {
                 Spacer()
             } else {
                 List {
+                    if session.active { recordingNowRow }
                     ForEach(days, id: \.0) { day, items in
                         Section {
                             ForEach(items) { item in
@@ -72,30 +71,44 @@ struct NotetakerView: View {
             reload()
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyAutoMeeting"),
-               !recording, recorder.phase == .idle {
-                recordingTitle = defaultTitle
-                recorder = MeetingRecorder(locale: dictationLocale())
-                recording = true
+               !session.presented, !session.active {
+                session.begin(title: defaultTitle, locale: dictationLocale())
             }
             #endif
         }
         .sheet(isPresented: $setup) {
             MeetingSetupSheet(defaultTitle: defaultTitle) { title in
-                recordingTitle = title
-                recorder = MeetingRecorder(locale: dictationLocale())
-                recording = true
+                session.begin(title: title, locale: dictationLocale())
             }
             .presentationDetents([.height(340)])
-        }
-        .fullScreenCover(isPresented: $recording) {
-            RecordingView(recorder: recorder, title: recordingTitle) { rec in
-                recording = false
-                finish(rec)
-            }
         }
         .navigationDestination(item: $detailItemId) { id in
             MeetingDetailView(itemId: id) { detailItemId = nil; reload() }
         }
+    }
+
+    /// In-progress meeting pinned at the top — reopens the recording screen.
+    private var recordingNowRow: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(PalmyTheme.dangerSoft)
+                Circle().fill(PalmyTheme.danger).frame(width: 10, height: 10)
+            }
+            .frame(width: 40, height: 40)
+            Text("Recording now…")
+                .font(PalmyFont.body.weight(.semibold))
+                .foregroundStyle(PalmyTheme.fg)
+            Spacer()
+            if let rec = session.recorder {
+                Text(String(format: "%d:%02d", Int(rec.elapsed) / 60, Int(rec.elapsed) % 60))
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .tabular()
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { session.presented = true }
+        .accessibilityIdentifier("recordingNow")
     }
 
     private var days: [(String, [Item])] {
@@ -167,29 +180,5 @@ struct NotetakerView: View {
         for m in meetings {
             fieldsByItem[m.id] = (try? env.repo.fields(itemId: m.id)) ?? []
         }
-    }
-
-    /// Stop → meeting item with the timestamped transcript + AI read.
-    private func finish(_ rec: MeetingRecorder) {
-        let now = env.now()
-        let item = Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                        deviceId: env.deviceId, source: .meeting, kind: .meeting,
-                        title: recordingTitle, summary: "", rawText: rec.transcript,
-                        language: nil, status: .captured,
-                        contentHash: nil, duplicateOf: nil)
-        try? env.repo.insert(item, attachments: [])
-        try? env.repo.setFields(itemId: item.id, [
-            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                           deviceId: env.deviceId, itemId: item.id,
-                           key: "durationSeconds", value: String(Int(rec.elapsed)),
-                           valueType: .text, confidence: 1, origin: .user),
-        ])
-        Task {
-            try? await env.queue.enqueueExtract(itemId: item.id)
-            await env.queue.drain()
-            await env.refreshUsage()
-        }
-        recorder = MeetingRecorder(locale: dictationLocale())
-        reload()
     }
 }
