@@ -250,6 +250,15 @@ struct RootView: View {
                     pushedScreen = .paywall
                 }
             let args = ProcessInfo.processInfo.arguments
+            #if DEBUG
+            // `-PalmyMinimizeMeeting` hides the recording screen ~4 s after
+            // it appears so the pill / list row can be screenshotted.
+            if args.contains("-PalmyMinimizeMeeting") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    meetingSession.presented = false
+                }
+            }
+            #endif
             if args.contains("-PalmyOpenDrawer") {
                 drawerOpen = true
             }

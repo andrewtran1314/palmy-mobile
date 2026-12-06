@@ -489,6 +489,14 @@ struct MeetingDetailView: View {
         tone = AppPrefs.summaryTone
         length = AppPrefs.summaryLength
         styled = cachedSummary(style)
+        #if DEBUG
+        // `-PalmySummaryStyle todo` forces a regen in that style so each
+        // of the five styles can be screenshotted on the same meeting.
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmySummaryStyle"),
+           ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+            selectStyle(ProcessInfo.processInfo.arguments[i + 1])
+        }
+        #endif
     }
 }
 

@@ -784,6 +784,16 @@
         }
       }
     },
+    "Applied when a meeting is summarized": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áp dụng khi tóm tắt cuộc họp"
+          }
+        }
+      }
+    },
     "As of ": {
       "localizations": {
         "en": {
@@ -1035,6 +1045,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mã đặt chỗ"
+          }
+        }
+      }
+    },
+    "Brief": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngắn gọn"
           }
         }
       }
@@ -1346,6 +1366,36 @@
         }
       }
     },
+    "Copied": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép"
+          }
+        }
+      }
+    },
+    "Copy full transcript": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép toàn bộ bản ghi"
+          }
+        }
+      }
+    },
+    "Copy summary": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép tóm tắt"
+          }
+        }
+      }
+    },
     "Copy text": {
       "localizations": {
         "vi": {
@@ -1480,6 +1530,16 @@
         }
       }
     },
+    "Default": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mặc định"
+          }
+        }
+      }
+    },
     "Default for the session mic": {
       "localizations": {
         "en": {
@@ -1508,6 +1568,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giờ nhắc mặc định"
+          }
+        }
+      }
+    },
+    "Default summary style": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểu tóm tắt mặc định"
           }
         }
       }
@@ -1684,6 +1754,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xóa bản sao Palmy Cloud và tài khoản của bạn. Các mục trên iPhone này vẫn giữ nguyên."
+          }
+        }
+      }
+    },
+    "Detailed": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi tiết"
           }
         }
       }
@@ -1988,6 +2068,16 @@
         }
       }
     },
+    "Email recap": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email tóm tắt"
+          }
+        }
+      }
+    },
     "English": {
       "localizations": {
         "vi": {
@@ -2116,6 +2206,16 @@
         }
       }
     },
+    "Formal": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trang trọng"
+          }
+        }
+      }
+    },
     "Free": {
       "localizations": {
         "en": {
@@ -2138,6 +2238,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dùng thử miễn phí"
+          }
+        }
+      }
+    },
+    "Friendly": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thân thiện"
           }
         }
       }
@@ -2604,6 +2714,36 @@
         }
       }
     },
+    "Later": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để sau"
+          }
+        }
+      }
+    },
+    "Length": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Độ dài"
+          }
+        }
+      }
+    },
+    "Length · %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Độ dài · %@"
+          }
+        }
+      }
+    },
     "Library": {
       "localizations": {
         "vi": {
@@ -2796,7 +2936,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghi chú cuộc họp đã sẵn sàng"
+            "value": "Ghi chú họp đã sẵn sàng"
           }
         }
       }
@@ -2901,6 +3041,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tên"
+          }
+        }
+      }
+    },
+    "Neutral": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trung lập"
           }
         }
       }
@@ -3554,6 +3704,16 @@
         }
       }
     },
+    "Paused · %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã tạm dừng · %@"
+          }
+        }
+      }
+    },
     "Photo": {
       "localizations": {
         "vi": {
@@ -3782,6 +3942,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ghi lại cuộc họp và Palmy sẽ giữ bản ghi, bản tóm tắt và các việc cần làm."
+          }
+        }
+      }
+    },
+    "Recording now…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ghi…"
+          }
+        }
+      }
+    },
+    "Recording · %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang ghi · %@"
           }
         }
       }
@@ -4133,6 +4313,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sắp gia hạn"
+          }
+        }
+      }
+    },
+    "Report": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo cáo"
           }
         }
       }
@@ -4502,6 +4692,16 @@
         }
       }
     },
+    "Send as email": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi qua email"
+          }
+        }
+      }
+    },
     "Services you pay for": {
       "extractionState": "manual",
       "localizations": {
@@ -4555,6 +4755,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chia sẻ"
+          }
+        }
+      }
+    },
+    "Share…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chia sẻ…"
+          }
+        }
+      }
+    },
+    "Short": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngắn"
           }
         }
       }
@@ -4823,6 +5043,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gợi ý"
+          }
+        }
+      }
+    },
+    "Summaries resume Monday, or go unlimited with Pro.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản tóm tắt sẽ tiếp tục vào Thứ Hai, hoặc dùng không giới hạn với Pro."
           }
         }
       }
@@ -5143,6 +5373,16 @@
         }
       }
     },
+    "To-do list": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danh sách việc cần làm"
+          }
+        }
+      }
+    },
     "Today": {
       "localizations": {
         "vi": {
@@ -5185,6 +5425,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sáng mai"
+          }
+        }
+      }
+    },
+    "Tone": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn phong"
+          }
+        }
+      }
+    },
+    "Tone · %@": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn phong · %@"
           }
         }
       }
@@ -5594,6 +5854,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hàng tuần"
+          }
+        }
+      }
+    },
+    "Weekly AI limit reached": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã hết hạn mức AI tuần này"
           }
         }
       }

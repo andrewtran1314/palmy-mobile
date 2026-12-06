@@ -69,7 +69,20 @@ struct NotetakerView: View {
         .background(PalmyTheme.bg)
         .onAppear {
             reload()
+        }
+        // Refresh when the session saved a meeting (stop from the screen,
+        // the pill, or auto-stop).
+        .onChange(of: session.active) { _, active in
+            if !active { reload() }
+        }
+        .onChange(of: session.presented) { _, presented in
+            if !presented { reload() }
+        }
+        .onAppear {
             #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-PalmyOpenMeeting") {
+                detailItemId = meetings.first?.id
+            }
             if ProcessInfo.processInfo.arguments.contains("-PalmyAutoMeeting"),
                !session.presented, !session.active {
                 session.begin(title: defaultTitle, locale: dictationLocale())

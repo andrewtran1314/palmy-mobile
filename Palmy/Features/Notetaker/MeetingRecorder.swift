@@ -254,6 +254,16 @@ final class MeetingRecorder {
 
     /// ~20 Hz rolling level history; flat while paused or muted.
     private func sampleLevel() {
+        #if DEBUG
+        // `-PalmyFakeLevel 0.6` pins the bars/glow for screenshots.
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyFakeLevel"),
+           ProcessInfo.processInfo.arguments.indices.contains(i + 1),
+           let v = Float(ProcessInfo.processInfo.arguments[i + 1]) {
+            levels.removeFirst()
+            levels.append(v)
+            return
+        }
+        #endif
         let v: Float = (phase == .recording && !muted)
             ? (engine?.level ?? level) : 0
         levels.removeFirst()
