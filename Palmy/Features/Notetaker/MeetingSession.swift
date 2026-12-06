@@ -15,6 +15,9 @@ final class MeetingSession {
     var title = ""
     /// The full-screen recording cover is up.
     var presented = false
+    /// Bumped after a meeting lands in the store — lists reload on it
+    /// (`active`/`presented` already flipped before the async save runs).
+    var savedCount = 0
 
     @ObservationIgnored weak var env: AppEnvironment?
     @ObservationIgnored private var activity = MeetingActivity()
@@ -29,7 +32,9 @@ final class MeetingSession {
     /// RecordingView.onAppear starts it once the cover is up.
     func begin(title: String, locale: Locale) {
         self.title = title
-        recorder = MeetingRecorder(locale: locale)
+        let rec = MeetingRecorder(locale: locale)
+        rec.isOnline = { [weak self] in self?.env?.isOnline ?? true }
+        recorder = rec
         lastPhase = .idle
         presented = true
         activity.start(title: title, startedAt: Date())
@@ -48,6 +53,7 @@ final class MeetingSession {
     /// recording screen is minimized or stopped from the pill.
     private func tick() {
         guard let rec = recorder else { monitor?.invalidate(); monitor = nil; return }
+        rec.updateConnectivity()
         if rec.phase != lastPhase {
             lastPhase = rec.phase
             lastActivityLinePush = Date()
@@ -84,26 +90,77 @@ final class MeetingSession {
         await finishAsync(rec)
     }
 
+    /// Set or clear the hidden `transcription.pending` marker, preserving
+    /// the item's other fields (setFields replaces them wholesale).
+    static func setTranscriptionPending(env: AppEnvironment, itemId: UUID,
+                                        pending: Bool) {
+        var fields = (try? env.repo.fields(itemId: itemId)) ?? []
+        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
+        if pending {
+            let now = env.now()
+            fields.append(ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: itemId,
+                key: MeetingItem.transcriptionPendingKey, value: "1",
+                valueType: .text, confidence: 1, origin: .user))
+        }
+        try? env.repo.setFields(itemId: itemId, fields)
+    }
+
     /// Launch recovery: pending-audio dirs left by a killed recording are
-    /// batch-transcribed and finalized into meeting items, then removed.
-    /// Runs per store bind — recovered dirs are deleted so it never
-    /// double-creates; a dir where nothing transcribes stays for the next
-    /// launch.
-    static func recoverPendingMeetings(env: AppEnvironment) async {
+    /// batch-transcribed and merged into the meeting item — which already
+    /// exists (id == meetingId) when the recording was stopped normally.
+    /// The dir is deleted only after the DB write succeeds; segment files
+    /// that fail transcription keep the audio + the `transcription.pending`
+    /// marker for the DeferredTranscriber. `excluding` skips the meetingId
+    /// of a recording still in flight.
+    static func recoverPendingMeetings(
+        env: AppEnvironment, excluding activeId: UUID? = nil,
+        transcribe: ((PendingAudioWriter.SegmentFile) async -> [MeetingSegment]?)? = nil
+    ) async {
         let ids = PendingAudioWriter.strandedMeetingIds()
+            .filter { $0 != activeId }
         guard !ids.isEmpty else { return }
         let id = AppPrefs.dictationLocale
         let tr = MeetingBatchTranscriber(
             locale: id.isEmpty ? .current : Locale(identifier: id))
+        let transcribe = transcribe ?? { await tr.transcribe($0) }
         for meetingId in ids {
-            var segs: [MeetingSegment] = []
-            for f in PendingAudioWriter.strandedSegments(meetingId: meetingId) {
-                if let s = await tr.transcribe(f) { segs.append(contentsOf: s) }
+            // Marked items belong to the DeferredTranscriber (cloud first).
+            if ((try? env.repo.fields(itemId: meetingId)) ?? [])
+                .contains(where: { $0.key == MeetingItem.transcriptionPendingKey }) {
+                continue
             }
-            // All failed → keep the audio for the next launch.
+            var segs: [MeetingSegment] = []
+            var filesLeft = 0
+            for f in PendingAudioWriter.strandedSegments(meetingId: meetingId) {
+                if let s = await transcribe(f) { segs.append(contentsOf: s) }
+                else { filesLeft += 1 }
+            }
+            let now = env.now()
+            if var existing = try? env.repo.item(id: meetingId), existing.deletedAt == nil {
+                // Normal stop already wrote the item — merge the new lines
+                // and refresh the pending marker. Files that still fail
+                // keep their audio + claim for the DeferredTranscriber.
+                if !segs.isEmpty {
+                    existing.rawText = MeetingTranscript.render(
+                        MeetingTranscript.merged(rawText: existing.rawText, with: segs))
+                    existing.updatedAt = now
+                    try? env.repo.update(existing)
+                }
+                Self.setTranscriptionPending(env: env, itemId: meetingId,
+                                             pending: filesLeft > 0)
+                if filesLeft == 0 {
+                    try? FileManager.default.removeItem(
+                        at: PendingAudioWriter.pendingDirectory(meetingId: meetingId))
+                    try? await env.queue.enqueueExtract(itemId: meetingId)
+                }
+                continue
+            }
+            // No item (killed mid-recording): if nothing transcribed yet,
+            // keep the audio for the next launch.
             guard !segs.isEmpty else { continue }
             segs.sort { $0.seconds < $1.seconds }
-            let now = env.now()
             let item = Item(id: meetingId, createdAt: now, updatedAt: now,
                             deletedAt: nil, deviceId: env.deviceId,
                             source: .meeting, kind: .meeting, title: "",
@@ -111,19 +168,26 @@ final class MeetingSession {
                             rawText: MeetingTranscript.render(segs),
                             language: nil, status: .captured,
                             contentHash: nil, duplicateOf: nil)
-            try? env.repo.insert(item, attachments: [])
-            if let last = segs.last {
-                try? env.repo.setFields(itemId: item.id, [
-                    ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
-                                   deletedAt: nil, deviceId: env.deviceId,
-                                   itemId: item.id, key: "durationSeconds",
-                                   value: String(last.seconds),
-                                   valueType: .text, confidence: 1, origin: .user),
-                ])
+            guard (try? env.repo.insert(item, attachments: [])) != nil else { continue }
+            var fields = [ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
+                                         deletedAt: nil, deviceId: env.deviceId,
+                                         itemId: item.id, key: "durationSeconds",
+                                         value: String(segs.last!.seconds),
+                                         valueType: .text, confidence: 1,
+                                         origin: .user)]
+            if filesLeft > 0 {
+                fields.append(ExtractedField(
+                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                    deviceId: env.deviceId, itemId: item.id,
+                    key: MeetingItem.transcriptionPendingKey, value: "1",
+                    valueType: .text, confidence: 1, origin: .user))
             }
-            try? FileManager.default.removeItem(
-                at: PendingAudioWriter.pendingDirectory(meetingId: meetingId))
-            try? await env.queue.enqueueExtract(itemId: item.id)
+            try? env.repo.setFields(itemId: item.id, fields)
+            if filesLeft == 0 {
+                try? FileManager.default.removeItem(
+                    at: PendingAudioWriter.pendingDirectory(meetingId: meetingId))
+                try? await env.queue.enqueueExtract(itemId: item.id)
+            }
         }
     }
 
@@ -132,26 +196,44 @@ final class MeetingSession {
         await rec.drainPendingForStop()
         activity.finish(durationSeconds: Int(rec.elapsed), todoCount: 0)
         let now = env.now()
-        let item = Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+        // Untranscribed segment files stay in pending-audio/<meetingId>;
+        // the item carries the marker so nothing settles it early, and the
+        // DeferredTranscriber finishes the transcript + extract later.
+        let pendingAudio = rec.hasPendingAudio
+        let item = Item(id: rec.meetingId, createdAt: now, updatedAt: now,
+                        deletedAt: nil,
                         deviceId: env.deviceId, source: .meeting, kind: .meeting,
                         title: title, summary: "", rawText: rec.transcript,
                         language: nil, status: .captured,
                         contentHash: nil, duplicateOf: nil)
         try? env.repo.insert(item, attachments: [])
-        try? env.repo.setFields(itemId: item.id, [
-            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                           deviceId: env.deviceId, itemId: item.id,
-                           key: "durationSeconds", value: String(Int(rec.elapsed)),
-                           valueType: .text, confidence: 1, origin: .user),
-        ])
+        var fields = [ExtractedField(
+            id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+            deviceId: env.deviceId, itemId: item.id,
+            key: "durationSeconds", value: String(Int(rec.elapsed)),
+            valueType: .text, confidence: 1, origin: .user)]
+        if pendingAudio {
+            fields.append(ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: item.id,
+                key: MeetingItem.transcriptionPendingKey, value: "1",
+                valueType: .text, confidence: 1, origin: .user))
+        }
+        try? env.repo.setFields(itemId: item.id, fields)
         Task {
-            try? await env.queue.enqueueExtract(itemId: item.id)
-            await env.queue.drain()
+            if pendingAudio {
+                env.scheduleTranscriptionTaskIfPending()
+                await env.runDeferredTranscription()
+            } else {
+                try? await env.queue.enqueueExtract(itemId: item.id)
+                await env.queue.drain()
+            }
             await env.refreshUsage()
         }
         monitor?.invalidate(); monitor = nil
         recorder = nil
         presented = false
+        savedCount += 1
     }
 }
 

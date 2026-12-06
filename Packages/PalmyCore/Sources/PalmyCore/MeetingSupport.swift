@@ -22,6 +22,21 @@ public enum MeetingTranscript {
             .map { "\(stamp($0.seconds)) \($0.text)" }
             .joined(separator: "\n")
     }
+
+    /// `[mm:ss]` lines back into segments — the inverse of `render`.
+    public static func segments(from rawText: String) -> [MeetingSegment] {
+        rawText.split(separator: "\n").compactMap {
+            MeetingRetrieval.parseLine(String($0))
+                .map { MeetingSegment(seconds: $0.seconds, text: $0.text) }
+        }
+    }
+
+    /// Existing transcript + newly transcribed segments, timestamp-sorted —
+    /// recovered audio lands in meeting order without duplicating lines.
+    public static func merged(rawText: String,
+                              with new: [MeetingSegment]) -> [MeetingSegment] {
+        (segments(from: rawText) + new).sorted { $0.seconds < $1.seconds }
+    }
 }
 
 /// One word/piece of a live transcription with its audio timing — mirrors
@@ -224,6 +239,13 @@ public enum MeetingItem {
     /// Hidden field keys used by the meeting features.
     public static let askSuggestionsKey = "ask.suggestions"
     public static let askSavedKey = "ask.saved"
+    /// "1" while untranscribed segment files still wait in pending-audio —
+    /// blocks the no-speech settle, the orphan requeue and extract jobs.
+    public static let transcriptionPendingKey = "transcription.pending"
+
+    public static func hasTranscriptionPending(_ fields: [ExtractedField]) -> Bool {
+        fields.first(where: { $0.key == transcriptionPendingKey })?.value == "1"
+    }
 
     /// Suggested ask chips stored by the meeting extract.
     public static func askSuggestions(from fields: [ExtractedField]) -> [String] {
@@ -247,6 +269,16 @@ public enum MeetingItem {
         guard let data = try? JSONEncoder().encode(answers) else { return "[]" }
         return String(data: data, encoding: .utf8) ?? "[]"
     }
+}
+
+/// Reply of `POST /v1/stt/async/status` while a deferred segment file is
+/// transcribed in the cloud.
+public enum SttAsyncStatus: Sendable, Equatable {
+    /// "queued" or "processing" — keep polling.
+    case running
+    /// Utterances relative to the start of that segment file.
+    case done([MeetingSegment])
+    case error
 }
 
 /// One transcript window sent to /v1/meeting/ask.

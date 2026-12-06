@@ -199,9 +199,22 @@ struct MeetingDetailView: View {
 
     /// No summary yet — honest state instead of an empty section: failed
     /// (with Retry), quota-paused, or still being read.
+    /// Hidden `transcription.pending` marker — audio still being
+    /// transcribed, so no settle/summarize copy yet.
+    private var transcriptionPending: Bool {
+        MeetingItem.hasTranscriptionPending(
+            (try? env.repo.fields(itemId: itemId)) ?? [])
+    }
+
     @ViewBuilder
     private var emptySummaryState: some View {
-        if item?.status == .failed || jobFailed {
+        if transcriptionPending {
+            Text(env.isOnline && !env.meetingsForcedOffline
+                 ? String(localized: "Transcribing…")
+                 : String(localized: "Transcribing when you're back online…"))
+                .font(PalmyFont.footnote)
+                .foregroundStyle(PalmyTheme.fgMuted)
+        } else if item?.status == .failed || jobFailed {
             HStack(spacing: 10) {
                 Text("Couldn't summarize")
                     .font(PalmyFont.footnote)

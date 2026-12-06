@@ -135,6 +135,39 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         return (try? JSONDecoder().decode(DTO.self, from: data))?.apiKey
     }
 
+    /// `POST /v1/stt/async` — upload one deferred segment file; returns the
+    /// job id to poll via `sttAsyncStatus`.
+    public func sttAsyncUpload(_ data: Data, language: String?) async throws -> String {
+        var headers = ["Content-Type": "audio/mp4"]
+        if let language, !language.isEmpty { headers["X-Language"] = language }
+        let d = try await requestData("/v1/stt/async", method: "POST",
+                                      rawBody: data, headers: headers)
+        struct DTO: Decodable { let jobId: String }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: d) else {
+            throw ProviderError.invalidResponse
+        }
+        return dto.jobId
+    }
+
+    /// `POST /v1/stt/async/status` — nil segments until "done" arrives with
+    /// file-relative `[start, text]` utterances.
+    public func sttAsyncStatus(jobId: String) async throws -> SttAsyncStatus {
+        let d = try await post("/v1/stt/async/status", body: ["jobId": jobId])
+        struct Seg: Decodable { let start: Double; let text: String }
+        struct DTO: Decodable { let status: String; let segments: [Seg]? }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: d) else {
+            throw ProviderError.invalidResponse
+        }
+        switch dto.status {
+        case "done":
+            return .done((dto.segments ?? []).map {
+                MeetingSegment(seconds: Int($0.start), text: $0.text)
+            })
+        case "error": return .error
+        default: return .running
+        }
+    }
+
     /// `POST /v1/embed` — bge-m3 vectors. `purpose` "query" counts against
     /// the weekly quota, "index" (item vectors) is free.
     public func embed(_ texts: [String], purpose: String = "query") async throws -> [[Float]] {
@@ -358,9 +391,17 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
 
     private func requestData(_ path: String, method: String,
                              body: [String: Any]?) async throws -> Data {
+        let raw = body.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        return try await requestData(path, method: method, rawBody: raw,
+                                     headers: ["Content-Type": "application/json"])
+    }
+
+    private func requestData(_ path: String, method: String,
+                             rawBody: Data?,
+                             headers: [String: String]) async throws -> Data {
         var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
         request.setValue(await deviceToken(), forHTTPHeaderField: "X-Device-Token")
         // Quota weeks are keyed on the requester's local Monday boundary.
         request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
@@ -370,9 +411,7 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         if let clientKey, !clientKey.isEmpty {
             request.setValue(clientKey, forHTTPHeaderField: "X-Palmy-Key")
         }
-        if let body {
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        }
+        request.httpBody = rawBody
 
         let (data, response): (Data, URLResponse)
         do {

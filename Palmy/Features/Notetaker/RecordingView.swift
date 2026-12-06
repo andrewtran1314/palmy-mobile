@@ -31,6 +31,15 @@ struct RecordingView: View {
             }
             .frame(height: 28)
 
+            if recorder.offlineHint {
+                Text("Offline — Palmy will transcribe this when you're back online")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, PalmyTheme.Spacing.lg)
+                    .accessibilityIdentifier("offlineTranscribeHint")
+            }
+
             // Rolling transcript — last few lines, auto-scrolling.
             ScrollViewReader { proxy in
                 ScrollView {

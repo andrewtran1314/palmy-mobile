@@ -26,6 +26,7 @@ import type { UserDeps } from "./userSync";
 import { countAi, quotaError, usageGate, voiceExceeded } from "./usage";
 import type { UsageGate } from "./usage";
 import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
+import { sttAsync, sttAsyncStatus } from "./sttAsync";
 
 export { UsageCounterDO };
 
@@ -125,6 +126,9 @@ export function createHandler(deps: HandlerDeps) {
                 ? "embed"
                 : url.pathname === "/v1/stt-token"
                 ? "stt"
+                : url.pathname === "/v1/stt/async" ||
+                    url.pathname === "/v1/stt/async/status"
+                  ? "stt"
                 : url.pathname === "/v1/meeting/summarize"
                   ? "extract"
                   : url.pathname === "/v1/meeting/ask"
@@ -169,6 +173,12 @@ export function createHandler(deps: HandlerDeps) {
         if (url.pathname === "/v1/extract") return await extract(request, deps, gate);
         if (url.pathname === "/v1/embed") return await embed(request, deps, gate);
         if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey, gate);
+        if (url.pathname === "/v1/stt/async") {
+          return await sttAsync(request, { env: deps.env, fetch: deps.fetch }, gate);
+        }
+        if (url.pathname === "/v1/stt/async/status") {
+          return await sttAsyncStatus(request, { env: deps.env, fetch: deps.fetch }, gate);
+        }
         if (url.pathname === "/v1/parse") return await parse(request, deps, gate);
         if (url.pathname === "/v1/format") return await format(request, deps, gate);
         if (url.pathname === "/v1/meeting/summarize") {

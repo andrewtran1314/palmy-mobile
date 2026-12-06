@@ -1,4 +1,5 @@
 @testable import Palmy
+import PalmyCore
 import XCTest
 
 /// Deferred-mode segment files: "<offsetMs>-<index>.m4a" must round-trip
@@ -23,5 +24,107 @@ final class PendingAudioTests: XCTestCase {
     func testStrandedSegmentsEmptyDir() {
         let segs = PendingAudioWriter.strandedSegments(meetingId: UUID())
         XCTAssertTrue(segs.isEmpty)
+    }
+
+    /// The meeting item and its pending-audio dir share the recorder's
+    /// meetingId, so launch recovery merges leftover segments into THAT
+    /// item — never a second meeting — and removes the dir only after the
+    /// write lands.
+    @MainActor
+    func testRecoveryMergesIntoExistingItem() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let env = AppEnvironment(testBaseDirectory: base)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let meetingId = UUID()
+        let now = Date()
+        let item = Item(id: meetingId, createdAt: now, updatedAt: now,
+                        deletedAt: nil, deviceId: "dev", source: .meeting,
+                        kind: .meeting, title: "Standup", summary: "",
+                        rawText: "[0:00] opening words", language: nil,
+                        status: .captured, contentHash: nil, duplicateOf: nil)
+        try await env.repo.insert(item, attachments: [])
+        let dir = PendingAudioWriter.pendingDirectory(meetingId: meetingId)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data().write(to: dir.appendingPathComponent("30000-0.m4a"))
+
+        await MeetingSession.recoverPendingMeetings(env: env) { f in
+            [MeetingSegment(seconds: Int(f.offsetSeconds), text: "recovered tail")]
+        }
+
+        let meetings = (try? env.repo.meetingItems()) ?? []
+        XCTAssertEqual(meetings.count, 1, "recovery merges, never duplicates")
+        XCTAssertEqual(meetings.first?.rawText,
+                       "[0:00] opening words\n[0:30] recovered tail")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path),
+                       "dir removed once the merge landed")
+    }
+
+    /// Everything failing to transcribe leaves the dir and claims the item
+    /// for the DeferredTranscriber via the pending marker.
+    @MainActor
+    func testRecoveryFailedSegmentsKeepAudioAndMarkPending() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let env = AppEnvironment(testBaseDirectory: base)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let meetingId = UUID()
+        let now = Date()
+        let item = Item(id: meetingId, createdAt: now, updatedAt: now,
+                        deletedAt: nil, deviceId: "dev", source: .meeting,
+                        kind: .meeting, title: "t", summary: "",
+                        rawText: "[0:00] words", language: nil,
+                        status: .captured, contentHash: nil, duplicateOf: nil)
+        try await env.repo.insert(item, attachments: [])
+        let dir = PendingAudioWriter.pendingDirectory(meetingId: meetingId)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("30000-0.m4a")
+        try Data().write(to: file)
+
+        await MeetingSession.recoverPendingMeetings(env: env) { _ in nil }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path),
+                      "failed audio is never dropped")
+        let fields = (try? env.repo.fields(itemId: meetingId)) ?? []
+        XCTAssertTrue(MeetingItem.hasTranscriptionPending(fields))
+    }
+
+    /// An item already carrying `transcription.pending` is owned by the
+    /// DeferredTranscriber (cloud first) — recovery leaves it and its
+    /// segment files completely untouched.
+    @MainActor
+    func testRecoverySkipsMarkedItem() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let env = AppEnvironment(testBaseDirectory: base)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let meetingId = UUID()
+        let now = Date()
+        let item = Item(id: meetingId, createdAt: now, updatedAt: now,
+                        deletedAt: nil, deviceId: "dev", source: .meeting,
+                        kind: .meeting, title: "t", summary: "",
+                        rawText: "[0:00] words", language: nil,
+                        status: .captured, contentHash: nil, duplicateOf: nil)
+        try await env.repo.insert(item, attachments: [])
+        MeetingSession.setTranscriptionPending(env: env, itemId: meetingId,
+                                               pending: true)
+        let dir = PendingAudioWriter.pendingDirectory(meetingId: meetingId)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("30000-0.m4a")
+        try Data().write(to: file)
+
+        var transcribed = false
+        await MeetingSession.recoverPendingMeetings(env: env) { _ in
+            transcribed = true
+            return [MeetingSegment(seconds: 30, text: "should not land")]
+        }
+
+        XCTAssertFalse(transcribed, "marked items are skipped wholesale")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path),
+                      "files stay for the DeferredTranscriber")
+        XCTAssertEqual((try? env.repo.item(id: meetingId))??.rawText,
+                       "[0:00] words")
+        XCTAssertTrue(MeetingItem.hasTranscriptionPending(
+            (try? env.repo.fields(itemId: meetingId)) ?? []))
     }
 }

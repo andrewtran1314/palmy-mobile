@@ -335,6 +335,58 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(busyJobs, 1)
     }
 
+    /// transcription.pending items are owned by the DeferredTranscriber —
+    /// the orphan requeue must not touch them and a stray extract job
+    /// retires without settling or summarizing.
+    func testPendingTranscriptionSkipsRequeueAndSettle() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(stubResult())]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+
+        // Pending + empty transcript: no settle, no job.
+        let pendingEmpty = makeMeeting(rawText: "  ")
+        try await repo.insert(pendingEmpty, attachments: [])
+        // Pending + partial transcript: no premature summarize.
+        let pendingPartial = makeMeeting(rawText: "[0:01] partial words")
+        try await repo.insert(pendingPartial, attachments: [])
+        for item in [pendingEmpty, pendingPartial] {
+            try await repo.setFields(itemId: item.id, [
+                ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
+                               deletedAt: nil, deviceId: "dev",
+                               itemId: item.id,
+                               key: MeetingItem.transcriptionPendingKey,
+                               value: "1", valueType: .text, confidence: 1,
+                               origin: .user),
+            ])
+        }
+        // Control: a normal orphan still requeues.
+        let orphan = makeMeeting(rawText: "[0:01] real transcript")
+        try await repo.insert(orphan, attachments: [])
+
+        let count = try await queue.requeueOrphanedMeetingSummaries()
+        XCTAssertEqual(count, 1, "only the unmarked orphan is touched")
+        for item in [pendingEmpty, pendingPartial] {
+            let saved = try await repo.item(id: item.id)
+            XCTAssertEqual(saved?.summary, "")
+            let jobs = try await repo.db.queue.read { db in
+                try AIJob.filter(Column("itemId") == item.id).fetchCount(db)
+            }
+            XCTAssertEqual(jobs, 0)
+        }
+
+        // A stray job on a pending item retires without an AI call or settle.
+        try await queue.enqueueExtract(itemId: pendingPartial.id)
+        try await queue.enqueueExtract(itemId: pendingEmpty.id)
+        await queue.drain()
+        XCTAssertEqual(provider.calls, 1,
+                       "only the unmarked orphan's job reaches the provider")
+        let emptySaved = try await repo.item(id: pendingEmpty.id)
+        XCTAssertEqual(emptySaved?.summary, "",
+                       "pending audio owns the item — no 'No speech recorded'")
+        let job = try await jobFor(itemId: pendingPartial.id, repo: repo)
+        XCTAssertEqual(job.state, .done)
+    }
+
     private func jobFor(itemId: UUID, repo: ItemRepository) async throws -> AIJob {
         try await repo.db.queue.read { db in
             try AIJob.filter(Column("itemId") == itemId).fetchOne(db)!

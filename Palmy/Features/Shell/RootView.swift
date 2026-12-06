@@ -269,7 +269,11 @@ struct RootView: View {
             // Meetings orphaned by a killed app: re-read empty summaries,
             // then finalize any pending-audio left mid-recording.
             try? await env.queue.requeueOrphanedMeetingSummaries()
-            await MeetingSession.recoverPendingMeetings(env: env)
+            await MeetingSession.recoverPendingMeetings(
+                env: env, excluding: meetingSession.recorder?.meetingId)
+            // Then anything still marked transcription.pending.
+            await env.deferredTranscriber.run()
+            env.scheduleTranscriptionTaskIfPending()
             await env.queue.drain()
             if !didRunLaunchTasks {
                 didRunLaunchTasks = true

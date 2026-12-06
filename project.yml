@@ -68,6 +68,7 @@ targets:
           - BeVietnamPro-Bold.ttf
         BGTaskSchedulerPermittedIdentifiers:
           - com.palmy.app.refresh
+          - com.palmy.app.transcribe
         NSCameraUsageDescription: Palmy needs the camera to scan bills and documents.
         NSMicrophoneUsageDescription: Palmy needs the microphone to hear your notes and reminders.
         NSSpeechRecognitionUsageDescription: Palmy turns what you say into notes and reminders, on your phone.

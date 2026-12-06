@@ -17,6 +17,18 @@ struct PalmyApp: App {
                 task.setTaskCompleted(success: true)
             }
         }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.palmy.app.transcribe",
+                                        using: nil) { task in
+            // Deferred meeting audio — binds the cached user's store like
+            // the refresh task; expiry cancels the run cleanly.
+            let env = AppEnvironment()
+            let handle = Task { await env.deferredTranscriber.run() }
+            task.expirationHandler = { handle.cancel() }
+            Task {
+                await handle.value
+                task.setTaskCompleted(success: !handle.isCancelled)
+            }
+        }
     }
 
     var body: some Scene {
@@ -31,6 +43,10 @@ struct PalmyApp: App {
                     Task { await env.rescheduleNotifications() }
                     ingestInbox()
                     Task { await env.sceneBecameActive() }
+                }
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIScene.didEnterBackgroundNotification)) { _ in
+                    env.scheduleTranscriptionTaskIfPending()
                 }
                 .onAppear {
                     ingestInbox()

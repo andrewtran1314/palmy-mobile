@@ -99,6 +99,7 @@ struct NotetakerView: View {
         .onChange(of: session.presented) { _, presented in
             if !presented { reload() }
         }
+        .onChange(of: session.savedCount) { _, _ in reload() }
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyOpenMeeting") {
@@ -286,6 +287,11 @@ struct NotetakerView: View {
     private func firstSummaryLine(_ item: Item) -> String {
         let s = item.summary.split(separator: "\n").first.map(String.init) ?? ""
         if !s.isEmpty { return s }
+        if MeetingItem.hasTranscriptionPending(fieldsByItem[item.id] ?? []) {
+            return env.isOnline && !env.meetingsForcedOffline
+                ? String(localized: "Transcribing…")
+                : String(localized: "Transcribing when you're back online…")
+        }
         if item.status == .failed {
             return String(localized: "Couldn't summarize")
         }

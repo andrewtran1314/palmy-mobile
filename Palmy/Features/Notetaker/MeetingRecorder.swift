@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import PalmyCore
+import Speech
 
 /// Long-form meeting recording on Apple on-device speech. Chains
 /// AppleSpeechEngine takes, splits the transcript into `[mm:ss]` segments,
@@ -70,8 +71,46 @@ final class MeetingRecorder {
     /// True while batch transcription is catching up (RecordingView hint).
     private(set) var catchingUp = false
     private var drainTask: Task<Void, Never>?
-    /// Stable per-recording id — names the pending-audio directory.
-    private let meetingId = UUID()
+    /// Stable per-recording id — names the pending-audio directory AND the
+    /// meeting item, so a stopped recording and later recovery/deferred
+    /// transcription all converge on one row.
+    let meetingId = UUID()
+    /// Reachability probe — set by MeetingSession; drives deferred mode.
+    var isOnline: (() -> Bool)?
+    #if DEBUG
+    /// `-PalmyForceOfflineMeeting` — writer-only mode regardless of
+    /// connectivity/recognizer, for tests and screenshots.
+    private let forceOffline =
+        ProcessInfo.processInfo.arguments.contains("-PalmyForceOfflineMeeting")
+    #else
+    private let forceOffline = false
+    #endif
+    /// Whether Apple could do on-device recognition for this locale —
+    /// without it, being offline means no live recognition at all.
+    private var onDeviceChecked = false
+    private var onDeviceCapable = false
+
+    /// RecordingView hint state — tracked mirror of `deferredOffline`,
+    /// refreshed on mode transitions (the predicate itself isn't observed).
+    private(set) var offlineHint = false
+
+    /// Writer-only mode: offline with no on-device recognition for this
+    /// locale (or the DEBUG force flag) — audio buffers to segment files
+    /// and the network transcribes them later.
+    var deferredOffline: Bool {
+        if forceOffline { return true }
+        guard !(isOnline?() ?? true) else { return false }
+        if !onDeviceChecked {
+            onDeviceCapable = SFSpeechRecognizer(locale: locale)?
+                .supportsOnDeviceRecognition ?? false
+            onDeviceChecked = true
+        }
+        return !onDeviceCapable
+    }
+
+    /// Segment files still waiting to be transcribed — set on stop to mark
+    /// the item `transcription.pending`.
+    var hasPendingAudio: Bool { !pendingFiles.isEmpty }
 
     private var deferred: Bool { writer != nil }
     private var tick: Timer?
@@ -147,7 +186,12 @@ final class MeetingRecorder {
         #endif
         // Recover segments stranded by a previous run's crash.
         pendingFiles += PendingAudioWriter.strandedSegments(meetingId: meetingId)
-        if fakeWords == nil { startEngine() }
+        if deferredOffline {
+            startWriter()
+        } else if fakeWords == nil {
+            startEngine()
+        }
+        offlineHint = deferredOffline
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.onTick()
         }
@@ -208,19 +252,72 @@ final class MeetingRecorder {
         viewState.elapsed = elapsed
     }
 
+    /// Connectivity change while recording (session polls it once a
+    /// second): offline with no on-device recognition switches live
+    /// recognition to the segment writer; coming back online while visible
+    /// resumes live recognition and drains what was buffered.
+    func updateConnectivity() {
+        guard phase == .recording else { return }
+        if deferredOffline {
+            if writer == nil, engine != nil {
+                foldUtterances()
+                engine?.stop()
+                engine = nil
+                liveLine = ""
+                startWriter()
+            }
+        } else if writer != nil, visible {
+            switchToLive()
+        }
+        offlineHint = deferredOffline
+        drainPending()
+    }
+
+    /// Stop the writer and resume live recognition from the current
+    /// meeting timestamp; buffered files go through batch transcription.
+    private func switchToLive() {
+        stopWriter()
+        guard fakeWords == nil else { return }
+        takeBaseSeconds = elapsed
+        emittedInTake = 0
+        lastUtteranceAt = Date()
+        startEngine()
+    }
+
+    private func startWriter() {
+        #if DEBUG
+        if forceOffline {
+            // No real mic needed for tests/screenshots: write one empty
+            // segment file now so the deferred → pending flow is real.
+            let dir = PendingAudioWriter.pendingDirectory(meetingId: meetingId)
+            try? FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent(
+                "\(Int(elapsed * 1000))-offline.m4a")
+            FileManager.default.createFile(atPath: url.path, contents: Data())
+            pendingFiles.append(.init(url: url, offsetSeconds: elapsed))
+            writer = PendingAudioWriter(meetingId: meetingId) // marker only
+            return
+        }
+        #endif
+        let w = PendingAudioWriter(meetingId: meetingId)
+        w.isMuted = muted
+        w.start(baseSeconds: elapsed)
+        writer = w
+    }
+
+    private func stopWriter() {
+        guard let w = writer else { return }
+        writer = nil
+        pendingFiles += w.stop()
+    }
+
     /// Catch-up when the screen reappears after being minimized: stop the
     /// audio writer, resume live recognition from the current timestamp and
     /// batch-transcribe what was buffered in the background.
     func becameVisible() {
-        if phase == .recording, let w = writer {
-            writer = nil
-            pendingFiles += w.stop()
-            if fakeWords == nil {
-                takeBaseSeconds = elapsed
-                emittedInTake = 0
-                lastUtteranceAt = Date()
-                startEngine()
-            }
+        if phase == .recording, writer != nil, !deferredOffline {
+            switchToLive()
         }
         drainPending()
         viewState.levels = levels
@@ -236,16 +333,15 @@ final class MeetingRecorder {
         engine?.stop()
         engine = nil
         liveLine = ""
-        let w = PendingAudioWriter(meetingId: meetingId)
-        w.isMuted = muted
-        w.start(baseSeconds: elapsed)
-        writer = w
+        startWriter()
     }
 
     /// Sequential off-main transcription of buffered segments; files are
-    /// deleted as they succeed. Appends finish in recording order.
+    /// deleted as they succeed. Appends finish in recording order. Skipped
+    /// while deferred — offline there's nobody to transcribe with, and the
+    /// files keep their `transcription.pending` claim on the saved item.
     private func drainPending() {
-        guard drainTask == nil, !pendingFiles.isEmpty else { return }
+        guard drainTask == nil, !pendingFiles.isEmpty, !deferredOffline else { return }
         let files = pendingFiles
         pendingFiles = []
         catchingUp = true
@@ -300,13 +396,13 @@ final class MeetingRecorder {
             }
         }
         guard phase == .recording else { return }
-        if deferred {
+        if fakeWords != nil {
+            fakeTick()
+        } else if deferred {
             // Cheap path only: RMS for the LA dot; speech above noise counts
             // as activity for the silence auto-stop.
             level = writer?.level ?? 0
             if level > 0.08 { lastTextChangeAt = Date() }
-        } else if fakeWords != nil {
-            fakeTick()
         } else {
             let utts = currentUtterances()
             var changed = false
@@ -347,10 +443,7 @@ final class MeetingRecorder {
         elapsed = accumulated
         engine?.stop()
         engine = nil
-        if let w = writer {
-            writer = nil
-            pendingFiles += w.stop()
-        }
+        stopWriter()
         liveLine = ""
         level = 0
         if visible { mirrorTranscript() }
@@ -364,17 +457,17 @@ final class MeetingRecorder {
         emittedInTake = 0
         lastUtteranceAt = Date()
         phase = .recording
-        if fakeWords == nil {
+        if deferredOffline {
+            startWriter()
+        } else if fakeWords == nil {
             if visible {
                 startEngine()
             } else {
                 // Resumed while minimized: stay in deferred mode.
-                let w = PendingAudioWriter(meetingId: meetingId)
-                w.isMuted = muted
-                w.start(baseSeconds: elapsed)
-                writer = w
+                startWriter()
             }
         }
+        offlineHint = deferredOffline
     }
 
     func toggleMute() {
@@ -391,15 +484,13 @@ final class MeetingRecorder {
         elapsed = accumulated
         engine?.stop()
         engine = nil
-        if let w = writer {
-            writer = nil
-            pendingFiles += w.stop()
-        }
+        stopWriter()
         tick?.invalidate(); tick = nil
         levelTick?.invalidate(); levelTick = nil
         liveLine = ""
         level = 0
         levels = Array(repeating: 0, count: 24)
+        offlineHint = false
         phase = .stopped
     }
 

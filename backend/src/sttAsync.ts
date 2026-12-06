@@ -1,0 +1,195 @@
+/// Deferred meeting transcription over Soniox's async file API:
+///   POST /v1/stt/async        — raw m4a bytes → {jobId}
+///   POST /v1/stt/async/status — {jobId} → queued|processing|done|error
+/// The app records meetings while offline into AAC segments and uploads
+/// them here when the network returns; Apple on-device recognition is the
+/// client-side fallback when STT is unconfigured or over quota.
+
+import { jsonError } from "./auth";
+import {
+  addUsage,
+  quotaError,
+  voiceExceeded,
+  type UsageGate,
+} from "./usage";
+
+export const MAX_STT_BYTES = 25 * 1024 * 1024;
+const SONIOX_BASE = "https://api.soniox.com";
+const SONIOX_MODEL = "stt-async-v6";
+/// New utterance when consecutive tokens pause this long (seconds).
+const UTTERANCE_GAP_S = 1.0;
+const SENTENCE_END = /[.?!。？！]$/;
+
+export interface SttDeps {
+  env: Env;
+  fetch: typeof fetch;
+}
+
+interface SonioxToken {
+  text?: string;
+  start_ms?: number;
+  end_ms?: number;
+}
+
+/// jobId packs the transcription + uploaded file ids so the status call
+/// can clean up the file without a lookup table.
+function packJobId(transcriptionId: string, fileId: string): string {
+  return `${transcriptionId}:${fileId}`;
+}
+
+function unpackJobId(jobId: string): { trId: string; fileId: string } | null {
+  const i = jobId.indexOf(":");
+  if (i <= 0 || i === jobId.length - 1) return null;
+  return { trId: jobId.slice(0, i), fileId: jobId.slice(i + 1) };
+}
+
+async function sonioxDelete(deps: SttDeps, path: string): Promise<void> {
+  try {
+    await deps.fetch(`${SONIOX_BASE}${path}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${deps.env.SONIOX_API_KEY}` },
+    });
+  } catch {
+    // best-effort cleanup
+  }
+}
+
+export async function sttAsync(request: Request, deps: SttDeps,
+                               gate: UsageGate | null): Promise<Response> {
+  if (!deps.env.SONIOX_API_KEY) return jsonError(503, "stt_not_configured");
+  // Refuse new voice work once the weekly voice limit is reached.
+  if (gate && (await voiceExceeded(gate))) {
+    return quotaError("voice", gate.info.resetsAt);
+  }
+  const len = Number(request.headers.get("content-length") ?? 0);
+  if (len > MAX_STT_BYTES) return jsonError(413, "file_too_large");
+  if (!request.body) return jsonError(400, "missing_body");
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length > MAX_STT_BYTES) return jsonError(413, "file_too_large");
+  if (!bytes.length) return jsonError(400, "missing_body");
+
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: "audio/mp4" }), "segment.m4a");
+  const up = await deps.fetch(`${SONIOX_BASE}/v1/files`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${deps.env.SONIOX_API_KEY}` },
+    body: form,
+  });
+  if (!up.ok) return jsonError(502, "stt_upstream_error");
+  const uploaded = (await up.json().catch(() => null)) as { id?: string } | null;
+  if (!uploaded?.id) return jsonError(502, "stt_upstream_error");
+
+  const language = request.headers.get("x-language")?.trim();
+  const body: Record<string, unknown> = { model: SONIOX_MODEL, file_id: uploaded.id };
+  if (language) body.language_hints = [language];
+  const created = await deps.fetch(`${SONIOX_BASE}/v1/transcriptions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${deps.env.SONIOX_API_KEY}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!created.ok) {
+    await sonioxDelete(deps, `/v1/files/${uploaded.id}`);
+    return jsonError(502, "stt_upstream_error");
+  }
+  const tr = (await created.json().catch(() => null)) as { id?: string } | null;
+  if (!tr?.id) {
+    await sonioxDelete(deps, `/v1/files/${uploaded.id}`);
+    return jsonError(502, "stt_upstream_error");
+  }
+  return Response.json({ jobId: packJobId(tr.id, uploaded.id) });
+}
+
+/// Soniox tokens → utterance lines: a new line on a >=1s pause or
+/// sentence-ending punctuation. `start` is seconds inside the file.
+export function tokensToSegments(tokens: SonioxToken[]):
+  { start: number; text: string }[] {
+  const out: { start: number; text: string }[] = [];
+  let text = "";
+  let start = 0;
+  let prevEnd: number | null = null;
+  // Soniox token text carries its own leading spaces (sub-word pieces have
+  // none) — join raw, exactly like the realtime engine does.
+  for (const t of tokens) {
+    const raw = t.text ?? "";
+    if (!raw.trim()) {
+      if (text) text += raw;
+      continue;
+    }
+    const tStart = (t.start_ms ?? 0) / 1000;
+    const tEnd = (t.end_ms ?? t.start_ms ?? 0) / 1000;
+    const gapBreak = prevEnd !== null && tStart - prevEnd >= UTTERANCE_GAP_S;
+    const punctBreak = SENTENCE_END.test(text.trimEnd());
+    if ((gapBreak || punctBreak) && text.trim()) {
+      out.push({ start: Math.floor(start), text: text.trim() });
+      text = "";
+    }
+    if (!text.trim()) {
+      start = tStart;
+      text = raw.trimStart();
+    } else {
+      text += raw;
+    }
+    prevEnd = tEnd;
+  }
+  if (text.trim()) out.push({ start: Math.floor(start), text: text.trim() });
+  return out;
+}
+
+export async function sttAsyncStatus(request: Request, deps: SttDeps,
+                                     gate: UsageGate | null): Promise<Response> {
+  if (!deps.env.SONIOX_API_KEY) return jsonError(503, "stt_not_configured");
+  let body: { jobId?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, "invalid_json_body");
+  }
+  const ids = typeof body.jobId === "string" ? unpackJobId(body.jobId) : null;
+  if (!ids) return jsonError(400, "invalid_job_id");
+
+  const res = await deps.fetch(`${SONIOX_BASE}/v1/transcriptions/${ids.trId}`, {
+    headers: { authorization: `Bearer ${deps.env.SONIOX_API_KEY}` },
+  });
+  if (!res.ok) return jsonError(502, "stt_upstream_error");
+  const data = (await res.json().catch(() => null)) as
+    | { status?: string; error_message?: string }
+    | null;
+  const status = data?.status;
+  if (status === "queued" || status === "processing") {
+    return Response.json({ status });
+  }
+  if (status !== "completed") {
+    await sonioxDelete(deps, `/v1/transcriptions/${ids.trId}`);
+    await sonioxDelete(deps, `/v1/files/${ids.fileId}`);
+    return Response.json({ status: "error" });
+  }
+
+  const tr = await deps.fetch(
+    `${SONIOX_BASE}/v1/transcriptions/${ids.trId}/transcript`,
+    { headers: { authorization: `Bearer ${deps.env.SONIOX_API_KEY}` } }
+  );
+  if (!tr.ok) {
+    return jsonError(502, "stt_upstream_error");
+  }
+  const payload = (await tr.json().catch(() => null)) as
+    | { tokens?: SonioxToken[] }
+    | null;
+  const tokens = payload?.tokens ?? [];
+  const segments = tokensToSegments(tokens);
+
+  // Charge voice seconds once the transcript exists — audio duration from
+  // the last token's end timestamp.
+  const lastEnd = tokens.reduce(
+    (m, t) => Math.max(m, (t.end_ms ?? 0) / 1000), 0);
+  const seconds = Math.ceil(lastEnd);
+  if (gate && seconds > 0) {
+    await addUsage(gate.env, gate.subject.subject, gate.info.week, 0, 0, seconds);
+  }
+
+  await sonioxDelete(deps, `/v1/transcriptions/${ids.trId}`);
+  await sonioxDelete(deps, `/v1/files/${ids.fileId}`);
+  return Response.json({ status: "done", segments });
+}

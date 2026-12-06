@@ -82,6 +82,15 @@ public actor AIJobQueue {
             return
         }
 
+        // Deferred transcription still owns this meeting — never settle or
+        // summarize a partial transcript. A stray job just retires.
+        if item.source == .meeting,
+           (try? await hasTranscriptionPending(itemId: item.id)) == true {
+            job.state = .done
+            try? await update(job)
+            return
+        }
+
         // A meeting with no speech can never produce a summary — settle it
         // instead of spending an AI call (and never leave it "reading").
         if item.source == .meeting
@@ -271,6 +280,11 @@ public actor AIJobQueue {
                         .filter(Column("itemId") == item.id
                                 && Column("deletedAt") == nil)
                         .fetchCount(db)) == 0
+                        && (try? ExtractedField
+                            .filter(Column("itemId") == item.id
+                                    && Column("key") == MeetingItem.transcriptionPendingKey
+                                    && Column("deletedAt") == nil)
+                            .fetchCount(db)) == 0
                 }
         }
         for item in orphans {
@@ -286,6 +300,18 @@ public actor AIJobQueue {
             }
         }
         return orphans.count
+    }
+
+    /// Hidden `transcription.pending` marker — deferred transcription
+    /// still owns the item; nothing else may settle or summarize it.
+    private func hasTranscriptionPending(itemId: UUID) async throws -> Bool {
+        try await repo.db.queue.read { db in
+            try ExtractedField
+                .filter(Column("itemId") == itemId
+                        && Column("key") == MeetingItem.transcriptionPendingKey
+                        && Column("deletedAt") == nil)
+                .fetchCount(db) > 0
+        }
     }
 
     /// The last error of the item's newest live job — the UI maps

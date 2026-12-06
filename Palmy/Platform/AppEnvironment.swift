@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import Network
 import PalmyCore
@@ -13,6 +14,8 @@ public final class AppEnvironment {
     public private(set) var db: PalmyDatabase!
     public private(set) var repo: ItemRepository!
     public private(set) var queue: AIJobQueue!
+    /// Deferred meeting-segment transcription; rebound with the store.
+    private(set) var deferredTranscriber: DeferredTranscriber!
     public private(set) var capture: CaptureService!
     public let extraction: ProxyExtractionProvider
     public let ocr: OCRRouter
@@ -198,7 +201,11 @@ public final class AppEnvironment {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
-            Task { @MainActor in self?.isOnline = online }
+            Task { @MainActor in
+                self?.isOnline = online
+                // Connectivity restored — finish deferred meeting audio.
+                if online { self?.runDeferredTranscription() }
+            }
         }
         monitor.start(queue: DispatchQueue(label: "palmy.net"))
         pathMonitor = monitor
@@ -263,6 +270,10 @@ public final class AppEnvironment {
             reloadIndex: { [index] in
                 try? await index.reload(repo: repo)
             })
+
+        deferredTranscriber = DeferredTranscriber(
+            db: db, repo: repo, queue: queue, extraction: extraction,
+            deviceId: deviceId, localeId: { AppPrefs.dictationLocale })
 
         AccountStore.current = dir
         storeAccountId = accountId
@@ -618,6 +629,46 @@ public final class AppEnvironment {
     public func sceneBecameActive() {
         advanceSubscriptions()
         if syncEngine != nil { scheduleSync(after: 0.5) }
+        runDeferredTranscription()
+    }
+
+    #if DEBUG
+    /// `-PalmyForceOfflineMeeting` — meeting rows/hints show the offline
+    /// pending copy and deferred transcription stays parked (deterministic
+    /// UI tests + screenshots).
+    public var meetingsForcedOffline: Bool {
+        ProcessInfo.processInfo.arguments.contains("-PalmyForceOfflineMeeting")
+    }
+    #else
+    public let meetingsForcedOffline = false
+    #endif
+
+    /// Transcribes segments left in pending-audio/ (offline meetings),
+    /// then re-arms the BG task while work remains. Called on launch after
+    /// recovery, on connectivity restore, and on foreground.
+    @MainActor
+    public func runDeferredTranscription() {
+        guard !meetingsForcedOffline else { return }
+        Task {
+            await deferredTranscriber.run()
+            scheduleTranscriptionTaskIfPending()
+        }
+    }
+
+    /// Arm `com.palmy.app.transcribe` while pending markers exist — the
+    /// BG request needs the network, so offline meetings get finished
+    /// without burning battery on retries.
+    public func scheduleTranscriptionTaskIfPending() {
+        let pending = (try? db.queue.read { d in
+            try ExtractedField
+                .filter(Column("key") == MeetingItem.transcriptionPendingKey
+                        && Column("deletedAt") == nil)
+                .fetchCount(d)
+        }) ?? 0
+        guard pending > 0 else { return }
+        let req = BGProcessingTaskRequest(identifier: "com.palmy.app.transcribe")
+        req.requiresNetworkConnectivity = true
+        try? BGTaskScheduler.shared.submit(req)
     }
 
     /// Auto-advance renewals + rebuild subscription reminder rows. Cheap;

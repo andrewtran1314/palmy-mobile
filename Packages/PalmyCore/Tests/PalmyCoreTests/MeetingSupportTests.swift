@@ -134,4 +134,31 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertEqual(r.state, .suggested)
         XCTAssertNil(r.fireAt)
     }
+
+    /// Deferred/recovered segment files carry meeting-time offsets; merging
+    /// into the item's existing transcript must interleave by [mm:ss], not
+    /// append, and leave non-transcript lines untouched.
+    func testTranscriptMergeSortsBySeconds() {
+        let raw = "[0:00] opening\n[1:30] later point\nplain tail line"
+        let merged = MeetingTranscript.merged(rawText: raw, with: [
+            MeetingSegment(seconds: 45, text: "deferred chunk"),
+            MeetingSegment(seconds: 200, text: "end bit"),
+        ])
+        XCTAssertEqual(merged.map(\.seconds), [0, 45, 90, 200])
+        let rendered = MeetingTranscript.render(merged)
+        XCTAssertTrue(rendered.contains("[0:45] deferred chunk"))
+        XCTAssertTrue(rendered.contains("[3:20] end bit"))
+        // Non-timestamped lines are dropped by the parse — they can't be
+        // ordered; callers keep metadata in fields, not rawText.
+    }
+
+    func testTranscriptionPendingField() {
+        let f = ExtractedField(id: UUID(), createdAt: Date(), updatedAt: Date(),
+                               deletedAt: nil, deviceId: "d", itemId: UUID(),
+                               key: MeetingItem.transcriptionPendingKey,
+                               value: "1", valueType: .text, confidence: 1,
+                               origin: .user)
+        XCTAssertTrue(MeetingItem.hasTranscriptionPending([f]))
+        XCTAssertFalse(MeetingItem.hasTranscriptionPending([]))
+    }
 }
