@@ -10,6 +10,7 @@ struct RecordingView: View {
     let title: String
     let onMinimize: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var confirmStop = false
 
     var body: some View {
@@ -45,6 +46,11 @@ struct RecordingView: View {
                                 .font(PalmyFont.body)
                                 .foregroundStyle(PalmyTheme.fgMuted)
                                 .id("live")
+                        }
+                        if recorder.catchingUp {
+                            Text("Catching up on the last minute…")
+                                .font(PalmyFont.footnote)
+                                .foregroundStyle(PalmyTheme.fgMuted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,7 +125,18 @@ struct RecordingView: View {
             recorder.becameVisible()
             if recorder.phase == .idle { recorder.start() }
         }
-        .onDisappear { recorder.visible = false }
+        .onDisappear {
+            recorder.visible = false
+            recorder.becameHidden()
+        }
+        // App backgrounded with the screen still up: same deferred path.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                recorder.becameVisible()
+            } else if phase == .background {
+                recorder.becameHidden()
+            }
+        }
         // Dismiss once the session saved the meeting (recorder torn down in
         // the session — this fires only while the cover is still up).
         .onChange(of: recorder.phase) { _, phase in

@@ -250,9 +250,21 @@ struct RootView: View {
             #if DEBUG
             // `-PalmyMinimizeMeeting` hides the recording screen ~4 s after
             // it appears so the pill / list row can be screenshotted.
+            if args.contains("-PalmyFrameAudit") {
+                FrameGapMonitor.shared.start()
+            }
             if args.contains("-PalmyMinimizeMeeting") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     meetingSession.presented = false
+                }
+            }
+            // `-PalmyMinimizeCycles` toggles the recording screen off/on
+            // three times to exercise deferred↔live transcript continuity.
+            if args.contains("-PalmyMinimizeCycles") {
+                for (delay, show) in [(4.0,false),(12.0,true),(16.0,false),(24.0,true),(28.0,false),(36.0,true)] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        meetingSession.presented = show
+                    }
                 }
             }
             #endif

@@ -233,24 +233,34 @@ final class LibraryViewModel {
                 var kc: [ItemKind: Int] = [:]
                 for item in items { kc[item.kind, default: 0] += 1 }
                 self.kindCounts = kc
-                var thumbs: [UUID: Data] = [:]
                 var pdfs = Set<UUID>()
+                var needThumbs: [Attachment] = []
                 for a in attachments {
                     if a.mime == "application/pdf" { pdfs.insert(a.itemId); continue }
-                    if a.pageIndex == 0, thumbs[a.itemId] == nil, let filesDir {
-                        // Prefer the stored thumbnail; downsample the original
-                        // via ImageIO so rows never hold full-res images.
-                        if let thumbURL = a.thumbURL(filesDir: filesDir),
-                           let data = try? Data(contentsOf: thumbURL) {
-                            thumbs[a.itemId] = data
-                        } else if let data = ImageCompressor.thumbnailData(
-                            at: a.fileURL(filesDir: filesDir), maxPixel: 192) {
-                            thumbs[a.itemId] = data
+                    if a.pageIndex == 0, thumbnails[a.itemId] == nil {
+                        needThumbs.append(a)
+                    }
+                }
+                self.pdfItemIds = pdfs
+                // Thumbnail bytes decode off main (disk + ImageIO) and merge
+                // into the cache — DB writes during recording never stall UI.
+                if !needThumbs.isEmpty, let filesDir {
+                    Task.detached(priority: .utility) { [weak self] in
+                        var thumbs: [UUID: Data] = [:]
+                        for a in needThumbs {
+                            if let thumbURL = a.thumbURL(filesDir: filesDir),
+                               let data = try? Data(contentsOf: thumbURL) {
+                                thumbs[a.itemId] = data
+                            } else if let data = ImageCompressor.thumbnailData(
+                                at: a.fileURL(filesDir: filesDir), maxPixel: 192) {
+                                thumbs[a.itemId] = data
+                            }
+                        }
+                        await MainActor.run {
+                            self?.thumbnails.merge(thumbs) { _, new in new }
                         }
                     }
                 }
-                self.thumbnails = thumbs
-                self.pdfItemIds = pdfs
                 self.applySearch()
             })
     }

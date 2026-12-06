@@ -62,6 +62,18 @@ final class MeetingRecorder {
     var maxLength: TimeInterval = TimeInterval(AppPrefs.notetakerMaxMinutes * 60)
 
     private var engine: AppleSpeechEngine?
+    /// Deferred mode: while hidden the live recognizer is fully off and the
+    /// tap only writes rotating AAC segments + an RMS value for the LA dot.
+    private var writer: PendingAudioWriter?
+    /// Finished segment files awaiting batch transcription.
+    private var pendingFiles: [PendingAudioWriter.SegmentFile] = []
+    /// True while batch transcription is catching up (RecordingView hint).
+    private(set) var catchingUp = false
+    private var drainTask: Task<Void, Never>?
+    /// Stable per-recording id — names the pending-audio directory.
+    private let meetingId = UUID()
+
+    private var deferred: Bool { writer != nil }
     private var tick: Timer?
     private var levelTick: Timer?
     private var lastTextChangeAt = Date()
@@ -133,6 +145,8 @@ final class MeetingRecorder {
             }
         }
         #endif
+        // Recover segments stranded by a previous run's crash.
+        pendingFiles += PendingAudioWriter.strandedSegments(meetingId: meetingId)
         if fakeWords == nil { startEngine() }
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.onTick()
@@ -141,6 +155,7 @@ final class MeetingRecorder {
             self?.sampleLevel()
         }
         if fakeWords != nil { fakeIndex = 0 }
+        drainPending()
     }
 
     private func startEngine() {
@@ -193,10 +208,82 @@ final class MeetingRecorder {
         viewState.elapsed = elapsed
     }
 
-    /// Catch-up when the screen reappears after being minimized.
+    /// Catch-up when the screen reappears after being minimized: stop the
+    /// audio writer, resume live recognition from the current timestamp and
+    /// batch-transcribe what was buffered in the background.
     func becameVisible() {
+        if phase == .recording, let w = writer {
+            writer = nil
+            pendingFiles += w.stop()
+            if fakeWords == nil {
+                takeBaseSeconds = elapsed
+                emittedInTake = 0
+                lastUtteranceAt = Date()
+                startEngine()
+            }
+        }
+        drainPending()
         viewState.levels = levels
         mirrorTranscript()
+    }
+
+    /// Adaptive transcription: with the screen hidden the live recognizer is
+    /// torn down and audio just buffers to segments — no SwiftUI publishes,
+    /// no speech callbacks, nothing on main except the 0.5 s tick.
+    func becameHidden() {
+        guard phase == .recording, writer == nil, fakeWords == nil else { return }
+        foldUtterances()
+        engine?.stop()
+        engine = nil
+        liveLine = ""
+        let w = PendingAudioWriter(meetingId: meetingId)
+        w.isMuted = muted
+        w.start(baseSeconds: elapsed)
+        writer = w
+    }
+
+    /// Sequential off-main transcription of buffered segments; files are
+    /// deleted as they succeed. Appends finish in recording order.
+    private func drainPending() {
+        guard drainTask == nil, !pendingFiles.isEmpty else { return }
+        let files = pendingFiles
+        pendingFiles = []
+        catchingUp = true
+        drainTask = Task { [weak self] in
+            guard let self else { return }
+            let tr = MeetingBatchTranscriber(locale: self.locale)
+            for f in files {
+                if Task.isCancelled { self.pendingFiles.append(f); continue }
+                if let segs = await tr.transcribe(f) {
+                    await MainActor.run {
+                        self.segments.append(contentsOf: segs)
+                        self.lastTextChangeAt = Date()
+                    }
+                } else {
+                    // Failed file goes back on the queue — never dropped.
+                    await MainActor.run { self.pendingFiles.append(f) }
+                }
+            }
+            await MainActor.run {
+                self.catchingUp = false
+                if self.visible { self.mirrorTranscript() }
+            }
+            self.drainTask = nil
+        }
+    }
+
+    /// Stop path: flush the writer and finish transcribing every buffered
+    /// segment before the item is saved. Awaited by MeetingSession.finish.
+    func drainPendingForStop() async {
+        if let w = writer {
+            writer = nil
+            pendingFiles += w.stop()
+        }
+        drainPending()
+        // Serially wait for the drain task to settle.
+        while catchingUp || drainTask != nil {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 
     private func onTick() {
@@ -213,7 +300,12 @@ final class MeetingRecorder {
             }
         }
         guard phase == .recording else { return }
-        if fakeWords != nil {
+        if deferred {
+            // Cheap path only: RMS for the LA dot; speech above noise counts
+            // as activity for the silence auto-stop.
+            level = writer?.level ?? 0
+            if level > 0.08 { lastTextChangeAt = Date() }
+        } else if fakeWords != nil {
             fakeTick()
         } else {
             let utts = currentUtterances()
@@ -255,6 +347,10 @@ final class MeetingRecorder {
         elapsed = accumulated
         engine?.stop()
         engine = nil
+        if let w = writer {
+            writer = nil
+            pendingFiles += w.stop()
+        }
         liveLine = ""
         level = 0
         if visible { mirrorTranscript() }
@@ -268,7 +364,17 @@ final class MeetingRecorder {
         emittedInTake = 0
         lastUtteranceAt = Date()
         phase = .recording
-        if fakeWords == nil { startEngine() }
+        if fakeWords == nil {
+            if visible {
+                startEngine()
+            } else {
+                // Resumed while minimized: stay in deferred mode.
+                let w = PendingAudioWriter(meetingId: meetingId)
+                w.isMuted = muted
+                w.start(baseSeconds: elapsed)
+                writer = w
+            }
+        }
     }
 
     func toggleMute() {
@@ -285,6 +391,10 @@ final class MeetingRecorder {
         elapsed = accumulated
         engine?.stop()
         engine = nil
+        if let w = writer {
+            writer = nil
+            pendingFiles += w.stop()
+        }
         tick?.invalidate(); tick = nil
         levelTick?.invalidate(); levelTick = nil
         liveLine = ""

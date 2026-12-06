@@ -10,11 +10,12 @@ import Foundation
 public enum MeetingCommands {
     public static let key = "palmy.meeting.command"
 
-    private static var defaults: UserDefaults? {
+    /// Cached — constructing the suite defaults each poll was per-tick I/O.
+    private static let defaults: UserDefaults? = {
         UserDefaults(suiteName: Bundle.main
             .object(forInfoDictionaryKey: "PalmyAppGroup") as? String
             ?? "group.com.palmy.app")
-    }
+    }()
 
     public static func send(_ command: String) {
         defaults?.set(command, forKey: key)

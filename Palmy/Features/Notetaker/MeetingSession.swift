@@ -54,7 +54,6 @@ final class MeetingSession {
             switch rec.phase {
             case .stopped:
                 activity.saving()
-                activity.finish(durationSeconds: Int(rec.elapsed), todoCount: 0)
                 finish(rec)
                 return
             default:
@@ -68,8 +67,15 @@ final class MeetingSession {
     }
 
     /// Stop → meeting item with the timestamped transcript + AI read.
+    /// Deferred segments flush first so nothing spoken while minimized is lost.
     private func finish(_ rec: MeetingRecorder) {
+        Task { await finishAsync(rec) }
+    }
+
+    private func finishAsync(_ rec: MeetingRecorder) async {
         guard let env else { return }
+        await rec.drainPendingForStop()
+        activity.finish(durationSeconds: Int(rec.elapsed), todoCount: 0)
         let now = env.now()
         let item = Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                         deviceId: env.deviceId, source: .meeting, kind: .meeting,
