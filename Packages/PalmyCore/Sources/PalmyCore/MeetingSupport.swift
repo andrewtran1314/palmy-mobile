@@ -425,6 +425,19 @@ public enum MeetingRetrieval {
             picked.append(w)
             chars += w.text.count
         }
+        // Generic questions ("what was this about?") share no words with
+        // the transcript — fill the remaining budget with windows in their
+        // original (chronological / meeting-list) order so the model always
+        // gets context instead of an empty request.
+        if picked.count < maxWindows {
+            var taken = Set(picked.map { "\($0.meetingId)\($0.start)" })
+            for w in candidates where !taken.contains("\(w.meetingId)\(w.start)") {
+                if picked.count >= maxWindows || chars + w.text.count > charCap { break }
+                picked.append(w)
+                taken.insert("\(w.meetingId)\(w.start)")
+                chars += w.text.count
+            }
+        }
         // Stable presentation: group by meeting, chronological inside.
         return picked.sorted {
             $0.meetingId.uuidString == $1.meetingId.uuidString

@@ -161,4 +161,21 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertTrue(MeetingItem.hasTranscriptionPending([f]))
         XCTAssertFalse(MeetingItem.hasTranscriptionPending([]))
     }
+
+    func testTopWindowsFallsBackWhenNoKeywordMatches() {
+        let id = UUID()
+        let windows = [(meetingId: id, start: 0, text: "[0:00] Alo alo, một hai ba"),
+                       (meetingId: id, start: 12, text: "[0:12] Nghe rõ không?")]
+        let picked = MeetingRetrieval.topWindows(windows, query: "Cuộc họp nói về gì?")
+        XCTAssertEqual(picked.map(\.start), [0, 12])
+    }
+
+    func testTopWindowsRanksMatchesFirstThenFills() {
+        let id = UUID()
+        let windows = [(meetingId: id, start: 0, text: "[0:00] hello"),
+                       (meetingId: id, start: 30, text: "[0:30] budget review"),
+                       (meetingId: id, start: 60, text: "[1:00] goodbye")]
+        let picked = MeetingRetrieval.topWindows(windows, query: "budget", maxWindows: 2)
+        XCTAssertEqual(picked.map(\.start), [0, 30])
+    }
 }
