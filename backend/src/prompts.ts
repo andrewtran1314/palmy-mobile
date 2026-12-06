@@ -114,7 +114,7 @@ Return only one JSON object, no prose, no code fences:
 - actionItems: every to-do or commitment — "X will do Y". text = what to do; owner = named person, else null; due = "YYYY-MM-DD" only when a date or weekday was said (resolve against meetingDate when given), else null. Always return the array; [] when nothing was assigned.
 - decisions: every decision the group reached, one per string. Always return the array; [] when nothing was decided.
 - Never invent attendees, decisions or dates.
-- LANGUAGE: write everything in the transcript's dominant language. Never translate. Keep names, numbers and technical terms verbatim. The "uiLocale" value in the request is the user's interface language only — it must NOT influence the output language.
+- LANGUAGE: write everything in the transcript's language. The request's "language" value, when present, is that language — follow it exactly (it comes from prior detection, more reliable than guessing on short transcripts). Never translate. Keep names, numbers and technical terms verbatim. The "uiLocale" value in the request is the user's interface language only — it must NOT influence the output language.
 - Tone: ${SUMMARY_TONES[tone]}.
 - Length: ${SUMMARY_LENGTHS[length]}
 

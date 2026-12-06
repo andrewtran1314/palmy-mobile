@@ -218,10 +218,12 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     /// style/tone/length. Counts as one AI use (402 → quotaExceeded).
     public func summarizeMeeting(transcript: String, style: String, tone: String,
                                  length: String, meetingDate: Date?,
-                                 uiLocale: Locale) async throws -> MeetingSummaryResult {
+                                 uiLocale: Locale,
+                                 language: String? = nil) async throws -> MeetingSummaryResult {
         var body: [String: Any] = ["transcript": transcript, "style": style,
                                    "tone": tone, "length": length,
                                    "uiLocale": uiLocale.identifier]
+        if let language, !language.isEmpty { body["language"] = language }
         if let meetingDate {
             body["meetingDate"] = meetingDate.formatted(.iso8601.year().month().day()
                 .dateSeparator(.dash))

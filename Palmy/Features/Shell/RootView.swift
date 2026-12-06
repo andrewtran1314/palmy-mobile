@@ -86,10 +86,7 @@ struct RootView: View {
                 .navigationDestination(item: $detailItemId) { id in
                     if let item = todayVM?.items.first(where: { $0.id == id })
                         ?? (try? env.repo.item(id: id)) ?? nil {
-                        ItemDetailView(viewModel: ItemDetailViewModel(item: item, db: env.db,
-                                                                      repo: env.repo,
-                                                                      filesDir: env.filesDir,
-                                                                      now: env.now))
+                        ItemRouter.destination(for: item, env: env)
                     }
                 }
                 .navigationDestination(item: $pushedScreen) { screen in

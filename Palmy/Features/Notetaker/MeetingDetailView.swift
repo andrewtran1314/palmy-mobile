@@ -1,4 +1,5 @@
 import MessageUI
+import NaturalLanguage
 import PalmyCore
 import SwiftUI
 
@@ -276,7 +277,8 @@ struct MeetingDetailView: View {
                 let result = try await env.extraction.summarizeMeeting(
                     transcript: transcript, style: style, tone: tone,
                     length: length, meetingDate: meetingDate,
-                    uiLocale: Locale.current)
+                    uiLocale: Locale.current,
+                    language: meetingLanguage(of: item))
                 styled = result
                 if let data = try? JSONEncoder().encode(result),
                    let json = String(data: data, encoding: .utf8) {
@@ -294,6 +296,19 @@ struct MeetingDetailView: View {
         guard let raw = fieldsValue("summary.\(id)"),
               let data = raw.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(MeetingSummaryResult.self, from: data)
+    }
+
+    /// The transcript's language: what the original extract detected, else
+    /// on-device recognition over the transcript, else the dictation
+    /// language it was recorded with. Short transcripts make the model guess
+    /// wrong without this anchor.
+    private func meetingLanguage(of item: Item) -> String? {
+        if let lang = item.language, !lang.isEmpty { return lang }
+        if let dom = NLLanguageRecognizer.dominantLanguage(for: item.rawText) {
+            return dom.rawValue
+        }
+        let dictation = AppPrefs.dictationLocale
+        return dictation.isEmpty ? nil : dictation
     }
 
     /// Replace-or-append one field on the item (setFields is wholesale).

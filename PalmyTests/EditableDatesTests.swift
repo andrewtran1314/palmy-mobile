@@ -110,6 +110,46 @@ final class EditableDatesTests: XCTestCase {
         XCTAssertEqual(vm.voiceDuration, "0:18")
     }
 
+    /// Meeting items carry generated summary blobs (summary.default,
+    /// summary.email, …), meeting/actionItem/decision fields and other
+    /// bookkeeping — none may leak into the Details card.
+    func testMeetingItemDisplayRowsHideInternalKeys() async throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        let item = Item(id: UUID(), createdAt: fixedNow, updatedAt: fixedNow,
+                        deletedAt: nil, deviceId: "dev", source: .meeting, kind: .meeting,
+                        title: "Standup", summary: "Quick sync",
+                        rawText: "[0:00] Hello",
+                        language: "en", status: .ready, contentHash: nil, duplicateOf: nil)
+        try repo.insert(item, attachments: [])
+        func mkField(_ key: String, _ value: String) -> ExtractedField {
+            ExtractedField(id: UUID(), createdAt: fixedNow, updatedAt: fixedNow,
+                           deletedAt: nil, deviceId: "dev", itemId: item.id,
+                           key: key, value: value, valueType: .text,
+                           confidence: 1, origin: .user)
+        }
+        try repo.setFields(itemId: item.id, [
+            mkField("summary.default", "{\"sections\":[]}"),
+            mkField("summary.email", "{\"sections\":[]}"),
+            mkField("summary.todo", "{\"actionItems\":[]}"),
+            mkField("summary.style", "default"),
+            mkField("actionItem", "{\"title\":\"Send deck\"}"),
+            mkField("decision", "Ship in January"),
+            mkField("meeting", "1"),
+            mkField("durationSeconds", "12"),
+            mkField("originalText", "[0:00] Hello"),
+            mkField("vendor", "Acme"),
+        ])
+        let vm = ItemDetailViewModel(item: item, db: db, repo: repo,
+                                   now: { [fixedNow] in fixedNow })
+        vm.start()
+        let deadline = Date().addingTimeInterval(5)
+        while vm.fieldRows.isEmpty && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(vm.displayRows.isEmpty)
+    }
+
     /// Editing a reminder's date writes the new fireAt and keeps it scheduled,
     /// so the next reschedule picks it up.
     @MainActor

@@ -388,7 +388,7 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
     : undefined;
   const out = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: meetingSummarySystem(style, tone, length) },
-    { role: "user", content: JSON.stringify({ transcript: notes, uiLocale: body.uiLocale ?? "en", meetingDate }) },
+    { role: "user", content: JSON.stringify({ transcript: notes, uiLocale: body.uiLocale ?? "en", language: typeof body.language === "string" && body.language ? body.language : undefined, meetingDate }) },
   ]) as Record<string, unknown> | null;
   if (!isObj(out) || !Array.isArray(out.sections)) {
     return jsonError(502, "invalid_model_output");

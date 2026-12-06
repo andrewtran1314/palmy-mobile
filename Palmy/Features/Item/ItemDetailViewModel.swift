@@ -70,13 +70,20 @@ final class ItemDetailViewModel {
 
     /// Keys the app writes for its own bookkeeping — never rendered as rows.
     static let internalKeys: Set<String> = ["durationSeconds", "originalText",
-                                           "userEdited", "dismissedTags", "recurring"]
+                                           "userEdited", "dismissedTags", "recurring",
+                                           "actionItem", "decision", "meeting"]
+
+    /// Prefix-based rule: generated blobs ("summary.default", "summary.todo"…)
+    /// are data caches, not display fields.
+    static func isInternalKey(_ key: String) -> Bool {
+        key.hasPrefix("summary.") || internalKeys.contains(key)
+    }
 
     /// Rows shown in the card — the amount and vendor already appear in the header.
     var displayRows: [(field: ExtractedField, needsCheck: Bool)] {
         fieldRows.filter {
             $0.field.key != "amount" && $0.field.key != "vendor"
-                && !Self.internalKeys.contains($0.field.key)
+                && !Self.isInternalKey($0.field.key)
         }
     }
 
