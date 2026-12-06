@@ -116,8 +116,21 @@ struct AccountGateView: View {
             } catch let e as ASAuthorizationError where e.code == .canceled {
                 // user dismissed the sheet — quiet
             } catch {
-                errorText = (error as? AppEnvironment.SignInError)?.errorDescription
-                    ?? String(localized: "Sign-in failed — try again.")
+                #if DEBUG
+                let code = (error as? ASAuthorizationError)?.code.rawValue
+                print("[signin] apple failed: \(code.map(String.init) ?? "-") \(error)")
+                #endif
+                if let urlError = error as? URLError {
+                    errorText = urlError.networkUnavailableReason != nil
+                        ? String(localized: "No connection — try again when you're back online.")
+                        : String(localized: "Apple sign-in isn't available right now.")
+                } else if let signInError = error as? AppEnvironment.SignInError {
+                    errorText = signInError.errorDescription
+                } else {
+                    // ASAuthorization failures (missing entitlement etc.) and
+                    // Worker rejections land here.
+                    errorText = String(localized: "Apple sign-in isn't available right now.")
+                }
             }
         }
     }

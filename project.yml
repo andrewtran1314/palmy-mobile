@@ -37,6 +37,8 @@ targets:
     entitlements:
       path: Palmy/Palmy.entitlements
       properties:
+        com.apple.developer.applesignin:
+          - Default
         com.apple.security.application-groups:
           - $(PALMY_APP_GROUP)
     info:

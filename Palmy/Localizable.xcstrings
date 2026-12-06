@@ -6979,6 +6979,26 @@
           }
         }
       }
+    },
+    "No connection — try again when you're back online.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có kết nối — thử lại khi có mạng."
+          }
+        }
+      }
+    },
+    "Apple sign-in isn't available right now.": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập Apple hiện không khả dụng."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
