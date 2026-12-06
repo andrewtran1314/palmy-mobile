@@ -52,21 +52,29 @@ struct MeetingLiveActivity: Widget {
                     .background(marigold.opacity(0.18),
                                 in: RoundedRectangle(cornerRadius: 6))
             } compactTrailing: {
-                // Tiny mic while recording, pause / check otherwise — no
-                // timer text here (it lives in expanded + Lock Screen).
+                // Small monospaced clock hugging the island; pause glyph +
+                // frozen time when paused, check when ready.
                 if ctx.state.phase == "paused" {
-                    Image(systemName: "pause.fill")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(marigold)
+                    HStack(spacing: 3) {
+                        Image(systemName: "pause.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(marigold)
+                        elapsedText(ctx.state)
+                            .font(.system(size: 11).monospacedDigit())
+                    }
+                    .fixedSize()
                 } else if ctx.state.phase == "ready" || ctx.state.phase == "saving" {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(marigold)
                 } else {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(marigold)
-                        .symbolEffect(.pulse)
+                    // Text(timerInterval:) grabs all width — pin it to a
+                    // "0:00:00"-sized monospaced frame hugging the island.
+                    elapsedText(ctx.state)
+                        .font(.system(size: 11).monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 52, alignment: .trailing)
+                        .lineLimit(1)
                 }
             } minimal: {
                 if ctx.state.phase == "paused" {
