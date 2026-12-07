@@ -19,7 +19,6 @@ final class DeepgramEngine: TranscriptionEngine {
     var onEvent: (@Sendable (TranscriptionEvent) -> Void)?
 
     private let accessToken: String
-    private let language: String
     private var task: URLSessionWebSocketTask?
     private var engine = AVAudioEngine()
     private var converter: AVAudioConverter?
@@ -31,34 +30,29 @@ final class DeepgramEngine: TranscriptionEngine {
     private var lastAudioAt = Date()
     private var meterState = AudioLevelMeter()
 
-    init(accessToken: String, language: String) {
+    init(accessToken: String) {
         self.accessToken = accessToken
-        self.language = language
     }
 
-    /// Deepgram listen URL: nova-3, interim + endpointing + smart format.
-    static func listenURL(language: String) -> URL {
+    /// Deepgram listen URL: nova-3 multilingual (vi + en code-switching),
+    /// interim + endpointing + smart format. `endpointing=100` is the value
+    /// Deepgram recommends for `language=multi`.
+    static func listenURL() -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
         c.queryItems = [
             URLQueryItem(name: "model", value: "nova-3"),
-            URLQueryItem(name: "language", value: language),
+            URLQueryItem(name: "language", value: "multi"),
             URLQueryItem(name: "interim_results", value: "true"),
             URLQueryItem(name: "smart_format", value: "true"),
             URLQueryItem(name: "punctuate", value: "true"),
             URLQueryItem(name: "encoding", value: "linear16"),
             URLQueryItem(name: "sample_rate", value: "16000"),
             URLQueryItem(name: "channels", value: "1"),
-            URLQueryItem(name: "endpointing", value: "300"),
+            URLQueryItem(name: "endpointing", value: "100"),
             URLQueryItem(name: "utterance_end_ms", value: "1000"),
             URLQueryItem(name: "vad_events", value: "true"),
         ]
         return c.url!
-    }
-
-    /// Two-letter dictation locale → Deepgram `language` param.
-    static func language(for locale: Locale) -> String {
-        let code = locale.language.languageCode?.identifier ?? ""
-        return ["vi", "en"].contains(code) ? code : "multi"
     }
 
     /// Parse one `Results` message → appended final / replaced interim text.
@@ -82,7 +76,7 @@ final class DeepgramEngine: TranscriptionEngine {
     func start() {
         isRunning = true
         startedAt = Date()
-        var req = URLRequest(url: Self.listenURL(language: language))
+        var req = URLRequest(url: Self.listenURL())
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         let t = URLSession.shared.webSocketTask(with: req)
         task = t
@@ -124,24 +118,45 @@ final class DeepgramEngine: TranscriptionEngine {
                 self.receive()
             case .success:
                 self.receive()
-            case .failure:
-                PerfLog.mark("deepgram socket failed")
+            case .failure(let error):
+                let reason = self.task?.closeReason.flatMap {
+                    String(data: $0, encoding: .utf8) } ?? ""
+                PerfLog.mark("deepgram socket failed "
+                             + "\((error as NSError).code) \(error.localizedDescription) "
+                             + "closeCode=\(self.task?.closeCode.rawValue ?? -1) \(reason)")
                 DispatchQueue.main.async { self.onEvent?(.failed) }
             }
         }
     }
 
+    #if DEBUG
+    private var fileFeeder: AudioFileFeeder?
+    #endif
+
     private func startAudio() {
+        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
+                                            sampleRate: 16000, channels: 1,
+                                            interleaved: true) else { return }
+        meterState = AudioLevelMeter()
+        #if DEBUG
+        if let feeder = AudioFileFeeder() {
+            converter = AVAudioConverter(from: feeder.format, to: outFormat)
+            feeder.run { [weak self] buffer in
+                guard let self else { return }
+                self.send(pcm: self.convert(buffer))
+                let v = self.meterState.push(buffer)
+                DispatchQueue.main.async { self.level = v }
+            }
+            fileFeeder = feeder
+            return
+        }
+        #endif
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
-        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
-                                            sampleRate: 16000, channels: 1,
-                                            interleaved: true) else { return }
         converter = AVAudioConverter(from: inFormat, to: outFormat)
-        meterState = AudioLevelMeter()
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
             guard let self else { return }
             self.send(pcm: self.convert(buffer))
@@ -151,15 +166,22 @@ final class DeepgramEngine: TranscriptionEngine {
         try? engine.start()
     }
 
-    /// Downmix/resample to PCM16 mono 16 kHz (~120 ms per send).
+    /// Downmix/resample to PCM16 mono 16 kHz.
     private func convert(_ buffer: AVAudioPCMBuffer) -> Data {
-        guard let converter,
-              let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat,
-                                         frameCapacity: 1920) else { return Data() }
+        guard let converter else { return Data() }
+        // Capacity follows the input length at the output rate, plus headroom
+        // for the resampler's priming frames.
+        let cap = AVAudioFrameCount(
+            ceil(Double(buffer.frameLength) * 16000.0
+                 / buffer.format.sampleRate)) + 128
+        guard let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat,
+                                         frameCapacity: cap) else { return Data() }
         var error: NSError?
         var consumed = false
         converter.convert(to: out, error: &error) { _, status in
-            if consumed { status.pointee = .endOfStream; return nil }
+            // Streaming: never signal .endOfStream — the converter is reused
+            // across buffers and would flush/stop producing output.
+            if consumed { status.pointee = .noDataNow; return nil }
             consumed = true
             status.pointee = .haveData
             return buffer
@@ -181,6 +203,9 @@ final class DeepgramEngine: TranscriptionEngine {
         startedAt = nil
         capTimer?.invalidate(); capTimer = nil
         keepAliveTimer?.invalidate(); keepAliveTimer = nil
+        #if DEBUG
+        fileFeeder?.stop(); fileFeeder = nil
+        #endif
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         task?.send(.string(#"{"type":"CloseStream"}"#)) { _ in }

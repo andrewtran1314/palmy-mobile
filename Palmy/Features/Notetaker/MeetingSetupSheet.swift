@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Pre-record sheet: editable title, audio source, dictation language, the
-/// consent line, Start.
+/// Pre-record sheet: editable title, audio source, the consent line, Start.
 struct MeetingSetupSheet: View {
     let defaultTitle: String
     let onStart: (String) -> Void
@@ -31,10 +30,6 @@ struct MeetingSetupSheet: View {
             }
             .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 10))
 
-            row(PalmyIcon(.globe, size: 20),
-                title: String(localized: "Dictation language"),
-                trailing: dictationLabel)
-
             Text("Ask everyone before you record.")
                 .font(PalmyFont.caption)
                 .foregroundStyle(PalmyTheme.fgMuted)
@@ -58,15 +53,6 @@ struct MeetingSetupSheet: View {
         .background(PalmyTheme.bg)
         .dismissKeyboardOnTap()
         .onAppear { title = defaultTitle }
-    }
-
-    private var dictationLabel: String {
-        let id = AppPrefs.dictationLocale
-        if id.isEmpty {
-            return Locale.current.localizedString(forLanguageCode:
-                Locale.current.language.languageCode?.identifier ?? "") ?? "Auto"
-        }
-        return Locale.current.localizedString(forIdentifier: id) ?? id
     }
 
     private func row(_ icon: PalmyIcon, title: String,

@@ -18,12 +18,10 @@ struct SettingsView: View {
     @State private var showAbout = false
     @State private var showLeaves = false
     @State private var showActionButton = false
-    @State private var showDictation = false
     @State private var showDictationStyle = false
     @AppStorage(AppPrefs.dictationStyleKey) private var dictationStyle = "asSpoken"
     @State private var showRecordingLength = false
 
-    @AppStorage(AppPrefs.dictationLocaleKey) private var dictationLocale = ""
     @AppStorage(AppPrefs.notetakerMaxMinutesKey) private var notetakerMax = 120
     @AppStorage(AppPrefs.summaryStyleKey) private var summaryStyle = "default"
     @AppStorage(AppPrefs.summaryToneKey) private var summaryTone = "neutral"
@@ -63,7 +61,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showAbout) { aboutSheet }
         .sheet(isPresented: $showLeaves) { leavesSheet }
         .sheet(isPresented: $showActionButton) { actionButtonSheet }
-        .sheet(isPresented: $showDictation) { dictationSheet }
+
         .confirmationDialog(
             String(localized: "Delete everything?"),
             isPresented: $confirmDelete,
@@ -148,17 +146,6 @@ struct SettingsView: View {
                     URL(string: UIApplication.openSettingsURLString)!)
             }
             .accessibilityIdentifier("settingsLanguage")
-
-            row(String(localized: "Dictation language"),
-                subtitle: String(localized: "Default for the session mic"),
-                value: dictationLocale.isEmpty
-                    ? String(localized: "Automatic")
-                    : (Locale.current.localizedString(forIdentifier: dictationLocale)
-                       ?? dictationLocale),
-                chevron: true) {
-                showDictation = true
-            }
-            .accessibilityIdentifier("settingsDictation")
 
             row(String(localized: "Dictation style"),
                 subtitle: String(localized: "Default for Dictate with Palmy"),
@@ -433,35 +420,6 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.medium])
-    }
-
-    private var dictationSheet: some View {
-        NavigationStack {
-            List(DictationLocales.ordered(), id: \.0) { id, label in
-                Button {
-                    dictationLocale = id == "auto" ? "" : id
-                    showDictation = false
-                } label: {
-                    HStack {
-                        Text(label).foregroundStyle(PalmyTheme.fg)
-                        Spacer()
-                        if (dictationLocale.isEmpty && id == "auto")
-                            || dictationLocale == id {
-                            PalmyIcon(.checkCircle, size: 18)
-                                .foregroundStyle(PalmyTheme.accent)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            .navigationTitle(String(localized: "Dictation language"))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(String(localized: "Done")) { showDictation = false }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
     }
 
     private var version: String {

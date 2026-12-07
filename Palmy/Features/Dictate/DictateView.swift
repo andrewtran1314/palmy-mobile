@@ -34,9 +34,7 @@ final class DictateViewModel {
         self.coordinator = coordinator
         self.style = DictateStyle(rawValue: AppPrefs.dictationStyle) ?? .asSpoken
 
-        let id = AppPrefs.dictationLocale.isEmpty
-            ? Locale.current.identifier : AppPrefs.dictationLocale
-        transcriber.locale = Locale(identifier: id)
+        transcriber.locale = .current
         transcriber.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
     }
 

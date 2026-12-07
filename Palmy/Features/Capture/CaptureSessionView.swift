@@ -431,30 +431,20 @@ struct CaptureSessionView: View {
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .tabular()
                 }
-                dictationChip
-                // Typing wins over the mic: tapping the transcript stops
-                // listening and raises the keyboard with the cleaned text.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Group {
-                        if liveTranscriber.finalText.isEmpty
-                            && liveTranscriber.unfinalText.isEmpty {
-                            Text(String(localized: "Listening…"))
-                                .foregroundStyle(PalmyTheme.fgMuted)
-                        } else {
-                            Text(liveTranscriber.finalText)
-                                .foregroundStyle(PalmyTheme.fg)
-                                + Text(liveTranscriber.unfinalText.isEmpty ? ""
-                                       : " " + liveTranscriber.unfinalText)
-                                .foregroundStyle(PalmyTheme.fgMuted)
-                        }
-                    }
+                // The transcript lands right in the composer: pre-take text
+                // (vm.composer, untouched while listening) + the live take.
+                TextField(String(localized: "Listening…"),
+                          text: liveComposerText, axis: .vertical)
                     .font(PalmyFont.body)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { stopListeningForTyping() }
-                }
-                .accessibilityLabel("Transcript. Tap to type instead")
+                    .foregroundStyle(PalmyTheme.fg)
+                    .focused($fieldFocused)
+                    .lineLimit(1...4)
+                    .accessibilityLabel("Session composer")
+                    .accessibilityIdentifier("sessionComposer")
+                    // Typing (or tapping to place the caret) wins over the
+                    // mic: stop the take and keep the cleaned text.
+                    .simultaneousGesture(TapGesture().onEnded {
+                        stopListeningForTyping() })
             } else {
                 TextField(idleComposerPrompt, text: Binding(
                             get: { vm?.composer ?? "" },
@@ -659,6 +649,32 @@ struct CaptureSessionView: View {
         }
     }
 
+    /// The live take: finalized text followed by the in-flight partial.
+    private var liveTakeText: String {
+        let f = liveTranscriber.finalText
+        let u = liveTranscriber.unfinalText
+        return u.isEmpty ? f : (f.isEmpty ? u : f + " " + u)
+    }
+
+    /// base + live, with a single space between non-empty halves.
+    private func joinedComposerText(_ base: String, _ live: String) -> String {
+        if base.isEmpty { return live }
+        if live.isEmpty { return base }
+        return base + (base.hasSuffix(" ") || base.hasSuffix("\n") ? "" : " ") + live
+    }
+
+    /// While listening, the composer field shows the text that was already
+    /// in the box plus the live take — updated on every `textChanged`, no
+    /// animation, caret stays at the end.
+    private var liveComposerText: Binding<String> {
+        Binding(
+            get: { joinedComposerText(vm?.composer ?? "", liveTakeText) },
+            set: { newValue in
+                stopListeningForTyping()
+                vm?.composer = newValue
+            })
+    }
+
     /// Tap on the transcript while listening: the mic yields to the keyboard —
     /// stop the take, keep the cleaned text and focus the field.
     private func stopListeningForTyping() {
@@ -667,16 +683,12 @@ struct CaptureSessionView: View {
         fieldFocused = true
     }
 
-    /// Dictation language: persisted choice, default = device primary.
-    @AppStorage("palmy.dictationLocale") private var dictationLocale = ""
-
     private func startListening() {
         vm?.listening = true
         vm?.entrySource = .voice
         listenStart = Date()
         let t = liveTranscriber
-        let id = dictationLocale.isEmpty ? Locale.current.identifier : dictationLocale
-        t.locale = Locale(identifier: id)
+        t.locale = .current
         // Soniox if the proxy mints a token, Apple silently otherwise.
         t.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
         let repo = env.repo
@@ -697,49 +709,6 @@ struct CaptureSessionView: View {
         if !t.isRunning { t.start() }
     }
 
-    /// "EN ▾" chip in the composer while listening — picks among recognizer
-    /// locales, the device's preferred languages first.
-    private var dictationChip: some View {
-        Menu {
-            ForEach(dictationLocales, id: \.0) { id, label in
-                Button {
-                    dictationLocale = id
-                } label: {
-                    if id == (dictationLocale.isEmpty ? "auto" : dictationLocale) {
-                        Label(label, systemImage: "checkmark")
-                    } else {
-                        Text(label)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Text(currentDictationLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-            }
-            .foregroundStyle(PalmyTheme.fgMuted)
-            .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(PalmyTheme.surfaceRaised, in: Capsule())
-            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Dictation language")
-    }
-
-    private var currentDictationLabel: String {
-        let id = dictationLocale.isEmpty ? Locale.current.identifier : dictationLocale
-        return (Locale(identifier: id).language.languageCode?.identifier ?? "en")
-            .uppercased()
-    }
-
-    /// Preferred languages first, then every other supported locale.
-    private var dictationLocales: [(String, String)] {
-        DictationLocales.ordered()
-    }
-
     /// Finger lifted or stream finished: swap the raw take for the cleaned
     /// text into the composer (200ms crossfade; plain swap under Reduce
     /// Motion). The sheet stays open — nothing is saved automatically.
@@ -752,11 +721,13 @@ struct CaptureSessionView: View {
         vm.voiceSeconds += liveTranscriber.recordedSeconds
         let cleaned = TranscriptCleaner.clean(raw)
         if cleaned != raw { vm.rawVoiceText = raw }
+        // The take replaces itself in place — typed text stays in front.
+        let final = joinedComposerText(vm.composer, cleaned)
         if reduceMotion {
-            vm.composer = cleaned
+            vm.composer = final
         } else {
             withAnimation(.easeOut(duration: 0.2)) { cleanedSwap = true }
-            vm.composer = cleaned
+            vm.composer = final
         }
         vm.reparse()
     }

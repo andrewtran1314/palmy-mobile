@@ -99,11 +99,10 @@ final class SpeechTranscriber {
                         context: [String]) -> any TranscriptionEngine {
         switch cred {
         case .deepgram(let token):
-            return DeepgramEngine(accessToken: token,
-                                  language: DeepgramEngine.language(for: locale))
+            return DeepgramEngine(accessToken: token)
         case .soniox(let key):
             return SonioxEngine(apiKey: key,
-                                languageHints: Self.languageHints(for: locale),
+                                languageHints: Self.languageHints(),
                                 contextTerms: context)
         }
     }
@@ -136,13 +135,10 @@ final class SpeechTranscriber {
         }
     }
 
-    /// Two-letter language hints from the dictation locale, preferred first.
-    static func languageHints(for locale: Locale) -> [String] {
-        var hints = [locale.language.languageCode?.identifier ?? "en"]
-        let extra = Locale.preferredLanguages
+    /// Two-letter language hints from the device's preferred languages.
+    static func languageHints() -> [String] {
+        let hints = Locale.preferredLanguages
             .compactMap { Locale(identifier: $0).language.languageCode?.identifier }
-            .filter { !hints.contains($0) }
-        hints.append(contentsOf: extra)
         return Array(hints.prefix(3))
     }
 

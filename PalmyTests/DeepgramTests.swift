@@ -8,19 +8,13 @@ final class DeepgramTests: XCTestCase {
     }
 
     func testListenURLParams() {
-        let url = DeepgramEngine.listenURL(language: "vi").absoluteString
-        for p in ["model=nova-3", "language=vi", "interim_results=true",
+        let url = DeepgramEngine.listenURL().absoluteString
+        for p in ["model=nova-3", "language=multi", "interim_results=true",
                   "smart_format=true", "punctuate=true", "encoding=linear16",
-                  "sample_rate=16000", "channels=1", "endpointing=300",
+                  "sample_rate=16000", "channels=1", "endpointing=100",
                   "utterance_end_ms=1000", "vad_events=true"] {
             XCTAssertTrue(url.contains(p), "missing \(p)")
         }
-    }
-
-    func testLanguageMapping() {
-        XCTAssertEqual(DeepgramEngine.language(for: Locale(identifier: "vi-VN")), "vi")
-        XCTAssertEqual(DeepgramEngine.language(for: Locale(identifier: "en-US")), "en")
-        XCTAssertEqual(DeepgramEngine.language(for: Locale(identifier: "ja-JP")), "multi")
     }
 
     func testInterimThenFinal() {

@@ -10,10 +10,13 @@ enum AppPrefs {
         UserDefaults.standard.object(forKey: reminderMinutesKey) as? Int ?? 9 * 60
     }
 
-    /// Dictation locale identifier; "" = device primary language.
+    /// Dictation follows the device language now (Deepgram multi / Apple
+    /// `Locale.current`) — the picker is gone and the stored choice is wiped.
+    /// Kept returning "" so the call sites resolve to `Locale.current`.
     static let dictationLocaleKey = "palmy.dictationLocale"
     static var dictationLocale: String {
-        UserDefaults.standard.string(forKey: dictationLocaleKey) ?? ""
+        UserDefaults.standard.removeObject(forKey: dictationLocaleKey)
+        return ""
     }
 
     /// Dictate-anywhere default style (asSpoken/message/email/note/bullets).
