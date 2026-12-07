@@ -629,6 +629,9 @@ struct RootView: View {
                 PerfLog.mark("perf ask done phase=\(vm.phase)")
             }
         }
+        // `-PalmyAudioFile` feeds a file through the STT pipeline — enable
+        // the perf file sink so the run can be read back from the sim.
+        if args.contains("-PalmyAudioFile") { PerfLog.enableFileSink() }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
         if args.contains("-PalmyNotifDemo") { scheduleNotifDemo() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {

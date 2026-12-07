@@ -63,6 +63,16 @@ final class MeetingRecorder {
     var maxLength: TimeInterval = TimeInterval(AppPrefs.notetakerMaxMinutes * 60)
 
     private var engine: AppleSpeechEngine?
+    /// Live Deepgram socket (primary path once a token lands). Deepgram
+    /// `start` timestamps count only audio sent, so `timeMap` anchors each
+    /// send resume (unpause, unmute, reconnect) to the meeting clock.
+    private var dgStream: DeepgramMeetingStream?
+    private var timeMap = DeepgramTimeMap()
+    /// The Deepgram socket failed — the deferred writer takes over with no
+    /// audio lost until a fresh token reconnects.
+    private var deepgramDown = false
+    private var tokenTask: Task<Void, Never>?
+    private var lastReconnectAt = Date.distantPast
     /// Deferred mode: while hidden the live recognizer is fully off and the
     /// tap only writes rotating AAC segments + an RMS value for the LA dot.
     private var writer: PendingAudioWriter?
@@ -77,6 +87,10 @@ final class MeetingRecorder {
     let meetingId: UUID
     /// Reachability probe — set by MeetingSession; drives deferred mode.
     var isOnline: (() -> Bool)?
+    /// Fresh-Deepgram-token fetch — set by MeetingSession. A success swaps
+    /// the Apple engine for one long-lived Deepgram socket; nil/failure
+    /// keeps the Apple path.
+    var sttTokenFetcher: (() async -> String?)?
     #if DEBUG
     /// `-PalmyForceOfflineMeeting` — writer-only mode regardless of
     /// connectivity/recognizer, for tests and screenshots.
@@ -197,6 +211,9 @@ final class MeetingRecorder {
             startWriter()
         } else if fakeWords == nil {
             startEngine()
+            // Deepgram is primary: the Apple engine covers the ~1 s while
+            // the token request is in flight, then the socket takes over.
+            if let fetch = sttTokenFetcher { fetchDeepgramToken(fetch) }
         }
         offlineHint = deferredOffline
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -241,6 +258,89 @@ final class MeetingRecorder {
         e.start()
     }
 
+    /// Async token fetch → `adoptDeepgram`. Used at start and on reconnect
+    /// (a fresh token every time — it only needs to be valid at connect).
+    private func fetchDeepgramToken(_ fetch: @escaping () async -> String?) {
+        tokenTask?.cancel()
+        tokenTask = Task { @MainActor [weak self] in
+            guard let self,
+                  let token = await fetch(), !Task.isCancelled,
+                  self.dgStream == nil, !self.deepgramDown,
+                  self.phase == .recording || self.phase == .paused
+            else { return }
+            self.adoptDeepgram(token: token)
+        }
+    }
+
+    /// Swap whatever is live (Apple engine, or the writer after a socket
+    /// drop) for a Deepgram stream anchored at the current meeting clock.
+    private func adoptDeepgram(token: String) {
+        guard !deferredOffline else { return }
+        foldUtterances()
+        engine?.stop()
+        engine = nil
+        stopWriter()
+        deepgramDown = false
+        timeMap = DeepgramTimeMap()
+        timeMap.anchor(sent: 0, meeting: elapsed)
+        let s = DeepgramMeetingStream()
+        s.sending = phase == .recording && !muted
+        s.onResult = { [weak self] r in self?.handleDeepgramResult(r) }
+        s.onFailure = { [weak self] in self?.deepgramFailed() }
+        dgStream = s
+        s.start(accessToken: token)
+        PerfLog.mark("meeting deepgram adopted")
+    }
+
+    /// Results → MeetingSegment: `r.start` is on the sent-audio axis, mapped
+    /// through the anchors to meeting seconds. Interims become `liveLine`.
+    private func handleDeepgramResult(_ r: DeepgramMeetingStream.Parsed) {
+        guard dgStream != nil else { return }
+        if r.isFinal {
+            segments.append(MeetingSegment(
+                seconds: Int(timeMap.meetingSeconds(for: r.start)),
+                text: r.transcript))
+            liveLine = ""
+            if visible { mirrorTranscript() }
+        } else if liveLine != r.transcript {
+            liveLine = r.transcript
+            if visible { viewState.liveLine = liveLine }
+        }
+        lastTextChangeAt = Date()
+        lastUtteranceAt = Date()
+    }
+
+    /// Socket died or connectivity dropped: keep every word — the deferred
+    /// AAC writer starts immediately and reconnect brings Deepgram back.
+    private func deepgramFailed() {
+        dgStream?.cancel()
+        dgStream = nil
+        deepgramDown = true
+        liveLine = ""
+        PerfLog.mark("meeting deepgram down")
+        guard phase == .recording, !deferredOffline, fakeWords == nil,
+              writer == nil else { return }
+        startWriter()
+    }
+
+    /// Reconnect after a socket failure once the network is back — always a
+    /// fresh token (it only has to be valid at connect). Rate-limited so a
+    /// persistent failure can't spin.
+    private func attemptDeepgramReconnect() {
+        guard let fetch = sttTokenFetcher,
+              Date().timeIntervalSince(lastReconnectAt) > 10 else { return }
+        lastReconnectAt = Date()
+        tokenTask?.cancel()
+        tokenTask = Task { @MainActor [weak self] in
+            guard let self,
+                  let token = await fetch(), !Task.isCancelled,
+                  self.phase == .recording, self.dgStream == nil
+            else { return }
+            self.deepgramDown = false
+            self.adoptDeepgram(token: token)
+        }
+    }
+
     /// Current take's utterances (finalized + live), timestamped relative to
     /// the meeting start across task restarts.
     private func currentUtterances() -> [MeetingSegment] {
@@ -274,6 +374,9 @@ final class MeetingRecorder {
     /// resumes live recognition and drains what was buffered.
     func updateConnectivity() {
         guard phase == .recording else { return }
+        // A dead network drops the socket soon anyway — fail over now so
+        // no audio is lost.
+        if dgStream != nil, !(isOnline?() ?? true) { deepgramFailed() }
         if deferredOffline {
             if writer == nil, engine != nil {
                 foldUtterances()
@@ -281,9 +384,17 @@ final class MeetingRecorder {
                 engine = nil
                 liveLine = ""
                 startWriter()
+            } else if writer == nil, dgStream == nil, engine == nil,
+                      fakeWords == nil {
+                // Deepgram path died while offline: buffer anyway.
+                startWriter()
             }
-        } else if writer != nil, visible {
-            switchToLive()
+        } else if writer != nil {
+            if deepgramDown {
+                attemptDeepgramReconnect()
+            } else if visible {
+                switchToLive()
+            }
         }
         offlineHint = deferredOffline
         drainPending()
@@ -333,7 +444,11 @@ final class MeetingRecorder {
     /// batch-transcribe what was buffered in the background.
     func becameVisible() {
         if phase == .recording, writer != nil, !deferredOffline {
-            switchToLive()
+            if deepgramDown {
+                attemptDeepgramReconnect()
+            } else {
+                switchToLive()
+            }
         }
         drainPending()
         viewState.levels = levels
@@ -342,9 +457,11 @@ final class MeetingRecorder {
 
     /// Adaptive transcription: with the screen hidden the live recognizer is
     /// torn down and audio just buffers to segments — no SwiftUI publishes,
-    /// no speech callbacks, nothing on main except the 0.5 s tick.
+    /// no speech callbacks, nothing on main except the 0.5 s tick. A live
+    /// Deepgram socket keeps streaming (audio background mode is on).
     func becameHidden() {
-        guard phase == .recording, writer == nil, fakeWords == nil else { return }
+        guard phase == .recording, writer == nil, fakeWords == nil,
+              dgStream == nil else { return }
         foldUtterances()
         engine?.stop()
         engine = nil
@@ -369,6 +486,9 @@ final class MeetingRecorder {
                 if let segs = await tr.transcribe(f) {
                     await MainActor.run {
                         self.segments.append(contentsOf: segs)
+                        // Deepgram live + a buffered gap can interleave —
+                        // keep the transcript in meeting order.
+                        self.segments.sort { $0.seconds < $1.seconds }
                         self.lastTextChangeAt = Date()
                     }
                 } else {
@@ -387,6 +507,15 @@ final class MeetingRecorder {
     /// Stop path: flush the writer and finish transcribing every buffered
     /// segment before the item is saved. Awaited by MeetingSession.finish.
     func drainPendingForStop() async {
+        // CloseStream went out in stop(); wait ≤2 s for the last finals so
+        // the final words land in `segments` before the item is saved.
+        if let s = dgStream {
+            // Keep dgStream set during the wait so trailing finals still
+            // append via handleDeepgramResult.
+            await s.finish()
+            dgStream = nil
+            if visible { mirrorTranscript() }
+        }
         if let w = writer {
             writer = nil
             pendingFiles += w.stop()
@@ -419,6 +548,10 @@ final class MeetingRecorder {
             // as activity for the silence auto-stop.
             level = writer?.level ?? 0
             if level > 0.08 { lastTextChangeAt = Date() }
+        } else if dgStream != nil {
+            // Segments/liveLine flow in via handleDeepgramResult; the tick
+            // only carries the level (and the silence auto-stop below).
+            level = dgStream?.level ?? 0
         } else {
             let utts = currentUtterances()
             var changed = false
@@ -460,6 +593,8 @@ final class MeetingRecorder {
         engine?.stop()
         engine = nil
         stopWriter()
+        // Deepgram socket stays up on KeepAlive; sending is what pauses.
+        dgStream?.sending = false
         liveLine = ""
         level = 0
         if visible { mirrorTranscript() }
@@ -473,8 +608,18 @@ final class MeetingRecorder {
         emittedInTake = 0
         lastUtteranceAt = Date()
         phase = .recording
-        if deferredOffline {
+        if let s = dgStream {
+            // Meeting clock moved during the pause but the sent-audio clock
+            // didn't — anchor the resume point before audio flows again.
+            timeMap.anchor(sent: s.sentSeconds, meeting: elapsed)
+            s.sending = !muted
+        } else if deferredOffline {
             startWriter()
+        } else if deepgramDown {
+            // Socket died (or we were offline) while paused: buffer now,
+            // reconnect when the network/token allows.
+            startWriter()
+            attemptDeepgramReconnect()
         } else if fakeWords == nil {
             if visible {
                 startEngine()
@@ -489,7 +634,15 @@ final class MeetingRecorder {
     func toggleMute() {
         muted.toggle()
         engine?.isMuted = muted
-        if muted { level = 0 }
+        writer?.isMuted = muted
+        if muted {
+            dgStream?.sending = false
+            level = 0
+        } else if let s = dgStream {
+            // Sent clock paused while muted — anchor the unmute point.
+            timeMap.anchor(sent: s.sentSeconds, meeting: elapsed)
+            s.sending = phase == .recording
+        }
     }
 
     func stop() {
@@ -501,6 +654,11 @@ final class MeetingRecorder {
         engine?.stop()
         engine = nil
         stopWriter()
+        tokenTask?.cancel()
+        tokenTask = nil
+        // CloseStream now; drainPendingForStop waits ≤2 s for last finals
+        // before tearing the socket down.
+        dgStream?.sendClose()
         tick?.invalidate(); tick = nil
         levelTick?.invalidate(); levelTick = nil
         liveLine = ""
@@ -524,7 +682,7 @@ final class MeetingRecorder {
         }
         #endif
         let v: Float = (phase == .recording && !muted)
-            ? (engine?.level ?? level) : 0
+            ? (dgStream?.level ?? engine?.level ?? level) : 0
         levels.removeFirst()
         levels.append(v)
         if visible { viewState.levels = levels; viewState.level = v }

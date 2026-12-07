@@ -51,6 +51,12 @@ final class MeetingSession {
         let rec = MeetingRecorder(locale: locale, resuming: itemId,
                                   baseSeconds: baseSeconds)
         rec.isOnline = { [weak self] in self?.env?.isOnline ?? true }
+        rec.sttTokenFetcher = { [weak self] in
+            guard let cred = try? await self?.env?.extraction
+                .sttCredential(providers: ["deepgram"]),
+                  case .deepgram(let token) = cred else { return nil }
+            return token
+        }
         recorder = rec
         lastPhase = .idle
         presented = true

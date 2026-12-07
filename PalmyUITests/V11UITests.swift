@@ -110,8 +110,15 @@ final class V11UITests: XCTestCase {
         let app = launch(extra: ["-PalmyOpenSection", "notetaker",
                                  "-PalmyFakeTranscript", transcript])
         XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
-        app.buttons["newMeeting"].tap()
         let start = app.buttons["startRecording"]
+        for _ in 0..<5 where !start.exists {
+            // Coordinate tap: plain .tap() sometimes computes {-1,-1} when
+            // the second pane's header briefly obscures the "+" button.
+            app.buttons["newMeeting"]
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .tap()
+            _ = start.waitForExistence(timeout: 2)
+        }
         XCTAssertTrue(start.waitForExistence(timeout: 8))
         start.tap()
         XCTAssertTrue(app.buttons["stopRecording"].waitForExistence(timeout: 10))
@@ -130,13 +137,17 @@ final class V11UITests: XCTestCase {
     /// the app before XCUIApplication.launch(), which then only reactivates
     /// it — argv stays empty), so drive pause/stop through the real buttons.
     func testLiveActivityPhases() throws {
-        let app = launch()
-        if !app.buttons["newMeeting"].waitForExistence(timeout: 5) {
-            app.buttons["Notetaker"].firstMatch.tap()
-            XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
-        }
-        app.buttons["newMeeting"].tap()
+        let app = launch(extra: ["-PalmyOpenSection", "notetaker"])
+        XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
         let start = app.buttons["startRecording"]
+        for _ in 0..<5 where !start.exists {
+            // Coordinate tap: plain .tap() sometimes computes {-1,-1} when
+            // the second pane's header briefly obscures the "+" button.
+            app.buttons["newMeeting"]
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .tap()
+            _ = start.waitForExistence(timeout: 2)
+        }
         XCTAssertTrue(start.waitForExistence(timeout: 8))
         start.tap()
         XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 10))
@@ -214,8 +225,15 @@ final class V11UITests: XCTestCase {
         let app = launch(extra: ["-PalmyOpenSection", "notetaker",
                                  "-PalmyFakeTranscript", transcript])
         XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
-        app.buttons["newMeeting"].tap()
         let start = app.buttons["startRecording"]
+        for _ in 0..<5 where !start.exists {
+            // Coordinate tap: plain .tap() sometimes computes {-1,-1} when
+            // the second pane's header briefly obscures the "+" button.
+            app.buttons["newMeeting"]
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .tap()
+            _ = start.waitForExistence(timeout: 2)
+        }
         XCTAssertTrue(start.waitForExistence(timeout: 8))
         start.tap()
         XCTAssertTrue(app.buttons["stopRecording"].waitForExistence(timeout: 10))
