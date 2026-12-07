@@ -216,6 +216,8 @@ export interface UsageGate {
   subject: Subject;
   info: WeekInfo;
   plan: Plan;
+  /// Set once countAi charged this request (refundAi gives it back).
+  charged?: boolean;
 }
 
 export async function usageGate(request: Request, env: Env, now: () => Date): Promise<UsageGate> {
@@ -232,9 +234,22 @@ export async function countAi(gate: UsageGate): Promise<Response | null> {
   const limit = gate.subject.userId && !gate.subject.unverified
     ? PLAN_LIMITS[gate.plan.tier].ai : ANON_AI_LIMIT;
   if (effectiveAi(row) > limit) {
+    // Rejected attempts must not count — the meter never passes the limit.
+    await addUsage(gate.env, gate.subject.subject, gate.info.week, -1, 0, 0);
     return quotaError("ai", gate.info.resetsAt);
   }
+  gate.charged = true;
   return null;
+}
+
+/// The model call failed after countAi charged it — give the use back.
+export async function refundAi(gate: UsageGate): Promise<void> {
+  if (!gate.charged) return;
+  gate.charged = false;
+  await gate.env.DB
+    .prepare("UPDATE usage SET ai = MAX(0, ai - 1) WHERE subject = ? AND week = ?")
+    .bind(gate.subject.subject, gate.info.week)
+    .run();
 }
 
 /// Read-only check used by /v1/stt-token: refuse at the voice limit.

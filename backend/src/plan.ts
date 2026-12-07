@@ -71,10 +71,10 @@ export async function usageGet(request: Request, env: Env, now: () => Date): Pro
     plan: plan.tier,
     expiresAt: plan.expiresAt ? new Date(plan.expiresAt).toISOString() : null,
     week: { start: info.start, resetsAt: info.resetsAt },
-    ai: { used: effectiveAi(usage), limit: limits.ai },
+    ai: { used: Math.min(effectiveAi(usage), limits.ai), limit: limits.ai },
     voice: {
-      words: usage.voice_words, wordLimit: limits.voiceWords,
-      seconds: usage.voice_seconds, secondLimit: limits.voiceSeconds,
+      words: Math.min(usage.voice_words, limits.voiceWords), wordLimit: limits.voiceWords,
+      seconds: Math.min(usage.voice_seconds, limits.voiceSeconds), secondLimit: limits.voiceSeconds,
     },
   });
 }

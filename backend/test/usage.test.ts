@@ -127,6 +127,26 @@ describe("402 at the limit", () => {
     expect(json.resetsAt).toBe("2026-12-13T17:00:00.000Z");
   });
 
+  it("a rejected request doesn't count — the meter never passes the limit", async () => {
+    const env = envWithDb();
+    await env.DB.prepare(
+      "INSERT INTO usage (subject, week, ai, updated_at) VALUES (?, ?, ?, ?)")
+      .bind("device:dev1", WK, PLAN_LIMITS.free.ai, Date.now()).run();
+    const h = handler(env);
+    for (let i = 0; i < 3; i++) {
+      expect((await h.fetch(post("/v1/extract", { text: "hi" }, TZ))).status).toBe(402);
+    }
+    expect((await readUsage(env, "device:dev1", WK)).ai).toBe(PLAN_LIMITS.free.ai);
+  });
+
+  it("a failed model call gives the use back", async () => {
+    const env = envWithDb();
+    const failing = vi.fn(async () => new Response("boom", { status: 500 }));
+    const res = await handler(env, failing).fetch(post("/v1/extract", { text: "hi" }, TZ));
+    expect(res.status).toBe(502);
+    expect((await readUsage(env, "device:dev1", WK)).ai).toBe(0);
+  });
+
   it("stt-token is refused at the voice limit", async () => {
     const env = envWithDb();
     const week = WK;

@@ -22,7 +22,7 @@ import {
 } from "./userSync";
 import { emailCheck, passwordLogin, passwordSignup } from "./passwordAuth";
 import { expireFiles } from "./retention";
-import { chargeHalfAi } from "./usage";
+import { chargeHalfAi, refundAi } from "./usage";
 import type { UserDeps } from "./userSync";
 import { countAi, quotaError, usageGate, voiceExceeded } from "./usage";
 import type { UsageGate } from "./usage";
@@ -201,6 +201,7 @@ export function createHandler(deps: HandlerDeps) {
         }
         return await ocr(request, deps);
       } catch (e) {
+        if (gate) await refundAi(gate);
         if (e instanceof LLMError) {
           if (e.kind === "http") return jsonError(502, "upstream_error");
           if (e.kind === "timeout") return jsonError(504, "upstream_timeout");
@@ -829,6 +830,7 @@ async function meetingAskStream(
         const out = isObj(meta) ? { ...meta, answer } : { answer };
         const payload = askBody(out as Record<string, unknown>, windows, catalog);
         if (!payload) {
+          if (gate) await refundAi(gate);
           send("error", { code: "invalid_model_output" });
         } else {
           if (payload.offTopic === true && gate) await chargeHalfAi(gate);
@@ -840,6 +842,7 @@ async function meetingAskStream(
           ? (e.kind === "timeout" ? "upstream_timeout"
              : e.kind === "http" ? "upstream_error" : "invalid_model_output")
           : "internal_error";
+        if (gate) await refundAi(gate);
         try {
           send("error", { code });
           controller.close();

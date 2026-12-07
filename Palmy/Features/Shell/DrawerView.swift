@@ -154,8 +154,8 @@ struct DrawerView: View {
                 .padding(.top, 2)
             } else {
                 meter(label: "AI",
-                      value: "\((u?.ai.used ?? 0).formatted())/\((u?.ai.limit ?? 50).formatted())",
-                      fraction: Double(u?.ai.used ?? 0) / Double(max(1, u?.ai.limit ?? 50)))
+                      value: "\(min(u?.ai.used ?? 0, u?.ai.limit ?? 50).formatted())/\((u?.ai.limit ?? 50).formatted())",
+                      fraction: min(1, Double(u?.ai.used ?? 0) / Double(max(1, u?.ai.limit ?? 50))))
                 meter(label: "Voice", value: voiceMeterText(u),
                       fraction: u?.voiceFraction ?? 0)
                 Button { onNavigate(.paywall) } label: {
