@@ -123,6 +123,8 @@ struct AttachmentViewer: View {
                 return String(localized: "Couldn't download the file")
             case .storeOwnerMismatch:
                 return String(localized: "Sign in to download this file")
+            case .rateLimited:
+                return String(localized: "Too many requests — try again later")
             }
         }
         if let url = error as? URLError {

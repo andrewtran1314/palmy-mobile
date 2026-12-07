@@ -43,6 +43,11 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
     private func check(_ res: URLResponse) throws {
         guard let http = res as? HTTPURLResponse else { throw SyncError.http(0) }
         if http.statusCode == 401 { throw SyncError.sessionInvalid }
+        if http.statusCode == 429 {
+            throw SyncError.rateLimited(retryAfter: http
+                .value(forHTTPHeaderField: "Retry-After")
+                .flatMap(TimeInterval.init))
+        }
         guard (200..<300).contains(http.statusCode) else {
             throw SyncError.http(http.statusCode)
         }

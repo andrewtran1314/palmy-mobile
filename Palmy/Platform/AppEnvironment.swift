@@ -758,9 +758,13 @@ public final class AppEnvironment {
                 try await engine.sync()
                 await MainActor.run { self?.lastSyncAt = Date() }
             } catch {
-                // Back off: retry once later on transient failures.
-                let delay = await engine.retryDelay
-                if (error as? SyncError) != .sessionInvalid {
+                // 429: the engine itself gates every trigger until the
+                // server's Retry-After — no retry timer would help.
+                // Other transient failures back off and retry once later.
+                if case .rateLimited = error as? SyncError {
+                    // no-op
+                } else if (error as? SyncError) != .sessionInvalid {
+                    let delay = await engine.retryDelay
                     Task { [weak self] in
                         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                         await self?.scheduleSync(after: 0)
@@ -806,7 +810,10 @@ public final class AppEnvironment {
 
     private func startDirtyObserver() {
         guard dirtyObserver == nil else { return }
-        let observer = SyncDirtyObserver { [weak self] in
+        let engine = syncEngine
+        let observer = SyncDirtyObserver(
+            engineApplying: { engine?.applyingWrites.isOn ?? false }) {
+            [weak self] in
             Task { @MainActor in self?.scheduleSync(after: 2) }
         }
         db.queue.add(transactionObserver: observer)
@@ -960,7 +967,14 @@ public final class AppEnvironment {
 /// them, so the engine stamps syncMeta there to avoid echo storms.
 private final class SyncDirtyObserver: TransactionObserver {
     let onChange: @Sendable () -> Void
-    init(onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+    /// True while the engine commits pull-apply/purge writes — those are
+    /// the cloud's own data, not fresh local dirt, so they don't retrigger.
+    let engineApplying: @Sendable () -> Bool
+    init(engineApplying: @escaping @Sendable () -> Bool,
+         onChange: @escaping @Sendable () -> Void) {
+        self.engineApplying = engineApplying
+        self.onChange = onChange
+    }
     private var touched = false
 
     func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool {
@@ -968,7 +982,7 @@ private final class SyncDirtyObserver: TransactionObserver {
     }
     func databaseDidChange(with event: DatabaseEvent) { touched = true }
     func databaseDidCommit(_ db: GRDB.Database) {
-        if touched { touched = false; onChange() }
+        if touched { touched = false; if !engineApplying() { onChange() } }
     }
     func databaseDidRollback(_ db: GRDB.Database) { touched = false }
 }

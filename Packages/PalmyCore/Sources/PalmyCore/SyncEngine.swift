@@ -80,9 +80,23 @@ public extension SyncTransport {
 public enum SyncError: Error, Equatable {
     case sessionInvalid
     case http(Int)
+    /// Server answered 429 — `retryAfter` is its Retry-After seconds, nil
+    /// when the header was absent.
+    case rateLimited(retryAfter: TimeInterval?)
     /// The store being synced doesn't belong to the session's user — a
     /// store/account mismatch that must never push (privacy).
     case storeOwnerMismatch
+}
+
+/// Set while the engine commits its own writes (pull-apply, purge deletes).
+/// GRDB calls transaction observers on the writer thread inside the commit,
+/// so the flag is a plain lock — never touched through the actor. The app's
+/// dirty observer reads it to tell engine writes from user writes.
+public final class SyncWriteFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _on = false
+    public var isOn: Bool { lock.lock(); defer { lock.unlock() }; return _on }
+    func set(_ new: Bool) { lock.lock(); _on = new; lock.unlock() }
 }
 
 /// Push/pull against Palmy Cloud. LWW on updatedAt; every applied write is
@@ -124,6 +138,11 @@ public actor SyncEngine {
     /// Keys pushed this sync cycle — during a resync they count as known
     /// to the server, so a fresh local row is never dropped as an orphan.
     private var pushedKeys = Set<String>()
+    /// While set (a 429 came back), every sync trigger is a no-op until this
+    /// deadline — the Retry-After the worker sent, or one hour when absent.
+    private var rateLimitedUntil: Date?
+    /// Read by the app's dirty observer; see SyncWriteFlag.
+    public nonisolated let applyingWrites = SyncWriteFlag()
 
     public init(db: PalmyDatabase, repo: ItemRepository, transport: SyncTransport,
                 filesDir: URL, deviceId: String, now: @escaping @Sendable () -> Date = Date.init,
@@ -146,6 +165,10 @@ public actor SyncEngine {
     /// Returns false when it skipped — failures throw.
     @discardableResult
     public func sync() async throws -> Bool {
+        if let until = rateLimitedUntil, now() < until {
+            PerfLog.mark("sync skipped: rate-limited until \(until)")
+            return false
+        }
         if let inflight {
             PerfLog.mark("sync joined in-flight")
             return try await inflight.value
@@ -159,6 +182,7 @@ public actor SyncEngine {
                 try await push()
                 try await pull()
                 failures = 0
+                rateLimitedUntil = nil
                 PerfLog.mark("sync total \(PerfLog.ms(tSync))")
                 // File work is deferred off the critical path — the caller's
                 // records are applied; uploads/thumbs drain in the background.
@@ -167,6 +191,10 @@ public actor SyncEngine {
             } catch {
                 PerfLog.mark("sync failed: \(error)")
                 failures += 1
+                if case .rateLimited(let retryAfter) = error as? SyncError {
+                    rateLimitedUntil = now()
+                        .addingTimeInterval(retryAfter ?? 3600)
+                }
                 if (error as? SyncError) == .sessionInvalid {
                     await onSessionInvalid()
                 }
@@ -419,15 +447,23 @@ public actor SyncEngine {
     /// Removes the row and any attachment binaries; the syncMeta entry stays.
     private func hardDelete(tbl: String, id: String) async throws {
         guard let uuid = UUID(uuidString: id) else { return }
-        let urls = try await db.queue.write { d -> [URL] in
-            var urls: [URL] = []
-            if tbl == "attachment",
-               let a = try Attachment.fetchOne(d, key: uuid) {
-                urls.append(a.fileURL(filesDir: filesDir))
-                if let t = a.thumbURL(filesDir: filesDir) { urls.append(t) }
+        let urls: [URL]
+        do {
+            // Flag scoped to this write only — a user commit can't land
+            // mid-transaction, but must not be muted during the awaits.
+            applyingWrites.set(true)
+            defer { applyingWrites.set(false) }
+            urls = try await db.queue.write { d -> [URL] in
+                var urls: [URL] = []
+                if tbl == "attachment",
+                   let a = try Attachment.fetchOne(d, key: uuid) {
+                    urls.append(a.fileURL(filesDir: filesDir))
+                    if let t = a.thumbURL(filesDir: filesDir) { urls.append(t) }
+                }
+                try d.execute(sql: "DELETE FROM \"\(tbl)\" WHERE id = ?",
+                              arguments: [uuid])
+                return urls
             }
-            try d.execute(sql: "DELETE FROM \"\(tbl)\" WHERE id = ?", arguments: [uuid])
-            return urls
         }
         for u in urls { try? FileManager.default.removeItem(at: u) }
         var pending = try await db.queue.read { d in try Self.pendingPurgeMap(d) }
@@ -621,7 +657,9 @@ public actor SyncEngine {
     /// transactions were the dominant apply cost on big pages.
     private func applyPage(_ records: [SyncedRecord]) throws
         -> (remindersChanged: Bool, thumbs: [Attachment], filesToRemove: [URL]) {
-        try db.queue.write { d in
+        applyingWrites.set(true)
+        defer { applyingWrites.set(false) }
+        return try db.queue.write { d in
             // No FKs are declared today, but if any are added a child can
             // legitimately arrive before its parent within one page — the
             // commit-time check is enough.

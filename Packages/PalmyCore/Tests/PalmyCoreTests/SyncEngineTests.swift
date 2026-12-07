@@ -11,6 +11,7 @@ final class SyncEngineTests: XCTestCase {
         var pulls = 0
         var uploads: [(id: String, thumb: Bool, bytes: Int)] = []
         var failWith: SyncError?
+        var failPull: SyncError?
         var failingUploads: Set<String> = []
         var failDownloads = false
         var downloadBytes = Data([0xDE, 0xAD])
@@ -25,6 +26,7 @@ final class SyncEngineTests: XCTestCase {
         }
         func pull(cursor: Int64, limit: Int) async throws -> PullReply {
             defer { pulls += 1 }
+            if let failPull { throw failPull }
             return pullPages.isEmpty
                 ? PullReply(records: [], nextCursor: cursor, hasMore: false)
                 : pullPages.removeFirst()
@@ -304,6 +306,95 @@ final class SyncEngineTests: XCTestCase {
         try await db.queue.write { d in try Self.item().insert(d) }
         _ = try? await engine.sync()
         XCTAssertTrue(flag.value)
+    }
+
+    /// A 429 gates every further trigger until Retry-After — no request at
+    /// all is made before the deadline, and success clears the gate.
+    func testRateLimitedGatesUntilRetryAfter() async throws {
+        let clock = Clock()
+        let (engine, db, repo, t, filesDir) = try await makeStack()
+        let clocked = SyncEngine(db: db, repo: repo, transport: t,
+                                 filesDir: filesDir, deviceId: "dev",
+                                 now: { clock.now })
+        _ = engine
+        t.failPull = .rateLimited(retryAfter: 600)
+
+        _ = try? await clocked.sync()
+        XCTAssertEqual(t.pulls, 1)
+
+        _ = try await clocked.sync()
+        XCTAssertEqual(t.pulls, 1, "gated — no request before Retry-After")
+
+        clock.now += 599
+        _ = try await clocked.sync()
+        XCTAssertEqual(t.pulls, 1, "still inside the window")
+
+        clock.now += 2
+        t.failPull = nil
+        _ = try await clocked.sync()
+        XCTAssertEqual(t.pulls, 2, "deadline passed — syncs again")
+        _ = try await clocked.sync()
+        XCTAssertEqual(t.pulls, 3, "success cleared the gate")
+    }
+
+    /// A 429 with no Retry-After header backs off a full hour.
+    func testRateLimitedWithoutHeaderGatesOneHour() async throws {
+        let clock = Clock()
+        let (engine, db, repo, t, filesDir) = try await makeStack()
+        let clocked = SyncEngine(db: db, repo: repo, transport: t,
+                                 filesDir: filesDir, deviceId: "dev",
+                                 now: { clock.now })
+        _ = engine
+        t.failPull = .rateLimited(retryAfter: nil)
+
+        _ = try? await clocked.sync()
+        clock.now += 3599
+        _ = try await clocked.sync()
+        XCTAssertEqual(t.pulls, 1, "no header → one-hour gate")
+        clock.now += 2
+        _ = try? await clocked.sync()
+        XCTAssertEqual(t.pulls, 2, "deadline passed — retried (still 429)")
+    }
+
+    /// Mirror of the app's SyncDirtyObserver: pull-apply commits on syncable
+    /// tables must not look like local writes — no follow-up sync is due.
+    func testPullApplyDoesNotScheduleFollowUpSync() async throws {
+        final class Probe: TransactionObserver, @unchecked Sendable {
+            let engine: SyncEngine
+            var touched = false
+            var unsuppressedCommits = 0
+            var suppressedCommits = 0
+            init(engine: SyncEngine) { self.engine = engine }
+            func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool {
+                SyncEngine.syncableTables.contains(eventKind.tableName)
+            }
+            func databaseDidChange(with event: DatabaseEvent) { touched = true }
+            func databaseDidCommit(_ db: GRDB.Database) {
+                guard touched else { return }
+                touched = false
+                if engine.applyingWrites.isOn {
+                    suppressedCommits += 1
+                } else {
+                    unsuppressedCommits += 1
+                }
+            }
+            func databaseDidRollback(_ db: GRDB.Database) { touched = false }
+        }
+
+        let (engine, db, _, t, _) = try await makeStack()
+        let probe = Probe(engine: engine)
+        db.queue.add(transactionObserver: probe)
+
+        t.pullPages = [PullReply(records: [
+            Self.record(id: UUID(), updatedMs: 100),
+            Self.record(id: UUID(), updatedMs: 200),
+        ], nextCursor: 5, hasMore: false)]
+        _ = try await engine.sync()
+
+        XCTAssertEqual(probe.suppressedCommits, 1,
+                       "the page applied in one flagged commit")
+        XCTAssertEqual(probe.unsuppressedCommits, 0,
+                       "no commit reads as local dirt → no follow-up sync")
     }
 
     // MARK: - natural-key merge (UNIQUE conflicts)
