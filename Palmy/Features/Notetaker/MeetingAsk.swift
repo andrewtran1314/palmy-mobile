@@ -191,7 +191,7 @@ final class MeetingAskViewModel: Identifiable {
                 var errorCode: String?
                 for try await ev in env.extraction.askMeetingStream(
                     question: q, context: context, meetings: snap.catalog,
-                    history: history, language: nil, uiLocale: .current) {
+                    history: history, language: Bundle.main.preferredLocalizations.first ?? "en", uiLocale: .current) {
                     switch ev {
                     case .delta(let t):
                         if !firstDelta {

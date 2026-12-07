@@ -565,6 +565,14 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
 /// Meeting Q&A over client-retrieved transcript windows. 1 AI use; an
 /// off-topic refusal is swapped to a half. Citations are dropped unless
 /// their start+meetingId match a context window the client sent.
+/// Ask replies in the app's interface language: the client's "language",
+/// else the uiLocale's language code (older clients), else English.
+function askReplyLanguage(body: Record<string, unknown>): string {
+  if (typeof body.language === "string" && body.language.trim()) return body.language.trim().slice(0, 16);
+  if (typeof body.uiLocale === "string" && body.uiLocale) return body.uiLocale.split(/[-_]/)[0].slice(0, 8);
+  return "en";
+}
+
 const ASK_QUESTION_CAP = 500;
 const ASK_CONTEXT_CAP = 12_000;
 const ASK_CATALOG_CAP = 200;
@@ -653,7 +661,7 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
         context: windows,
         meetings: catalog,
         history,
-        language: typeof body.language === "string" && body.language ? body.language : undefined,
+        language: askReplyLanguage(body),
         uiLocale: body.uiLocale ?? "en",
         ...(typeof body.now === "string" ? { now: body.now.slice(0, 40) } : {}),
         ...(typeof body.timeZone === "string" ? { timeZone: body.timeZone.slice(0, 64) } : {}),
@@ -767,7 +775,7 @@ async function meetingAskStream(
         context: windows,
         meetings: catalog,
         history,
-        language: typeof body.language === "string" && body.language ? body.language : undefined,
+        language: askReplyLanguage(body),
         uiLocale: body.uiLocale ?? "en",
         ...(typeof body.now === "string" ? { now: (body.now as string).slice(0, 40) } : {}),
         ...(typeof body.timeZone === "string" ? { timeZone: (body.timeZone as string).slice(0, 64) } : {}),

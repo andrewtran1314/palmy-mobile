@@ -117,7 +117,8 @@ struct NotetakerView: View {
             }
             .presentationDetents([.height(340)])
         }
-        .sheet(item: $presentedAskVM) { vm in
+        // Closing the sheet ends the conversation — nothing kept in memory.
+        .sheet(item: $presentedAskVM, onDismiss: { askVM = nil }) { vm in
             MeetingAskSheet(vm: vm,
                             onCitation: openCitation,
                             onSave: saveAnswer,
