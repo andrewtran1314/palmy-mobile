@@ -88,6 +88,7 @@ public struct ItemRepository: Sendable {
                     kind: v.kind, model: model, vec: ItemVector.pack(v.values))
                 try row.insert(d)
             }
+            VectorIndex.writeGeneration.bump()
         }
     }
 
@@ -529,6 +530,11 @@ public struct ItemRepository: Sendable {
         try await db.queue.write { db in
             try updateSearchIndex(itemId: itemId, db: db)
         }
+    }
+
+    /// In-transaction variant — SyncEngine applies pull pages in one write.
+    func reindex(itemId: UUID, in d: GRDB.Database) throws {
+        try updateSearchIndex(itemId: itemId, db: d)
     }
 
     private func updateSearchIndex(itemId: UUID, db: GRDB.Database) throws {

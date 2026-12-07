@@ -435,15 +435,24 @@ struct CaptureSessionView: View {
                 // Typing wins over the mic: tapping the transcript stops
                 // listening and raises the keyboard with the cleaned text.
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(liveTranscriber.transcript.isEmpty
-                         ? String(localized: "Listening…")
-                         : liveTranscriber.transcript)
-                        .font(PalmyFont.body)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture { stopListeningForTyping() }
+                    Group {
+                        if liveTranscriber.finalText.isEmpty
+                            && liveTranscriber.unfinalText.isEmpty {
+                            Text(String(localized: "Listening…"))
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        } else {
+                            Text(liveTranscriber.finalText)
+                                .foregroundStyle(PalmyTheme.fg)
+                                + Text(liveTranscriber.unfinalText.isEmpty ? ""
+                                       : " " + liveTranscriber.unfinalText)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
+                    }
+                    .font(PalmyFont.body)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { stopListeningForTyping() }
                 }
                 .accessibilityLabel("Transcript. Tap to type instead")
             } else {

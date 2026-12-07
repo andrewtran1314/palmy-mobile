@@ -277,16 +277,19 @@ struct AskPalmyView: View {
                 }
                 PalmyMascot(state: .listening, size: 64)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(transcriber.finalText.isEmpty ? String(localized: "Listening…") : transcriber.finalText)
-                    .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 20))
-                    .foregroundStyle(transcriber.finalText.isEmpty ? PalmyTheme.fgMuted : PalmyTheme.fg)
-                if !transcriber.unfinalText.isEmpty {
-                    Text(transcriber.unfinalText)
-                        .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 20))
+            Group {
+                if transcriber.finalText.isEmpty && transcriber.unfinalText.isEmpty {
+                    Text(String(localized: "Listening…"))
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                } else {
+                    Text(transcriber.finalText).foregroundStyle(PalmyTheme.fg)
+                        + Text(transcriber.unfinalText.isEmpty ? ""
+                               : (transcriber.finalText.isEmpty ? transcriber.unfinalText
+                                  : " " + transcriber.unfinalText))
                         .foregroundStyle(PalmyTheme.fgMuted)
                 }
             }
+            .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 20))
             .lineLimit(4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)

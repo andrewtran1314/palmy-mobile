@@ -1026,6 +1026,23 @@
         }
       }
     },
+    "At least 8 characters": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At least 8 characters"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ít nhất 8 ký tự"
+          }
+        }
+      }
+    },
     "Attachments available on every device": {
       "localizations": {
         "en": {
@@ -1403,6 +1420,23 @@
         }
       }
     },
+    "Checking…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kiểm tra…"
+          }
+        }
+      }
+    },
     "Choose photos": {
       "localizations": {
         "vi": {
@@ -1774,6 +1808,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tạo tài khoản Palmy"
+          }
+        }
+      }
+    },
+    "Create your account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create your account"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạo tài khoản của bạn"
           }
         }
       }
@@ -2563,6 +2614,23 @@
         }
       }
     },
+    "Finding the right moments…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finding the right moments…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang tìm đúng đoạn…"
+          }
+        }
+      }
+    },
     "Flight": {
       "localizations": {
         "vi": {
@@ -2671,6 +2739,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chung"
+          }
+        }
+      }
+    },
+    "Getting your things ready…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting your things ready…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang chuẩn bị mọi thứ của bạn…"
           }
         }
       }
@@ -3045,6 +3130,17 @@
         }
       }
     },
+    "Jump to latest": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xuống tin mới nhất"
+          }
+        }
+      }
+    },
     "Just dropped in": {
       "localizations": {
         "vi": {
@@ -3123,6 +3219,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Để sau"
+          }
+        }
+      }
+    },
+    "Latest": {
+      "extractionState": "manual",
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mới nhất"
           }
         }
       }
@@ -3547,6 +3654,23 @@
         }
       }
     },
+    "New password": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New password"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mật khẩu mới"
+          }
+        }
+      }
+    },
     "New reminder": {
       "localizations": {
         "vi": {
@@ -3629,6 +3753,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chưa có ghi chú nào."
+          }
+        }
+      }
+    },
+    "No password is set on this account — continue with the same button you used before.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No password is set on this account — continue with the same button you used before."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản này chưa có mật khẩu — tiếp tục bằng đúng nút bạn đã dùng trước đây."
           }
         }
       }
@@ -4379,6 +4520,16 @@
         }
       }
     },
+    "Privacy Policy": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chính sách quyền riêng tư"
+          }
+        }
+      }
+    },
     "Pro": {
       "localizations": {
         "en": {
@@ -4433,6 +4584,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Đang đọc %lld mục…"
+          }
+        }
+      }
+    },
+    "Reading the transcript…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the transcript…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang đọc bản ghi…"
           }
         }
       }
@@ -5503,6 +5671,23 @@
         }
       }
     },
+    "Sign in or create an account — it only takes a moment.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in or create an account — it only takes a moment."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập hoặc tạo tài khoản — chỉ mất một lát."
+          }
+        }
+      }
+    },
     "Sign in to download this file": {
       "extractionState": "manual",
       "localizations": {
@@ -5923,6 +6108,16 @@
         }
       }
     },
+    "Terms of Use": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điều khoản sử dụng"
+          }
+        }
+      }
+    },
     "Text is read on your phone first. To understand it, the text — and sometimes the photo — is sent to an AI service, then deleted right away. Your originals stay on this phone. When you sign in, your items and files are stored in Palmy Cloud (Cloudflare) so you can restore them.": {
       "extractionState": "manual",
       "localizations": {
@@ -5996,6 +6191,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mật khẩu quá phổ biến — hãy chọn mật khẩu khó đoán hơn."
+          }
+        }
+      }
+    },
+    "This email uses Sign in with %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This email uses Sign in with %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email này dùng Đăng nhập bằng %@"
           }
         }
       }
@@ -6395,6 +6607,23 @@
         }
       }
     },
+    "Try again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử lại"
+          }
+        }
+      }
+    },
     "Turn on in Settings": {
       "localizations": {
         "vi": {
@@ -6722,6 +6951,40 @@
         }
       }
     },
+    "Welcome back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome back"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chào mừng trở lại"
+          }
+        }
+      }
+    },
+    "Welcome to Palmy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to Palmy"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chào mừng đến với Palmy"
+          }
+        }
+      }
+    },
     "What are you looking for?": {
       "localizations": {
         "vi": {
@@ -6754,6 +7017,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tuần này có gì đến hạn?"
+          }
+        }
+      }
+    },
+    "What's your email?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What's your email?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email của bạn là gì?"
           }
         }
       }
@@ -6831,6 +7111,23 @@
         }
       }
     },
+    "Writing the answer…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing the answer…"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang viết câu trả lời…"
+          }
+        }
+      }
+    },
     "Wrong email or password.": {
       "extractionState": "manual",
       "localizations": {
@@ -6894,6 +7191,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bạn đã xong hết"
+          }
+        }
+      }
+    },
+    "You're in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're in"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã vào"
           }
         }
       }
@@ -7171,278 +7485,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "năm"
-          }
-        }
-      }
-    },
-    "Welcome to Palmy": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Welcome to Palmy"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chào mừng đến với Palmy"
-          }
-        }
-      }
-    },
-    "Sign in or create an account — it only takes a moment.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in or create an account — it only takes a moment."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đăng nhập hoặc tạo tài khoản — chỉ mất một lát."
-          }
-        }
-      }
-    },
-    "What's your email?": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What's your email?"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Email của bạn là gì?"
-          }
-        }
-      }
-    },
-    "Checking…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checking…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang kiểm tra…"
-          }
-        }
-      }
-    },
-    "Welcome back": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Welcome back"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chào mừng trở lại"
-          }
-        }
-      }
-    },
-    "Create your account": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create your account"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tạo tài khoản của bạn"
-          }
-        }
-      }
-    },
-    "New password": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New password"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mật khẩu mới"
-          }
-        }
-      }
-    },
-    "At least 8 characters": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "At least 8 characters"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ít nhất 8 ký tự"
-          }
-        }
-      }
-    },
-    "This email uses Sign in with %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This email uses Sign in with %@"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Email này dùng Đăng nhập bằng %@"
-          }
-        }
-      }
-    },
-    "You're in": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You're in"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bạn đã vào"
-          }
-        }
-      }
-    },
-    "Getting your things ready…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Getting your things ready…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang chuẩn bị mọi thứ của bạn…"
-          }
-        }
-      }
-    },
-    "Reading the transcript…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reading the transcript…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang đọc bản ghi…"
-          }
-        }
-      }
-    },
-    "Finding the right moments…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finding the right moments…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang tìm đúng đoạn…"
-          }
-        }
-      }
-    },
-    "Writing the answer…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Writing the answer…"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đang viết câu trả lời…"
-          }
-        }
-      }
-    },
-    "Try again": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Try again"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Thử lại"
-          }
-        }
-      }
-    },
-    "No password is set on this account — continue with the same button you used before.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No password is set on this account — continue with the same button you used before."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tài khoản này chưa có mật khẩu — tiếp tục bằng đúng nút bạn đã dùng trước đây."
           }
         }
       }

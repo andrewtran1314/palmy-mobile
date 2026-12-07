@@ -4,6 +4,9 @@ interface Env {
   LLM_PROVIDER?: string;
   LLM_API_KEY?: string;
   LLM_MODEL?: string;
+  /// Alternate provider used once when the primary LLM times out.
+  QWEN_API_KEY?: string;
+  QWEN_MODEL?: string;
   OCR_API_KEY?: string;
   OCR_MODEL?: string;
   GLOBAL_EXTRACT_CAP?: string;
@@ -19,4 +22,6 @@ interface Env {
   USAGE_COUNTER: DurableObjectNamespace;
   DB: D1Database;
   FILES?: R2Bucket;
+  /// Optional contact shown on the public /terms and /privacy pages.
+  SUPPORT_EMAIL?: string;
 }

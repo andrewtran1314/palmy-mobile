@@ -273,6 +273,9 @@ struct LibraryView: View {
     /// Order: date, type, selected tags, unselected top tags, "All tags" —
     /// active filters are always first so they never scroll out of reach.
     private var chipsRow: some View {
+        // `.frame(maxWidth:)` clamps the reported size to the proposal —
+        // without it this ScrollView leaks its content's ideal width up
+        // through the shell's ZStack and blows the whole screen out to ~1k pt.
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 dateChip
@@ -302,6 +305,7 @@ struct LibraryView: View {
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.vertical, 4)
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, PalmyTheme.Spacing.sm)
     }
 

@@ -35,6 +35,11 @@ struct TodayView: View {
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.bottom, 96)
         }
+        // Pin the scroll axis width to the container: the shell's ZStack
+        // otherwise ratchets wider each relayout on iOS 26/27 when late
+        // sections insert (each pass reports proposal + slack up to the
+        // content's ideal width).
+        .containerRelativeFrame(.horizontal)
         .background(PalmyTheme.bg)
         .sheet(isPresented: Binding(get: { changeTarget != nil },
                                     set: { if !$0 { changeTarget = nil } })) {
@@ -78,7 +83,7 @@ struct TodayView: View {
                     bubbleCard(first)
                     if bubbles.count > 1 {
                         HStack(spacing: 5) {
-                            ForEach(Array(bubbles.enumerated()), id: \.offset) { i, _ in
+                            ForEach(Array(bubbles.prefix(4).enumerated()), id: \.offset) { i, _ in
                                 Circle().fill(i == 0 ? PalmyTheme.fgMuted : PalmyTheme.fgMuted.opacity(0.4))
                                     .frame(width: 5, height: 5)
                             }

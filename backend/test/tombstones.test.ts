@@ -179,4 +179,38 @@ describe("delete account", () => {
     expect(env.FILES.objects.has("u/u1/att1/thumb")).toBe(false);
     expect(env.FILES.objects.has("u/u2/other")).toBe(true);
   });
+
+  it("clears every per-user row: credentials, plans, usage, sync state", async () => {
+    const env = makeEnv();
+    const token = await seedSession(env);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO credentials (user_id, password_hash, salt, iterations, created_at, updated_at) " +
+        "VALUES ('u1','h','s',1,0,0)"),
+      env.DB.prepare(
+        "INSERT INTO plans (user_id, tier, expires_at, updated_at) VALUES ('u1','pro',1,0)"),
+      env.DB.prepare(
+        "INSERT INTO usage (subject, week, ai, voice_words, voice_seconds, updated_at) " +
+        "VALUES ('user:u1','2026-01',5,0,0,0)"),
+      env.DB.prepare(
+        "INSERT INTO user_sync_state (user_id, purged_before_seq) VALUES ('u1',7)"),
+    ]);
+
+    const res = await deleteAccount(
+      authed("https://x/v1/account", token, { method: "DELETE" }), deps(env));
+    expect(res.status).toBe(200);
+    const checks: [string, string][] = [
+      ["records", "user_id='u1'"], ["files", "user_id='u1'"],
+      ["sessions", "user_id='u1'"], ["identities", "user_id='u1'"],
+      ["credentials", "user_id='u1'"], ["plans", "user_id='u1'"],
+      ["usage", "subject='user:u1'"], ["user_sync_state", "user_id='u1'"],
+      ["users", "id='u1'"],
+    ];
+    for (const [table, where] of checks) {
+      const row = await env.DB
+        .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`)
+        .first<{ n: number }>();
+      expect(row!.n, table).toBe(0);
+    }
+  });
 });

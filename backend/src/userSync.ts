@@ -233,11 +233,15 @@ export async function authLogout(request: Request, deps: UserDeps): Promise<Resp
 }
 
 export async function me(request: Request, deps: UserDeps): Promise<Response> {
-  const session = await requireSession(request, deps.env);
-  if (session instanceof Response) return session;
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  if (!token) return jsonError(401, "session_invalid");
+  const hash = await sha256Hex(token);
+  // One query: the session row plus its user.
   const user = await deps.env.DB
-    .prepare("SELECT id, email, name FROM users WHERE id = ?")
-    .bind(session.userId)
+    .prepare("SELECT u.id, u.email, u.name FROM sessions s " +
+             "JOIN users u ON u.id = s.user_id " +
+             "WHERE s.token_hash = ? AND s.expires_at > ?")
+    .bind(hash, Date.now())
     .first();
   if (!user) return jsonError(401, "session_invalid");
   return Response.json({ user });
@@ -259,11 +263,17 @@ export async function deleteAccount(request: Request, deps: UserDeps): Promise<R
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   }
+  // rc_events has no user column (webhook idempotency by event id) — nothing
+  // per-user to remove there.
   await deps.env.DB.batch([
     deps.env.DB.prepare("DELETE FROM records WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM files WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM identities WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM credentials WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM plans WHERE user_id = ?").bind(uid),
+    deps.env.DB.prepare("DELETE FROM usage WHERE subject = ?").bind(`user:${uid}`),
+    deps.env.DB.prepare("DELETE FROM user_sync_state WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(uid),
   ]);
   return Response.json({ ok: true });
@@ -275,9 +285,16 @@ export async function syncPush(request: Request, deps: UserDeps): Promise<Respon
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.syncStore) return jsonError(503, "sync_not_configured");
-  const plan = await planFor(deps.env, session.userId);
-  const capped = await userCap(session.userId, "sync", plan.tier, deps);
-  if (capped) return capped;
+  const [plan, used] = await Promise.all([
+    planFor(deps.env, session.userId),
+    deps.counter.increment(`u:${session.userId}`, "sync", utcDay(deps.now())),
+  ]);
+  if (used > (USER_LIMITS[plan.tier] ?? USER_LIMITS.free).sync) {
+    return Response.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(retryAfterSeconds(deps.now())) } }
+    );
+  }
 
   const len = Number(request.headers.get("content-length") ?? 0);
   if (len > MAX_PUSH_BODY) return jsonError(413, "body_too_large");
@@ -341,9 +358,16 @@ export async function syncPull(request: Request, deps: UserDeps): Promise<Respon
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.syncStore) return jsonError(503, "sync_not_configured");
-  const plan = await planFor(deps.env, session.userId);
-  const capped = await userCap(session.userId, "sync", plan.tier, deps);
-  if (capped) return capped;
+  const [plan, used] = await Promise.all([
+    planFor(deps.env, session.userId),
+    deps.counter.increment(`u:${session.userId}`, "sync", utcDay(deps.now())),
+  ]);
+  if (used > (USER_LIMITS[plan.tier] ?? USER_LIMITS.free).sync) {
+    return Response.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(retryAfterSeconds(deps.now())) } }
+    );
+  }
 
   const url = new URL(request.url);
   const cursor = Math.max(0, Number(url.searchParams.get("cursor") ?? "0") || 0);

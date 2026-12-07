@@ -171,3 +171,14 @@ Return only one JSON object, no prose, no code fences:
 - actionItems: only when the answer surfaces to-dos/commitments from the meetings; null otherwise.
 - email: only when the question asks to draft or send an email about the answer; a send-ready subject + body in the question's language; null otherwise.
 - offTopic: true ONLY when the question cannot be answered from the provided windows and catalog (general knowledge, chit-chat, unrelated requests). Then answer is a short polite decline in the question's language, citations/followups/actionItems/email are empty/null.`;
+
+/// Streaming variant: the model emits the plain answer first, then a
+/// <<<META>>> delimiter line, then the JSON extras (same schema minus
+/// "answer"). The worker re-frames answer deltas as SSE.
+export const MEETING_ASK_STREAM_SYSTEM = MEETING_ASK_SYSTEM
+  .replace(
+    "Return only one JSON object, no prose, no code fences:",
+    "First output the plain answer text (the \"answer\" rules below), then a line containing exactly <<<META>>>, then one JSON object, no code fences:"
+  )
+  .replace('{"answer":string,"citations"', '{"citations"');
+

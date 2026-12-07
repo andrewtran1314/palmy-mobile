@@ -19,6 +19,25 @@ public actor VectorIndex {
 
     public init() {}
 
+    /// Bumped on every itemVector write (pull apply or local re-embed) so the
+    /// in-memory index reloads only when actually stale.
+    public static let writeGeneration = VectorWriteGeneration()
+
+    public final class VectorWriteGeneration: @unchecked Sendable {
+        private var lock = NSLock()
+        private var value = 0
+        public func bump() { lock.lock(); value += 1; lock.unlock() }
+        public var current: Int { lock.lock(); defer { lock.unlock() }; return value }
+    }
+
+    private var loadedGeneration = -1
+
+    /// True when itemVector rows changed since the last `reload` — callers
+    /// can skip an expensive re-read when false.
+    public var isStale: Bool {
+        loadedGeneration != Self.writeGeneration.current
+    }
+
     /// Replace the index from live itemVector rows.
     public func reload(repo: ItemRepository) async throws {
         let rows = try repo.allItemVectors()
@@ -35,6 +54,7 @@ public actor VectorIndex {
         matrix = flat
         rowItems = items
         dims = d
+        loadedGeneration = Self.writeGeneration.current
     }
 
     public var isEmpty: Bool { rowItems.isEmpty }

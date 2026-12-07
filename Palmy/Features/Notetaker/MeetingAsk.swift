@@ -40,6 +40,9 @@ final class MeetingAskViewModel: Identifiable {
     private(set) var meetingDates: [String: Date] = [:]
     /// The in-flight question — its bubble shows instantly on send.
     private(set) var pendingQuestion: String?
+    /// Streamed answer text accumulating in the live bubble; non-empty from
+    /// the first delta until `done` lands.
+    private(set) var streamedAnswer = ""
     /// Last question sent — "Try again" resends it.
     private(set) var lastQuestion: String?
 
@@ -52,8 +55,17 @@ final class MeetingAskViewModel: Identifiable {
         self.scope = scope
     }
 
+    /// Everything one ask needs from local storage — built off the main
+    /// actor (ItemRepository calls are queue-safe).
+    struct CandidateSnapshot {
+        var titles: [String: String]
+        var dates: [String: Date]
+        var windows: [(meetingId: UUID, start: Int, text: String)]
+        var catalog: [MeetingCatalogEntry]
+    }
+
     /// The in-scope meetings, newest first.
-    private func scopedItems() -> [Item] {
+    nonisolated private func scopedItems() -> [Item] {
         switch scope {
         case .allMeetings:
             return (try? env.repo.meetingItems()) ?? []
@@ -63,32 +75,26 @@ final class MeetingAskViewModel: Identifiable {
     }
 
     /// Transcript windows of the in-scope meetings, once per ask.
-    private func candidates() -> [(meetingId: UUID, start: Int, text: String)] {
+    nonisolated private func candidates() -> CandidateSnapshot {
         var titles: [String: String] = [:]
         var dates: [String: Date] = [:]
         var out: [(meetingId: UUID, start: Int, text: String)] = []
-        for item in scopedItems() {
+        let items = scopedItems()
+        var fields: [UUID: [ExtractedField]] = [:]
+        for item in items {
             titles[item.id.uuidString] = item.title
             dates[item.id.uuidString] = item.createdAt
+            fields[item.id] = (try? env.repo.fields(itemId: item.id)) ?? []
             guard !item.rawText.isEmpty else { continue }
             for w in MeetingRetrieval.windows(from: item.rawText) {
                 out.append((item.id, w.start, w.text))
             }
         }
-        meetingTitles = titles
-        meetingDates = dates
-        return out
-    }
-
-    /// Every in-scope meeting as a catalog entry — metadata questions
-    /// (dates, counts, longest) work even without transcript windows.
-    private func catalog() -> [MeetingCatalogEntry] {
-        let items = scopedItems()
-        var fields: [UUID: [ExtractedField]] = [:]
-        for item in items {
-            fields[item.id] = (try? env.repo.fields(itemId: item.id)) ?? []
-        }
-        return MeetingCatalog.build(items: items, fieldsByItem: fields)
+        // Metadata questions (dates, counts, longest) work even without
+        // transcript windows.
+        let catalog = MeetingCatalog.build(items: items, fieldsByItem: fields)
+        return CandidateSnapshot(titles: titles, dates: dates,
+                                 windows: out, catalog: catalog)
     }
 
     /// In-scope meetings ranked by the vector index so a big library only
@@ -118,10 +124,12 @@ final class MeetingAskViewModel: Identifiable {
         Task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingAsk") {
-                // Small fake latency so the thinking state is real UI, not a blink.
-                try? await Task.sleep(nanoseconds: 1_600_000_000)
-                let all = candidates()
-                let picked = MeetingRetrieval.topWindows(all, query: q)
+                // Fake streams like the real SSE endpoint: thinking first,
+                // then deltas growing the same live bubble.
+                let snap = await Task.detached { self.candidates() }.value
+                meetingTitles = snap.titles
+                meetingDates = snap.dates
+                let picked = MeetingRetrieval.topWindows(snap.windows, query: q)
                 let cite = picked.first.map {
                     MeetingAskResult.Citation(
                         meetingId: $0.meetingId.uuidString,
@@ -133,44 +141,95 @@ final class MeetingAskViewModel: Identifiable {
                     citations: cite.map { [$0] } ?? [],
                     followups: ["Who owns the launch email?", "What slipped to next week?"],
                     actionItems: [MeetingActionItem(title: "Send the beta invite list", owner: nil, dueDate: nil)])
-                appendRound(question: q, result: result,
-                            contextMeetingIds: picked.map { $0.meetingId.uuidString })
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                for word in result.answer.components(separatedBy: " ") {
+                    guard !Task.isCancelled else { return }
+                    streamedAnswer += (streamedAnswer.isEmpty ? "" : " ") + word
+                    try? await Task.sleep(nanoseconds: 40_000_000)
+                }
+                finishStream(question: q, result: result,
+                             contextMeetingIds: picked.map { $0.meetingId.uuidString })
                 return
             }
             #endif
-            let all = candidates()
-            var pool = all
-            if let ids = await topMeetingIds(q) {
-                let narrowed = all.filter { ids.contains($0.meetingId) }
-                if !narrowed.isEmpty { pool = narrowed }
+            // Local retrieval off the main actor.
+            let tAll = Date()
+            let snap = await Task.detached { self.candidates() }.value
+            meetingTitles = snap.titles
+            meetingDates = snap.dates
+            PerfLog.mark("ask candidates: \(snap.windows.count) windows, \(PerfLog.ms(tAll))")
+
+            var pool = snap.windows
+            // Embed only when narrowing is needed — when every candidate
+            // fits the window budget already, send them all (chronological).
+            let all = snap.windows
+            let totalChars = all.reduce(0) { $0 + $1.text.count }
+            var picked: [(meetingId: UUID, start: Int, text: String)]
+            if totalChars <= 12_000 || all.count <= 10 {
+                picked = all
+            } else {
+                let tEmbed = Date()
+                let ids = await topMeetingIds(q)
+                PerfLog.mark("ask embed: \(PerfLog.ms(tEmbed))")
+                if let ids {
+                    let narrowed = all.filter { ids.contains($0.meetingId) }
+                    if !narrowed.isEmpty { pool = narrowed }
+                }
+                picked = MeetingRetrieval.topWindows(pool, query: q)
             }
-            let picked = MeetingRetrieval.topWindows(pool, query: q)
             let context = picked.map {
                 MeetingAskWindow(meetingId: $0.meetingId.uuidString,
                                  start: $0.start, text: $0.text)
             }
-            let catalog = catalog()
             let history = rounds.suffix(4).map {
                 MeetingAskTurn(q: $0.question, a: $0.result.answer)
             }
+            let tReq = Date()
+            var firstDelta = false
             do {
-                let result = try await env.extraction.askMeeting(
-                    question: q, context: context, meetings: catalog,
-                    history: history,
-                    language: nil, uiLocale: .current)
-                appendRound(question: q, result: result,
-                            contextMeetingIds: picked.map { $0.meetingId.uuidString })
-                await env.refreshUsage()
+                var done: MeetingAskResult?
+                var errorCode: String?
+                for try await ev in env.extraction.askMeetingStream(
+                    question: q, context: context, meetings: snap.catalog,
+                    history: history, language: nil, uiLocale: .current) {
+                    switch ev {
+                    case .delta(let t):
+                        if !firstDelta {
+                            firstDelta = true
+                            PerfLog.mark("ask first delta: \(PerfLog.ms(tReq))")
+                        }
+                        streamedAnswer += t
+                    case .done(let r):
+                        done = r
+                    case .error(let code):
+                        errorCode = code
+                    }
+                }
+                if let done {
+                    PerfLog.mark("ask done: \(PerfLog.ms(tReq))")
+                    finishStream(question: q, result: done,
+                                 contextMeetingIds: picked.map { $0.meetingId.uuidString })
+                    await env.refreshUsage()
+                } else {
+                    PerfLog.mark("ask stream ended (\(errorCode ?? "no done")): \(PerfLog.ms(tReq))")
+                    phase = .failed
+                    streamedAnswer = ""
+                    pendingQuestion = nil
+                }
             } catch let e as ProviderError {
+                PerfLog.mark("ask error: \(e) \(PerfLog.ms(tReq))")
+                streamedAnswer = ""
                 switch e {
                 case .quotaExceeded: phase = .quotaExceeded
                 case .offline: phase = .offline
                 default: phase = .failed
                 }
+                pendingQuestion = nil
             } catch {
+                streamedAnswer = ""
                 phase = env.isOnline ? .failed : .offline
+                pendingQuestion = nil
             }
-            pendingQuestion = nil
         }
     }
 
@@ -191,12 +250,27 @@ final class MeetingAskViewModel: Identifiable {
     }
 
     private func appendRound(question: String, result: MeetingAskResult,
-                             contextMeetingIds: [String]) {
+                             contextMeetingIds: [String], streamed: Bool = false) {
         rounds.append(Round(question: question, result: result,
                             contextMeetingIds: contextMeetingIds))
         pendingQuestion = nil
         phase = .answered
-        startReveal()
+        if streamed {
+            // Text already streamed in live — skip the word reveal.
+            revealedWords = result.answer
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }.count
+        } else {
+            startReveal()
+        }
+    }
+
+    /// `done` of a streamed ask: the live bubble becomes the round.
+    private func finishStream(question: String, result: MeetingAskResult,
+                              contextMeetingIds: [String]) {
+        streamedAnswer = ""
+        appendRound(question: question, result: result,
+                    contextMeetingIds: contextMeetingIds, streamed: true)
     }
 
     /// Word-by-word reveal over ~0.9s (instant with Reduce Motion).
@@ -257,11 +331,19 @@ struct MeetingAskBar: View {
                 .onSubmit { send(draft) }
                 .disabled(!enabled)
             if listening {
-                Text(transcriber.transcript.isEmpty
-                     ? String(localized: "Listening…") : transcriber.transcript)
-                    .font(PalmyFont.footnote)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                    .lineLimit(1)
+                Group {
+                    if transcriber.finalText.isEmpty && transcriber.unfinalText.isEmpty {
+                        Text(String(localized: "Listening…"))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    } else {
+                        Text(transcriber.finalText).foregroundStyle(PalmyTheme.fgMuted)
+                            + Text(transcriber.unfinalText.isEmpty ? ""
+                                   : " " + transcriber.unfinalText)
+                            .foregroundStyle(PalmyTheme.fgMuted.opacity(0.6))
+                    }
+                }
+                .font(PalmyFont.footnote)
+                .lineLimit(1)
             }
             ComposerActionButton(
                 hasText: !draft.isEmpty,
@@ -344,6 +426,13 @@ struct MeetingAskSheet: View {
                                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                             }
                             switch vm.phase {
+                            case .thinking where !vm.streamedAnswer.isEmpty:
+                                // First delta landed — the live bubble
+                                // replaces the thinking one in place.
+                                PalmyBubble {
+                                    Text(vm.streamedAnswer)
+                                }
+                                .id("thinking")
                             case .thinking:
                                 ThinkingBubble(captions: [
                                     String(localized: "Reading the transcript…"),
@@ -370,6 +459,7 @@ struct MeetingAskSheet: View {
                     .animation(PalmyTheme.spring, value: vm.pendingQuestion != nil)
                     .onChange(of: vm.rounds.count) { _, _ in scrollBottom(proxy) }
                     .onChange(of: vm.revealedWords) { _, _ in scrollBottom(proxy) }
+                    .onChange(of: vm.streamedAnswer) { _, _ in scrollBottom(proxy) }
                     .onChange(of: vm.phase) { _, _ in scrollBottom(proxy) }
                     .onChange(of: vm.pendingQuestion != nil) { _, _ in scrollBottom(proxy) }
                 }

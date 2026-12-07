@@ -555,8 +555,7 @@ struct AccountGateView: View {
     // MARK: legal
 
     private var legal: some View {
-        // TODO(owner): replace placeholder URLs before release.
-        Text("By continuing you agree to our [Terms](https://palmy.app/terms) and [Privacy Policy](https://palmy.app/privacy).")
+        Text("By continuing you agree to our [Terms](\(env.legalURL("terms"))) and [Privacy Policy](\(env.legalURL("privacy"))).")
             .font(PalmyFont.caption)
             .foregroundStyle(PalmyTheme.fgMuted)
             .multilineTextAlignment(.center)

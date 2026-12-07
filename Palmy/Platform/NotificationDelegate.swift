@@ -22,6 +22,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             actions: [
                 UNNotificationAction(identifier: "PALMY_MARK_DONE",
                                      title: String(localized: "Mark paid")),
+                UNNotificationAction(identifier: "PALMY_SNOOZE_HOUR",
+                                     title: String(localized: "Snooze 1 hour")),
                 UNNotificationAction(identifier: "PALMY_REMIND_TOMORROW",
                                      title: String(localized: "Remind me tomorrow")),
             ], intentIdentifiers: [])
@@ -32,6 +34,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                                      title: String(localized: "Done")),
                 UNNotificationAction(identifier: "PALMY_SNOOZE_HOUR",
                                      title: String(localized: "Snooze 1 hour")),
+                UNNotificationAction(identifier: "PALMY_REMIND_TOMORROW",
+                                     title: String(localized: "Remind me tomorrow")),
             ], intentIdentifiers: [])
         let renewals = UNNotificationCategory(
             identifier: "renewal",

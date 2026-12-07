@@ -301,6 +301,16 @@ public struct MeetingAskTurn: Codable, Sendable, Equatable {
 }
 
 /// Response of POST /v1/meeting/ask.
+/// Events from the streaming `/v1/meeting/ask` SSE endpoint.
+public enum MeetingAskEvent: Sendable, Equatable {
+    /// Answer text delta — append to the live bubble.
+    case delta(String)
+    /// Final validated payload (same shape as the JSON endpoint).
+    case done(MeetingAskResult)
+    /// Server-side failure (`upstream_timeout`, `invalid_model_output`, …).
+    case error(code: String)
+}
+
 public struct MeetingAskResult: Sendable, Equatable {
     public struct Citation: Sendable, Equatable, Codable {
         public var meetingId: String?

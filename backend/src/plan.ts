@@ -6,6 +6,7 @@ import { sha256Hex, isSessionLive } from "./userSync";
 import {
   ANON_AI_LIMIT, PLAN_LIMITS, VOICE_MAX_SECONDS_PER_CALL, VOICE_MAX_WORDS_PER_CALL,
   addUsage, effectiveAi, planFor, quotaError, readUsage, resolveSubject,
+  type Plan, type UsageRow,
   validTimeZone, weekInfo,
 } from "./usage";
 import { recomputeFileExpiry } from "./retention";
@@ -34,22 +35,38 @@ export async function usageGet(request: Request, env: Env, now: () => Date): Pro
   if (!subject.userId && subject.subject === "device:") {
     return jsonError(401, "missing_device_token");
   }
-  // Lazy plan refresh: no row yet (or stale) and the secret is configured.
-  if (subject.userId && env.RC_SECRET_KEY) {
-    const row = await env.DB
-      .prepare("SELECT updated_at FROM plans WHERE user_id = ?")
-      .bind(subject.userId)
-      .first<{ updated_at: number }>();
-    if (!row || row.updated_at < Date.now() - REFRESH_CACHE_MS) {
-      await refreshFromRevenueCat(env, subject.userId);
-    }
-  }
   const info = weekInfo(now(), validTimeZone(request.headers.get("X-Time-Zone")));
-  const plan = await planFor(env, subject.userId);
+  // One D1 batch: the plan row (cache check AND plan data) and the usage
+  // row — two sequential round-trips collapse into one.
+  const [planRows, usageRows] = await env.DB.batch([
+    env.DB.prepare(
+      "SELECT tier, expires_at, updated_at FROM plans WHERE user_id = ?"
+    ).bind(subject.userId ?? ""),
+    env.DB.prepare(
+      "SELECT ai, ai_half, voice_words, voice_seconds FROM usage WHERE subject = ? AND week = ?"
+    ).bind(subject.subject, info.week),
+  ]);
+  let planRow = planRows.results?.[0] as
+    | { tier: string; expires_at: number; updated_at: number } | undefined;
+  // Lazy plan refresh: no row yet (or stale) and the secret is configured.
+  if (subject.userId && env.RC_SECRET_KEY
+      && (!planRow || planRow.updated_at < Date.now() - REFRESH_CACHE_MS)) {
+    await refreshFromRevenueCat(env, subject.userId);
+    planRow = (await env.DB
+      .prepare("SELECT tier, expires_at, updated_at FROM plans WHERE user_id = ?")
+      .bind(subject.userId)
+      .first<{ tier: string; expires_at: number; updated_at: number }>()) ?? undefined;
+  }
+  const nowMs = Date.now();
+  const plan: Plan = {
+    tier: planRow && planRow.tier === "pro" && planRow.expires_at > nowMs ? "pro" : "free",
+    expiresAt: planRow ? planRow.expires_at : null,
+  };
   const limits = subject.unverified
     ? { ...PLAN_LIMITS[plan.tier], ai: ANON_AI_LIMIT }
     : PLAN_LIMITS[plan.tier];
-  const usage = await readUsage(env, subject.subject, info.week);
+  const usage = (usageRows.results?.[0] as UsageRow | undefined)
+    ?? { ai: 0, ai_half: 0, voice_words: 0, voice_seconds: 0 };
   return Response.json({
     plan: plan.tier,
     expiresAt: plan.expiresAt ? new Date(plan.expiresAt).toISOString() : null,
@@ -206,6 +223,15 @@ export async function refreshFromRevenueCat(
     // Keep the plans row when it exists: its expiry anchors the 7-day file
     // grace. planFor already reads a lapsed row as free.
     await recomputeFileExpiry(env, userId);
+    // Sentinel row marks "checked, no entitlement" — without it usageGet's
+    // lazy refresh bypasses REFRESH_CACHE_MS and hits RC on every call.
+    // ON CONFLICT only bumps updated_at so a lapsed-pro expiry survives.
+    await env.DB
+      .prepare("INSERT INTO plans (user_id, tier, expires_at, updated_at) " +
+               "VALUES (?, 'free', 0, ?) " +
+               "ON CONFLICT (user_id) DO UPDATE SET updated_at = excluded.updated_at")
+      .bind(userId, Date.now())
+      .run();
     return;
   }
   const expires = pro.expires_date ?? null;

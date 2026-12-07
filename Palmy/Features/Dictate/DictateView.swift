@@ -223,37 +223,26 @@ struct DictateView: View {
     }
 
     @ViewBuilder private var transcriptArea: some View {
-        ScrollViewReader { proxy in
+        if vm.phase == .done {
             ScrollView {
-                if vm.phase == .done {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let subject = vm.resultSubject {
-                            Text("Subject: \(subject)")
-                                .font(PalmyFont.body.weight(.semibold))
-                                .foregroundStyle(PalmyTheme.fg)
-                        }
-                        Text(vm.resultText)
-                            .font(PalmyFont.body)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let subject = vm.resultSubject {
+                        Text("Subject: \(subject)")
+                            .font(PalmyFont.body.weight(.semibold))
                             .foregroundStyle(PalmyTheme.fg)
-                            .textSelection(.enabled)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id("result")
-                } else {
-                    Text(vm.transcriber.transcript.isEmpty
-                         ? String(localized: "Listening…")
-                         : vm.transcriber.transcript)
+                    Text(vm.resultText)
                         .font(PalmyFont.body)
-                        .foregroundStyle(vm.transcriber.transcript.isEmpty
-                                         ? PalmyTheme.fgMuted : PalmyTheme.fg)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .id("live")
+                        .foregroundStyle(PalmyTheme.fg)
+                        .textSelection(.enabled)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: 90, maxHeight: 180)
-            .onChange(of: vm.transcriber.transcript) { _, _ in
-                withAnimation { proxy.scrollTo("live", anchor: .bottom) }
-            }
+        } else {
+            LiveTranscriptView(final: vm.transcriber.finalText,
+                               partial: vm.transcriber.unfinalText,
+                               minHeight: 90, maxHeight: 180)
         }
 
         if vm.quotaPaused {

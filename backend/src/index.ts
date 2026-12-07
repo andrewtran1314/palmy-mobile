@@ -9,10 +9,11 @@ import {
   UsageCounterDO,
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
-import { chatCompletion, visionCompletion, LLMError } from "./llm";
+import { chatCompletion, chatCompletionStream, visionCompletion, LLMError } from "./llm";
+import { legalLang, legalPage } from "./legal";
 import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -55,6 +56,14 @@ export function createHandler(deps: HandlerDeps) {
       // Authorization secret, not the app's client key.
       if (path === "/v1/revenuecat/webhook" && request.method === "POST") {
         return revenuecatWebhook(request, deps.env);
+      }
+
+      // Public legal pages — browsers and App Review send no client key.
+      if (path === "/terms" && request.method === "GET") {
+        return legalPage("terms", legalLang(request), deps.env.SUPPORT_EMAIL);
+      }
+      if (path === "/privacy" && request.method === "GET") {
+        return legalPage("privacy", legalLang(request), deps.env.SUPPORT_EMAIL);
       }
 
       const keyCheck = await checkClientKey(request, deps.env);
@@ -194,6 +203,7 @@ export function createHandler(deps: HandlerDeps) {
       } catch (e) {
         if (e instanceof LLMError) {
           if (e.kind === "http") return jsonError(502, "upstream_error");
+          if (e.kind === "timeout") return jsonError(504, "upstream_timeout");
           if (e.kind === "invalid_json") return jsonError(502, "invalid_model_output");
         }
         return jsonError(500, "internal_error");
@@ -567,8 +577,7 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
   if (!question) return jsonError(400, "missing_question");
   if (question.length > ASK_QUESTION_CAP) return jsonError(400, "question_too_long");
 
-  interface Window { meetingId: string | null; start: number | string; text: string }
-  const windows: Window[] = [];
+  const windows: AskWindow[] = [];
   let budget = ASK_CONTEXT_CAP;
   for (const w of (Array.isArray(body.context) ? body.context : []) as unknown[]) {
     if (!isObj(w)) continue;
@@ -588,11 +597,7 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
   // Meetings catalog for metadata questions (dates, counts, durations) —
   // newest first from the client; over-budget drops summaries, then the
   // oldest entries.
-  interface CatalogEntry {
-    meetingId: string; title: string; date: string;
-    durationSeconds?: number; summary?: string;
-  }
-  const catalog: CatalogEntry[] = (Array.isArray(body.meetings) ? body.meetings : [])
+  const catalog: AskCatalogEntry[] = (Array.isArray(body.meetings) ? body.meetings : [])
     .filter(isObj)
     .map((m) => ({
       meetingId: typeof m.meetingId === "string" ? m.meetingId : "",
@@ -634,6 +639,12 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
     if (over) return over;
   }
 
+  const stream = (request.headers.get("accept") ?? "").includes("text/event-stream");
+  if (stream) {
+    return await meetingAskStream(request, deps, question, windows,
+                                  catalog, history, body, gate);
+  }
+
   const out = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: MEETING_ASK_SYSTEM },
     { role: "user", content: JSON.stringify({
@@ -647,16 +658,32 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
         ...(typeof body.timeZone === "string" ? { timeZone: body.timeZone.slice(0, 64) } : {}),
       }) },
   ]) as Record<string, unknown> | null;
+  const payload = askBody(out, windows, catalog);
+  if (!payload) return jsonError(502, "invalid_model_output");
+  if (payload.offTopic === true && gate) await chargeHalfAi(gate);
+  return Response.json(payload);
+}
+
+interface AskWindow { meetingId: string | null; start: number | string; text: string }
+interface AskCatalogEntry {
+  meetingId: string; title: string; date: string;
+  durationSeconds?: number; summary?: string;
+}
+
+/// Shared validation for JSON and streamed meeting-ask answers. Returns the
+/// response body, or null when the model output is unusable.
+function askBody(out: Record<string, unknown> | null,
+                 windows: AskWindow[], catalog: AskCatalogEntry[]):
+    Record<string, unknown> | null {
   if (!isObj(out) || typeof out.answer !== "string" || !out.answer.trim()) {
-    return jsonError(502, "invalid_model_output");
+    return null;
   }
 
   if (out.offTopic === true) {
-    if (gate) await chargeHalfAi(gate);
-    return Response.json({
+    return {
       answer: out.answer.trim().slice(0, 2000),
       citations: [], followups: [], offTopic: true,
-    });
+    };
   }
 
   // Citations must point at a window the client actually sent — or, for
@@ -711,13 +738,120 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
         body: out.email.body.trim().slice(0, 20_000) }
     : undefined;
 
-  return Response.json({
+  return {
     answer: out.answer.trim().slice(0, 4000),
     citations,
     followups,
     ...(actionItems ? { actionItems } : {}),
     ...(email ? { email } : {}),
     offTopic: false,
+  };
+}
+
+/// SSE variant of meetingAsk: streams `delta {t}` events for the answer,
+/// validates the <<<META>>> JSON tail, then one `done` event with the same
+/// body shape as the JSON path, or `error {code}`.
+async function meetingAskStream(
+  request: Request, deps: HandlerDeps,
+  question: string, windows: AskWindow[], catalog: AskCatalogEntry[],
+  history: { q: string; a: string }[], body: Record<string, unknown>,
+  gate: UsageGate | null
+): Promise<Response> {
+  // Upstream fetch is awaited before the SSE response is committed, so a
+  // time-to-first-byte timeout still returns a real 504.
+  const upstream = await chatCompletionStream(deps.env, deps.fetch, [
+    { role: "system", content: MEETING_ASK_STREAM_SYSTEM },
+    { role: "user", content: JSON.stringify({
+        question,
+        context: windows,
+        meetings: catalog,
+        history,
+        language: typeof body.language === "string" && body.language ? body.language : undefined,
+        uiLocale: body.uiLocale ?? "en",
+        ...(typeof body.now === "string" ? { now: (body.now as string).slice(0, 40) } : {}),
+        ...(typeof body.timeZone === "string" ? { timeZone: (body.timeZone as string).slice(0, 64) } : {}),
+      }) },
+  ]);
+
+  const enc = new TextEncoder();
+  const DELIM = "<<<META>>>";
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown) =>
+        controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      try {
+        const reader = upstream.getReader();
+        const dec = new TextDecoder();
+        let full = "";        // all model text so far
+        let emitted = 0;      // answer chars already forwarded
+        let metaAt = -1;      // offset of <<<META>>> once seen
+        let sse = "";         // unparsed upstream SSE tail
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (!done && value) {
+            sse += dec.decode(value, { stream: true });
+            let nl;
+            while ((nl = sse.indexOf("\n")) >= 0) {
+              const line = sse.slice(0, nl).trimEnd();
+              sse = sse.slice(nl + 1);
+              if (!line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (payload === "[DONE]") continue;
+              let delta: unknown;
+              try {
+                delta = JSON.parse(payload)?.choices?.[0]?.delta?.content;
+              } catch { continue; }
+              if (typeof delta === "string" && delta) full += delta;
+            }
+          }
+          if (metaAt < 0) {
+            metaAt = full.indexOf(DELIM);
+            // Keep a delimiter-length tail un-emitted so a delimiter split
+            // across chunks is never leaked into the answer.
+            const safeEnd = metaAt >= 0 ? metaAt
+              : Math.max(emitted, full.length - (DELIM.length - 1));
+            if (safeEnd > emitted) {
+              send("delta", { t: full.slice(emitted, safeEnd) });
+              emitted = safeEnd;
+            }
+          }
+          if (done) break;
+        }
+        const answer = (metaAt >= 0 ? full.slice(0, metaAt) : full);
+        if (emitted < answer.length) {
+          send("delta", { t: answer.slice(emitted) });
+        }
+        let meta: unknown = null;
+        if (metaAt >= 0) {
+          try { meta = JSON.parse(full.slice(metaAt + DELIM.length)); }
+          catch { meta = null; }
+        }
+        const out = isObj(meta) ? { ...meta, answer } : { answer };
+        const payload = askBody(out as Record<string, unknown>, windows, catalog);
+        if (!payload) {
+          send("error", { code: "invalid_model_output" });
+        } else {
+          if (payload.offTopic === true && gate) await chargeHalfAi(gate);
+          send("done", payload);
+        }
+        controller.close();
+      } catch (e) {
+        const code = e instanceof LLMError
+          ? (e.kind === "timeout" ? "upstream_timeout"
+             : e.kind === "http" ? "upstream_error" : "invalid_model_output")
+          : "internal_error";
+        try {
+          send("error", { code });
+          controller.close();
+        } catch { /* client already gone */ }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+    },
   });
 }
 

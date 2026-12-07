@@ -171,6 +171,7 @@ final class SyncEngineTests: XCTestCase {
         try await db.queue.write { d in try i.insert(d); try a.insert(d) }
 
         _ = try await engine.sync()
+        await engine.drainFileWork()
         XCTAssertEqual(t.uploads.count, 2) // file + thumb
         let after = try await db.queue.read { d in try Attachment.fetchOne(d, key: a.id) }
         XCTAssertEqual(after?.remoteKey, a.id.uuidString)
@@ -203,6 +204,7 @@ final class SyncEngineTests: XCTestCase {
                            thumbnailPath: nil, remoteKey: nil)
         try await db.queue.write { d in try i.insert(d); try a.insert(d) }
         _ = try await clocked.sync() // pushes both, marks meta
+        await clocked.drainFileWork() // uploads finish before the delete dance
 
         clock.now += 1
         let since = try repo.softDeleteCascade(id: i.id, now: clock.now)
@@ -304,6 +306,103 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(flag.value)
     }
 
+    // MARK: - natural-key merge (UNIQUE conflicts)
+
+    private func tagRecord(_ tag: Tag, updatedMs: Int64) -> SyncedRecord {
+        SyncEngine.payload(tbl: "tag", model: tag, id: tag.id,
+                           updatedMs: updatedMs, deletedAt: nil, deviceId: "other")
+    }
+
+    private func itemTagRecord(_ it: ItemTag, updatedMs: Int64) -> SyncedRecord {
+        SyncEngine.payload(tbl: "itemTag", model: it, id: it.id,
+                           updatedMs: updatedMs, deletedAt: nil, deviceId: "other")
+    }
+
+    /// Same tag name created on two devices: the remote id loses the
+    /// UNIQUE(name) merge but itemTags referencing it land on the local tag.
+    func testDuplicateRemoteTagAliasesReferences() async throws {
+        let (engine, db, _, t, _) = try await makeStack()
+        let item = Self.item()
+        let localTag = Tag(id: UUID(), createdAt: Date(), updatedAt: Date(),
+                           deletedAt: nil, deviceId: "dev", name: "work")
+        try await db.queue.write { d in
+            try item.insert(d); try localTag.insert(d)
+        }
+        _ = try await engine.sync()
+
+        let remoteTagId = UUID()
+        let remoteTag = Tag(id: remoteTagId, createdAt: Date(),
+                            updatedAt: Date().addingTimeInterval(1),
+                            deletedAt: nil, deviceId: "other", name: "work")
+        let link = ItemTag(id: UUID(), createdAt: Date(),
+                           updatedAt: Date().addingTimeInterval(2),
+                           deletedAt: nil, deviceId: "other",
+                           itemId: item.id, tagId: remoteTagId)
+        t.pullPages = [PullReply(records: [
+            tagRecord(remoteTag, updatedMs: Int64(Date().timeIntervalSince1970 * 1000) + 1000),
+            itemTagRecord(link, updatedMs: Int64(Date().timeIntervalSince1970 * 1000) + 2000),
+        ], nextCursor: 42, hasMore: false)]
+        _ = try await engine.sync()
+
+        let (tags, links, alias) = try await db.queue.read { d -> ([Tag], [ItemTag], String?) in
+            (try Tag.fetchAll(d), try ItemTag.fetchAll(d),
+             try String.fetchOne(d, sql:
+                "SELECT localId FROM syncAlias WHERE tbl='tag' AND remoteId = ?",
+                arguments: [remoteTagId.uuidString]))
+        }
+        XCTAssertEqual(tags.count, 1, "duplicate remote tag does not insert a second row")
+        XCTAssertEqual(links.map(\.tagId), [localTag.id],
+                       "remote link converges onto the surviving local tag")
+        XCTAssertEqual(links.map(\.itemId), [item.id])
+        XCTAssertEqual(alias, localTag.id.uuidString)
+    }
+
+    /// A non-UNIQUE failure aborts the page and leaves the cursor alone.
+    func testNonUniqueErrorAbortsPageAndKeepsCursor() async throws {
+        let (engine, db, _, t, _) = try await makeStack()
+        var bad = Self.record(id: UUID(), updatedMs: 100)
+        bad.data["deviceId"] = .null // NOT NULL column → decode/insert fails
+        let good = Self.record(id: UUID(), updatedMs: 200)
+        t.pullPages = [PullReply(records: [bad, good],
+                                 nextCursor: 42, hasMore: false)]
+        _ = try? await engine.sync()
+
+        let cursor = try await db.queue.read { d in
+            try String.fetchOne(d, sql:
+                "SELECT value FROM syncState WHERE key='pullCursor'")
+        }
+        XCTAssertNil(cursor, "failed page never advances the cursor")
+        let goodRow = try await db.queue.read { d in
+            try Item.fetchOne(d, key: UUID(uuidString: good.id)!) }
+        XCTAssertNil(goodRow, "the whole page rolls back, nothing half-applies")
+    }
+
+    /// Children may precede their parent within one page — the transaction
+    /// boundary is the ordering check, not record order.
+    func testChildBeforeParentInPageApplies() async throws {
+        let (engine, db, _, t, _) = try await makeStack()
+        let item = Self.item()
+        let itemId = item.id
+        let attachment = Attachment(
+            id: UUID(), createdAt: Date(), updatedAt: Date(), deletedAt: nil,
+            deviceId: "other", itemId: itemId,
+            localPath: "\(itemId.uuidString)/0.jpg", mime: "image/jpeg",
+            byteSize: 3, sha256: "x", pageIndex: 0, thumbnailPath: nil,
+            remoteKey: nil)
+        let page = [
+            SyncEngine.payload(tbl: "attachment", model: attachment,
+                               id: attachment.id, updatedMs: 100,
+                               deletedAt: nil, deviceId: "other"),
+            Self.record(id: itemId, updatedMs: 200),
+        ]
+        t.pullPages = [PullReply(records: page, nextCursor: 42, hasMore: false)]
+        _ = try await engine.sync()
+
+        let applied = try await db.queue.read { d in
+            try Attachment.fetchOne(d, key: attachment.id) }
+        XCTAssertNotNil(applied, "child applied even though it preceded its parent")
+    }
+
     // MARK: - file transfer
 
     /// Writes `data` under `<filesDir>/<itemId>/<name>` and returns the
@@ -331,6 +430,7 @@ final class SyncEngineTests: XCTestCase {
         try await db.queue.write { d in try bad.insert(d); try good.insert(d) }
 
         _ = try? await engine.sync()
+        await engine.drainFileWork()
         XCTAssertEqual(t.uploads.map(\.id), [good.id.uuidString],
                        "one failing upload must not block the rest")
 

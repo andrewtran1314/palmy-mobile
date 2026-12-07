@@ -596,6 +596,39 @@ struct RootView: View {
         if let i = args.firstIndex(of: "-PalmyIngestPDF"), args.indices.contains(i + 1) {
             Task { _ = try? await env.capture.ingestPDF(URL(fileURLWithPath: args[i + 1])) }
         }
+        // `-PalmyPerfSync <n>` — run n back-to-back syncs and write timing
+        // marks to Documents/palmy-perf.log (read via simctl container).
+        if let pi = args.firstIndex(of: "-PalmyPerfSync"),
+           args.indices.contains(pi + 1), let n = Int(args[pi + 1]) {
+            PerfLog.enableFileSink()
+            Task {
+                for i in 0..<n {
+                    PerfLog.mark("syncNow #\(i + 1)")
+                    await env.syncNow()
+                }
+                PerfLog.mark("perf run done")
+            }
+        }
+        // `-PalmyPerfAsk <question>` — drive one real cross-meeting ask and
+        // log candidates/embed/TTFB/done marks to the perf file.
+        if let pi = args.firstIndex(of: "-PalmyPerfAsk"),
+           args.indices.contains(pi + 1) {
+            PerfLog.enableFileSink()
+            let q = args[pi + 1]
+            Task {
+                for _ in 0..<100 where env.repo == nil {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                let vm = MeetingAskViewModel(env: env, scope: .allMeetings)
+                vm.ask(q)
+                for _ in 0..<900 {
+                    if vm.phase == .answered || vm.phase == .failed
+                        || vm.phase == .quotaExceeded { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                PerfLog.mark("perf ask done phase=\(vm.phase)")
+            }
+        }
         if args.contains("-PalmyTestNotif") { scheduleAuditNotification() }
         if args.contains("-PalmyNotifDemo") { scheduleNotifDemo() }
         if let idx = args.firstIndex(of: "-PalmyOpenItem"), args.indices.contains(idx + 1) {
@@ -648,32 +681,132 @@ struct RootView: View {
         center.add(request) { _ in }
     }
 
-    /// Screenshot hook: three sample notifications ~4s apart using the real
-    /// copy builder + categories.
+    /// Screenshot hook: one of each notification kind, ~3s apart, rendered by
+    /// the real NotificationCopy builder in the process locale. Delivered
+    /// notifications are cleared first so shots only show this batch.
     private func scheduleNotifDemo() {
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
+            center.removeAllDeliveredNotifications()
             let now = Date()
-            let samples: [(String, String, String, String, UNNotificationInterruptionLevel, [String: Any])] = [
-                ("Water bill due tomorrow", "186.000 ₫ · EVN", "bills", "bill", .timeSensitive, ["itemId": UUID().uuidString]),
-                ("Netflix renews in 3 days", "260.000 ₫ · monthly", "renewals", "renewal", .active, ["subId": UUID().uuidString]),
-                ("FPT Play trial ends tomorrow", "Cancel today if you don't need it", "renewals", "renewal", .timeSensitive, ["subId": UUID().uuidString]),
-            ]
-            for (i, s) in samples.enumerated() {
+            let loc = Locale.current
+            let vi = loc.identifier.hasPrefix("vi")
+            func reminder(_ title: String, itemId: UUID? = nil,
+                          anchor: String? = nil) -> Reminder {
+                Reminder(id: UUID(), createdAt: now, updatedAt: now,
+                         deletedAt: nil, deviceId: "demo", itemId: itemId,
+                         title: title, anchorFieldKey: anchor,
+                         offsetSeconds: nil,
+                         fireAt: now.addingTimeInterval(3600),
+                         timeZoneId: TimeZone.current.identifier,
+                         origin: .user, state: .scheduled, notificationId: nil)
+            }
+            func field(_ itemId: UUID, _ key: String, _ value: String) -> ExtractedField {
+                ExtractedField(id: UUID(), createdAt: now, updatedAt: now,
+                               deletedAt: nil, deviceId: "demo", itemId: itemId,
+                               key: key, value: value, valueType: .text,
+                               confidence: 1, origin: .ai)
+            }
+            func billItem(_ title: String) -> Item {
+                Item(id: UUID(), createdAt: now, updatedAt: now,
+                     deletedAt: nil, deviceId: "demo", source: .camera,
+                     kind: .bill, title: title, summary: "", rawText: "",
+                     language: vi ? "vi" : "en", status: .ready,
+                     contentHash: nil, duplicateOf: nil)
+            }
+            func dayField(_ itemId: UUID, _ days: Int) -> ExtractedField {
+                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+                let d = Calendar.current.date(byAdding: .day, value: days, to: now)!
+                return field(itemId, "dueDate", f.string(from: d))
+            }
+            // A real thumbnail: plain accent-tinted square JPEG on disk.
+            var thumb: URL? {
+                let size = CGSize(width: 120, height: 120)
+                let img = UIGraphicsImageRenderer(size: size).image { ctx in
+                    UIColor.systemOrange.setFill()
+                    ctx.fill(CGRect(origin: .zero, size: size))
+                }
+                guard let data = img.jpegData(compressionQuality: 0.8) else { return nil }
+                let url = URL(fileURLWithPath: NSTemporaryDirectory())
+                    .appendingPathComponent("palmy-notif-thumb.jpg")
+                try? data.write(to: url)
+                return url
+            }
+
+            var cases: [(Reminder, ReminderContext)] = []
+
+            // Bill due today: amount + date in the body, vendor subtitle, thumb.
+            let billToday = billItem(vi ? "Hóa đơn nước" : "Water bill")
+            cases.append((reminder(billToday.title, itemId: billToday.id),
+                          .init(item: billToday, fields: [
+                              dayField(billToday.id, 0),
+                              field(billToday.id, "amount", "186000"),
+                              field(billToday.id, "currency", "VND"),
+                              field(billToday.id, "vendor", "EVN")],
+                                thumbURL: thumb)))
+            // Overdue bill, no vendor.
+            let billLate = billItem(vi ? "Hóa đơn điện" : "Electricity bill")
+            cases.append((reminder(billLate.title, itemId: billLate.id),
+                          .init(item: billLate, fields: [
+                              dayField(billLate.id, -2),
+                              field(billLate.id, "amount", "452000"),
+                              field(billLate.id, "currency", "VND")])))
+            // Subscription renewal in 3 days.
+            let sub = Subscription(id: UUID(), createdAt: now, updatedAt: now,
+                                   deletedAt: nil, deviceId: "demo",
+                                   name: "Netflix", amount: "260000",
+                                   currency: "VND", cycle: .month, anchorDay: 5,
+                                   nextRenewal: now.addingTimeInterval(3 * 86400),
+                                   trialEndsAt: nil, remindDaysBefore: 3,
+                                   remindHour: 9, notes: "", status: .active,
+                                   itemId: nil)
+            cases.append((reminder("", anchor: "sub:" + sub.id.uuidString),
+                          .init(subscription: sub)))
+            // Trial ends tomorrow.
+            let trial = Subscription(id: UUID(), createdAt: now, updatedAt: now,
+                                     deletedAt: nil, deviceId: "demo",
+                                     name: "FPT Play", amount: "89000",
+                                     currency: "VND", cycle: .month, anchorDay: 10,
+                                     nextRenewal: now.addingTimeInterval(30 * 86400),
+                                     trialEndsAt: now.addingTimeInterval(86400),
+                                     remindDaysBefore: 1, remindHour: 9,
+                                     notes: "", status: .active, itemId: nil)
+            cases.append((reminder("", anchor: "sub:" + trial.id.uuidString),
+                          .init(subscription: trial)))
+            // Plain reminder with a linked note: body = the note's first line.
+            var note = billItem(vi ? "Chìa khóa dự phòng" : "Spare keys note")
+            note.kind = .note
+            note.rawText = vi ? "Mang chìa khóa cho mẹ\nDòng hai"
+                              : "Bring the spare keys\nSecond line"
+            cases.append((reminder(vi ? "Mang chìa khóa" : "Bring keys",
+                                   itemId: note.id),
+                          .init(item: note)))
+            // Plain reminder with no item: body falls back to the due time.
+            cases.append((reminder(vi ? "Gọi mẹ" : "Call mom"), .init()))
+
+            for (i, c) in cases.enumerated() {
+                let p = NotificationCopy.payload(for: c.0, context: c.1,
+                                               now: now, locale: loc)
                 let content = UNMutableNotificationContent()
-                content.title = s.0; content.body = s.1
-                content.threadIdentifier = s.2
-                content.categoryIdentifier = s.3
-                content.interruptionLevel = s.4
-                content.userInfo = s.5
+                content.title = p.title; content.subtitle = p.subtitle
+                content.body = p.body
+                content.threadIdentifier = p.threadId
+                content.categoryIdentifier = p.categoryId
+                content.interruptionLevel = p.timeSensitive ? .timeSensitive : .active
+                content.relevanceScore = p.relevanceScore
+                content.userInfo = ["reminderId": p.reminderId.uuidString]
+                if let thumb = p.thumbPath,
+                   let att = try? UNNotificationAttachment(
+                       identifier: "thumb", url: thumb) {
+                    content.attachments = [att]
+                }
                 content.sound = .default
                 center.add(UNNotificationRequest(
                     identifier: "palmy.demo.\(i)", content: content,
                     trigger: UNTimeIntervalNotificationTrigger(
-                        timeInterval: TimeInterval(4 + i * 3), repeats: false))) { _ in }
+                        timeInterval: TimeInterval(3 + i * 3), repeats: false))) { _ in }
             }
-            _ = now
         }
     }
     #endif

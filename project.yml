@@ -39,6 +39,7 @@ targets:
       properties:
         com.apple.developer.applesignin:
           - Default
+        com.apple.developer.usernotifications.time-sensitive: true
         com.apple.security.application-groups:
           - $(PALMY_APP_GROUP)
     info:

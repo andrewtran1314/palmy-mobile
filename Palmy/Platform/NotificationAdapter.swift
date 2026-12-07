@@ -22,11 +22,18 @@ public struct SystemNotificationCenter: NotificationCenterProtocol {
                          date: Date, timeZoneId: String) async throws {
         let content = UNMutableNotificationContent()
         content.title = payload.title
+        content.subtitle = payload.subtitle
         content.body = payload.body
         content.sound = .default
         content.threadIdentifier = payload.threadId
         content.categoryIdentifier = payload.categoryId
         content.interruptionLevel = payload.timeSensitive ? .timeSensitive : .active
+        content.relevanceScore = payload.relevanceScore
+        if let thumb = payload.thumbPath,
+           let att = try? UNNotificationAttachment(
+               identifier: payload.reminderId.uuidString, url: thumb) {
+            content.attachments = [att]
+        }
         var info: [String: Any] = ["reminderId": payload.reminderId.uuidString]
         if let itemId = payload.itemId { info["itemId"] = itemId.uuidString }
         if let subId = payload.subscriptionId { info["subId"] = subId.uuidString }

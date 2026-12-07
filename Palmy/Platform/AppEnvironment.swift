@@ -126,6 +126,15 @@ public final class AppEnvironment {
     public private(set) var lastSyncAt: Date?
     private(set) var syncEngine: SyncEngine?
     private let proxyBase: URL
+
+    /// Public legal page on the Worker (Palmy has no domain yet).
+    func legalURL(_ doc: String) -> URL {
+        let lang = Locale.current.language.languageCode?.identifier == "vi" ? "vi" : "en"
+        var c = URLComponents(url: proxyBase.appendingPathComponent(doc),
+                              resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "lang", value: lang)]
+        return c.url!
+    }
     private let clientKey: String?
     private var syncTask: Task<Void, Never>?
     private var dirtyObserver: TransactionObserver?
@@ -254,7 +263,11 @@ public final class AppEnvironment {
                 }
                 if let itemId = r.itemId, let item = try? repoRef.item(id: itemId) {
                     let fields = (try? repoRef.fields(itemId: itemId)) ?? []
-                    return ReminderContext(item: item, fields: fields)
+                    let thumb = (try? repoRef.attachments(itemId: itemId))?
+                        .first { $0.deletedAt == nil && $0.mime.hasPrefix("image/") }
+                        .flatMap { $0.thumbURL(filesDir: files) ?? $0.fileURL(filesDir: files) }
+                        .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+                    return ReminderContext(item: item, fields: fields, thumbURL: thumb)
                 }
                 return ReminderContext()
             })
@@ -268,6 +281,7 @@ public final class AppEnvironment {
             embed: { texts in try await extractionProvider.embed(texts, purpose: "query") },
             isOnline: { [weak self] in self?.isOnline ?? false },
             reloadIndex: { [index] in
+                guard await index.isStale else { return }
                 try? await index.reload(repo: repo)
             })
 

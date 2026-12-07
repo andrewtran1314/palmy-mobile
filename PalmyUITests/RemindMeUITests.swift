@@ -94,7 +94,14 @@ final class RemindMeUITests: XCTestCase {
         let app = launch(extra: ["-PalmyOpenType"])
         let field = app.textFields["sessionComposer"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))
-        field.tap()
+        // The composer appears while the sheet is still animating in; tap
+        // until the field really holds keyboard focus (same pattern as
+        // CaptureUITests.focusComposer).
+        for _ in 0..<10 {
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            field.tap()
+            usleep(300_000)
+        }
         field.typeText("mum's coffee order")
         let chip = app.buttons["Remind me"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10))

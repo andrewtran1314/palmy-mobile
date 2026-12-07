@@ -113,6 +113,14 @@ public actor SyncEngine {
 
     private var syncing = false
     private var failures = 0
+    /// A sync already running — `sync()` joins it instead of starting
+    /// another or skipping, so pull-to-refresh really waits for fresh data.
+    private var inflight: Task<Bool, Error>?
+    /// Background file work (thumb prefetch + uploads) — never on the
+    /// sync critical path, one drain at a time.
+    private var fileTask: Task<Void, Never>?
+    private var pendingThumbs: [Attachment] = []
+    private var pendingUploadPrefer: [String] = []
     /// Keys pushed this sync cycle — during a resync they count as known
     /// to the server, so a fresh local row is never dropped as an orphan.
     private var pushedKeys = Set<String>()
@@ -131,28 +139,103 @@ public actor SyncEngine {
         self.sessionUserId = sessionUserId
     }
 
-    /// Push dirty rows + files, then pull. No-ops while one sync is running.
-    /// Returns false when it skipped (already syncing) — failures throw.
+    /// Push dirty rows + files, then pull. Joins an in-flight sync instead
+    /// of starting a second one or returning instantly — the internal task
+    /// is unstructured so a caller cancelling its await (another scheduleSync
+    /// winning the debounce) never kills the sync itself.
+    /// Returns false when it skipped — failures throw.
     @discardableResult
     public func sync() async throws -> Bool {
-        if syncing { return false }
-        syncing = true
-        defer { syncing = false }
-        if let ownerId, sessionUserId() != ownerId {
-            throw SyncError.storeOwnerMismatch
+        if let inflight {
+            PerfLog.mark("sync joined in-flight")
+            return try await inflight.value
         }
-        do {
-            try await push()
-            try await pull()
-            failures = 0
-            return true
-        } catch {
-            failures += 1
-            if (error as? SyncError) == .sessionInvalid {
-                await onSessionInvalid()
+        let task = Task<Bool, Error> { [self] in
+            let tSync = Date()
+            if let ownerId, sessionUserId() != ownerId {
+                throw SyncError.storeOwnerMismatch
             }
-            throw error
+            do {
+                try await push()
+                try await pull()
+                failures = 0
+                PerfLog.mark("sync total \(PerfLog.ms(tSync))")
+                // File work is deferred off the critical path — the caller's
+                // records are applied; uploads/thumbs drain in the background.
+                kickFileWork()
+                return true
+            } catch {
+                PerfLog.mark("sync failed: \(error)")
+                failures += 1
+                if (error as? SyncError) == .sessionInvalid {
+                    await onSessionInvalid()
+                }
+                throw error
+            }
         }
+        inflight = task
+        syncing = true
+        defer { inflight = nil; syncing = false }
+        return try await task.value
+    }
+
+    /// Thumb prefetches collected during pull + uploads for pushed
+    /// attachments — bounded concurrency, deduped while a drain is live.
+    private func kickFileWork() {
+        if fileTask != nil { return }
+        fileTask = Task.detached(priority: .utility) { [weak self] in
+            guard let self else { return }
+            while true {
+                let thumbs = await self.takePendingThumbs()
+                let prefer = await self.takePendingUploadPrefer()
+                if thumbs.isEmpty && prefer.isEmpty { break }
+                let t = Date()
+                await self.prefetchThumbs(thumbs)
+                do {
+                    try await self.uploadPendingFiles(preferring: prefer)
+                    PerfLog.mark("file work done in \(PerfLog.ms(t))")
+                } catch {
+                    PerfLog.mark("file work failed: \(error.localizedDescription)")
+                }
+            }
+            await self.clearFileTask()
+            // Work queued between the last drain and teardown → re-arm.
+            await self.kickFileWork()
+        }
+    }
+
+    private func takePendingThumbs() -> [Attachment] {
+        defer { pendingThumbs = [] }
+        return pendingThumbs
+    }
+    private func takePendingUploadPrefer() -> [String] {
+        defer { pendingUploadPrefer = [] }
+        return pendingUploadPrefer
+    }
+    private func clearFileTask() { fileTask = nil }
+
+    /// Await the background file work (uploads, thumb prefetch) kicked off
+    /// by the last sync. Tests and callers that need the uploads done use it;
+    /// `sync()` itself returns as soon as records are pushed/pulled.
+    public func drainFileWork() async { await fileTask?.value }
+
+    /// Fetch missing thumbs, at most 4 at a time, best-effort.
+    private func prefetchThumbs(_ thumbs: [Attachment]) async {
+        guard !thumbs.isEmpty else { return }
+        let t = Date()
+        var it = thumbs.makeIterator()
+        await withTaskGroup(of: Void.self) { g in
+            for _ in 0..<4 {
+                guard let a = it.next() else { break }
+                g.addTask { [self] in await prefetchThumb(a) }
+            }
+            while let a = it.next() {
+                await g.next()
+                if Task.isCancelled { return }
+                g.addTask { [self] in await prefetchThumb(a) }
+            }
+        }
+        PerfLog.mark("prefetched \(thumbs.count) thumbs in \(PerfLog.ms(t))")
     }
 
     /// Exponential backoff delay after n consecutive failures.
@@ -274,12 +357,16 @@ public actor SyncEngine {
 
     private func push() async throws {
         pushedKeys = []
+        var t = Date()
         var dirty = try await dirtyRecords()
+        PerfLog.mark("push dirty scan \(PerfLog.ms(t)) — \(dirty.count) records")
         var touchedAttachments: [String] = []
         while !dirty.isEmpty {
             let batch = Array(dirty.prefix(Self.batchSize))
             dirty = Array(dirty.dropFirst(Self.batchSize))
+            t = Date()
             let reply = try await transport.push(batch)
+            PerfLog.mark("push batch \(batch.count) records \(PerfLog.ms(t))")
             let marked = Set(reply.applied + reply.stale)
             for r in batch where marked.contains(r.id) {
                 pushedKeys.insert("\(r.tbl)|\(r.id)")
@@ -302,7 +389,8 @@ public actor SyncEngine {
                 try await purgeIfStillDeleted(tbl: r.tbl, id: r.id)
             }
         }
-        try await uploadPendingFiles(preferring: touchedAttachments)
+        // Uploads drain in the background after sync returns.
+        pendingUploadPrefer += touchedAttachments
     }
 
     /// Hard-deletes a soft-deleted local row after the cloud acked it.
@@ -457,7 +545,9 @@ public actor SyncEngine {
         var resyncing = false
         var liveKeys = Set<String>()
         while true {
+            var t = Date()
             let reply = try await transport.pull(cursor: cursor, limit: Self.pullPageSize)
+            PerfLog.mark("pull page net \(PerfLog.ms(t)) — \(reply.records.count) records")
             if reply.resync == true && cursor != 0 {
                 // Our cursor points at purged tombstones — start over and
                 // remember what the server still knows.
@@ -468,10 +558,16 @@ public actor SyncEngine {
             }
             for r in reply.records {
                 if resyncing { liveKeys.insert("\(r.tbl)|\(r.id)") }
-                if try await apply(r) && r.tbl == "reminder" { remindersChanged = true }
-                if let a = try? await attachmentForDownload(r) {
-                    try? await prefetchThumb(a)
-                }
+            }
+            t = Date()
+            // One write transaction per page — per-record transactions were
+            // the visible pull-to-refresh cost.
+            let page = try applyPage(reply.records)
+            PerfLog.mark("pull apply \(reply.records.count) records \(PerfLog.ms(t))")
+            if page.remindersChanged { remindersChanged = true }
+            pendingThumbs += page.thumbs
+            for u in page.filesToRemove {
+                try? FileManager.default.removeItem(at: u)
             }
             cursor = reply.nextCursor
             try await setState("pullCursor", String(cursor))
@@ -512,15 +608,144 @@ public actor SyncEngine {
     }
 
     /// Attachments whose binary lives only in the cloud → fetch thumb eagerly.
-    private func attachmentForDownload(_ r: SyncedRecord) async throws -> Attachment? {
+    private func attachmentForDownload(_ r: SyncedRecord, in d: GRDB.Database) throws -> Attachment? {
         guard r.tbl == "attachment",
-              let a = try await db.queue.read({ d in
-                  try Attachment.fetchOne(d, key: r.id)
-              }),
+              let a = try Attachment.fetchOne(d, key: r.id),
               a.remoteKey != nil,
               !FileManager.default.fileExists(atPath: a.fileURL(filesDir: filesDir).path)
         else { return nil }
         return a
+    }
+
+    /// Apply a whole pull page in ONE write transaction — record-count
+    /// transactions were the dominant apply cost on big pages.
+    private func applyPage(_ records: [SyncedRecord]) throws
+        -> (remindersChanged: Bool, thumbs: [Attachment], filesToRemove: [URL]) {
+        try db.queue.write { d in
+            // No FKs are declared today, but if any are added a child can
+            // legitimately arrive before its parent within one page — the
+            // commit-time check is enough.
+            try? d.execute(sql: "PRAGMA defer_foreign_keys = ON")
+            var remindersChanged = false
+            var thumbs: [Attachment] = []
+            var filesToRemove: [URL] = []
+            for r in records {
+                let applied: Bool
+                do {
+                    applied = try apply(r, in: d, filesToRemove: &filesToRemove)
+                } catch {
+                    PerfLog.mark("apply \(r.tbl)|\(r.id) failed: \(error)")
+                    throw error
+                }
+                if applied, r.tbl == "reminder" {
+                    remindersChanged = true
+                }
+                if let a = try attachmentForDownload(r, in: d) {
+                    thumbs.append(a)
+                }
+            }
+            return (remindersChanged, thumbs, filesToRemove)
+        }
+    }
+
+    /// db-scoped `apply` — same LWW rules, writes inside the page's
+    /// transaction. Files queued for deletion are removed by the caller
+    /// after the write commits.
+    private func apply(_ r: SyncedRecord, in d: GRDB.Database,
+                       filesToRemove: inout [URL]) throws -> Bool {
+        guard let id = UUID(uuidString: r.id) else { return false }
+        let localUpdatedMs = try Double.fetchOne(d, sql: """
+            SELECT (julianday(updatedAt) - 2440587.5) * 86400000
+            FROM "\(r.tbl)" WHERE id = ?
+            """, arguments: [id])
+        if let local = localUpdatedMs, Int64(local.rounded()) >= r.updatedAt {
+            try markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt, in: d)
+            return false
+        }
+        if r.deletedAt != nil && r.data.isEmpty {
+            let hadRow = localUpdatedMs != nil
+            try d.execute(sql: "UPDATE \"\(r.tbl)\" SET deletedAt = ? WHERE id = ?",
+                          arguments: [Date(timeIntervalSince1970: Double(r.deletedAt!) / 1000), id])
+            if hadRow, r.tbl == "attachment",
+               let a = try Attachment.fetchOne(d, key: id) {
+                filesToRemove.append(a.fileURL(filesDir: filesDir))
+                if let t = a.thumbURL(filesDir: filesDir) { filesToRemove.append(t) }
+            }
+            try markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt, in: d)
+            return hadRow
+        }
+        var record = r
+        if r.tbl == "itemTag" {
+            // Remote tag/item ids that lost a UNIQUE merge resolve to the
+            // surviving local ids, so links still land on the local rows.
+            try substituteAliases(&record, in: d)
+            // Same (itemId, tagId) already linked under another row id —
+            // the remote record carries nothing new.
+            if case .string(let itemId)? = record.data["itemId"],
+               case .string(let tagId)? = record.data["tagId"],
+               let iid = UUID(uuidString: itemId), let tid = UUID(uuidString: tagId),
+               (try Int.fetchOne(d, sql: """
+                   SELECT 1 FROM itemTag WHERE itemId = ? AND tagId = ? AND id != ?
+                   """, arguments: [iid, tid, record.id])) != nil {
+                try markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt, in: d)
+                return false
+            }
+        }
+        do {
+            try decode(record, id: id, in: d)
+        } catch let e as DatabaseError
+            where e.extendedResultCode == .SQLITE_CONSTRAINT_UNIQUE {
+            // Same natural key, different id — a duplicate created on
+            // another device (tag.name, itemVector(itemId,kind,idx), …).
+            // `save` can't upsert across a non-PK UNIQUE constraint, so the
+            // local row wins and the meta mark stops the record echoing.
+            // Without this merge the whole page aborts → the pull retries
+            // every record forever and pull-to-refresh never finishes.
+            PerfLog.mark("constraint merge \(r.tbl)|\(r.id): \(e.message ?? "")")
+            if r.tbl == "tag",
+               case .string(let name)? = r.data["name"],
+               let localId = try UUID.fetchOne(d, sql:
+                   "SELECT id FROM tag WHERE name = ? AND id != ?",
+                   arguments: [name, r.id]) {
+                try d.execute(sql: """
+                    INSERT OR REPLACE INTO syncAlias (tbl, remoteId, localId)
+                    VALUES ('tag', ?, ?)
+                    """, arguments: [r.id, localId.uuidString])
+            }
+            try markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt, in: d)
+            return false
+        }
+        try markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt, in: d)
+        if r.tbl == "itemVector" { VectorIndex.writeGeneration.bump() }
+        if r.tbl == "item" { try repo.reindex(itemId: id, in: d) }
+        if r.tbl == "extractedField",
+           let itemId = try UUID.fetchOne(d, sql:
+               "SELECT itemId FROM extractedField WHERE id = ?", arguments: [id]) {
+            try repo.reindex(itemId: itemId, in: d)
+        }
+        return true
+    }
+
+    /// Rewrites a record's foreign-key fields (itemId, tagId) through the
+    /// syncAlias table so references to merged-away remote ids converge.
+    private func substituteAliases(_ r: inout SyncedRecord,
+                                   in d: GRDB.Database) throws {
+        for (key, tbl) in [("itemId", "item"), ("tagId", "tag")] {
+            if case .string(let remote)? = r.data[key],
+               let local = try String.fetchOne(d, sql: """
+                   SELECT localId FROM syncAlias WHERE tbl = ? AND remoteId = ?
+                   """, arguments: [tbl, remote]) {
+                r.data[key] = .string(local)
+            }
+        }
+    }
+
+    private func markMeta(tbl: String, id: String, updatedAtMs: Int64,
+                          in d: GRDB.Database) throws {
+        try d.execute(sql: """
+            INSERT INTO syncMeta (tbl, id, syncedUpdatedAt) VALUES (?, ?, ?)
+            ON CONFLICT (tbl, id) DO UPDATE SET syncedUpdatedAt = excluded.syncedUpdatedAt
+            """, arguments: [tbl, id, Double(updatedAtMs)])
     }
 
     private func prefetchThumb(_ a: Attachment) async {
@@ -533,63 +758,13 @@ public actor SyncEngine {
         try? data.write(to: thumbURL)
     }
 
-    /// LWW: apply only when the remote updatedAt is newer than local.
-    /// Returns true when the row was written.
-    private func apply(_ r: SyncedRecord) async throws -> Bool {
-        guard let id = UUID(uuidString: r.id) else { return false }
-        let localUpdatedMs = try await db.queue.read { d in
-            try Double.fetchOne(d, sql: """
-                SELECT (julianday(updatedAt) - 2440587.5) * 86400000
-                FROM "\(r.tbl)" WHERE id = ?
-                """, arguments: [id])
-        }
-        if let local = localUpdatedMs, Int64(local.rounded()) >= r.updatedAt {
-            // still mark the meta row so the local copy doesn't push back
-            try await markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt)
-            return false
-        }
-        if r.deletedAt != nil && r.data.isEmpty {
-            // Content-free tombstone: flag the row deleted (its binaries go
-            // too) — or just the meta row when we no longer hold it at all.
-            let hadRow = localUpdatedMs != nil
-            try await db.queue.write { d in
-                try d.execute(sql: "UPDATE \"\(r.tbl)\" SET deletedAt = ? WHERE id = ?",
-                              arguments: [Date(timeIntervalSince1970: Double(r.deletedAt!) / 1000), id])
-            }
-            if hadRow, r.tbl == "attachment" {
-                try await removeAttachmentFiles(id: id)
-            }
-            try await markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt)
-            return hadRow
-        }
-        try await decode(r, id: id)
-        try await markMeta(tbl: r.tbl, id: r.id, updatedAtMs: r.updatedAt)
-        if r.tbl == "item" { try await repo.reindex(itemId: id) }
-        if r.tbl == "extractedField", let itemId = try? await db.queue.read({ d in
-            try UUID.fetchOne(d, sql: "SELECT itemId FROM extractedField WHERE id = ?",
-                              arguments: [id])
-        }) {
-            try await repo.reindex(itemId: itemId)
-        }
-        return true
-    }
-
-    private func markMeta(tbl: String, id: String, updatedAtMs: Int64) async throws {
-        try await db.queue.write { d in
-            try d.execute(sql: """
-                INSERT INTO syncMeta (tbl, id, syncedUpdatedAt) VALUES (?, ?, ?)
-                ON CONFLICT (tbl, id) DO UPDATE SET syncedUpdatedAt = excluded.syncedUpdatedAt
-                """, arguments: [tbl, id, Double(updatedAtMs)])
-        }
-    }
-
     /// Turn the JSON payload into a model row and upsert it.
-    private func decode(_ r: SyncedRecord, id: UUID) async throws {
+    private func decode(_ r: SyncedRecord, id: UUID, in d: GRDB.Database) throws {
         let obj = r.data.mapValues { $0.anyValue }
         let data = try JSONSerialization.data(withJSONObject: obj)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
-        try await db.queue.write { d in
+        do {
             switch r.tbl {
             case "item": try decoder.decode(Item.self, from: data).save(d)
             case "extractedField": try decoder.decode(ExtractedField.self, from: data).save(d)

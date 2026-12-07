@@ -256,6 +256,18 @@ public final class PalmyDatabase: Sendable {
                 t.column("itemId", .text)
             }
         }
+        migrator.registerMigration("v8") { db in
+            // Remote ids that lost a UNIQUE natural-key merge to a local row
+            // (e.g. a same-named tag created on another device). Records that
+            // reference the remote id are rewritten to the local winner on
+            // apply so cross-device duplicates converge instead of dropping.
+            try db.create(table: "syncAlias") { t in
+                t.primaryKey(["tbl", "remoteId"])
+                t.column("tbl", .text).notNull()
+                t.column("remoteId", .text).notNull()
+                t.column("localId", .text).notNull()
+            }
+        }
         return migrator
     }
 }

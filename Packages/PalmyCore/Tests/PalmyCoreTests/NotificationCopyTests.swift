@@ -95,9 +95,40 @@ final class NotificationCopyTests: XCTestCase {
                                        context: .init(item: item, fields: fields),
                                        now: now, locale: en)
         XCTAssertEqual(p.title, "Water bill due tomorrow")
-        XCTAssertTrue(p.body.contains("EVN"))
+        XCTAssertEqual(p.subtitle, "EVN")
+        XCTAssertTrue(p.body.contains("₫") || p.body.contains("VND"))
+        XCTAssertTrue(!p.body.isEmpty) // amount + due date
         XCTAssertEqual(p.threadId, "bills")
         XCTAssertEqual(p.categoryId, "bill")
+    }
+
+    func testBillNoAmountStillHasDate() {
+        let item = billItem()
+        let due = Calendar.current.date(byAdding: .day, value: 2, to: now)!
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let fields = [field(item.id, "dueDate", fmt.string(from: due))]
+        let r = reminder(itemId: item.id, anchor: "dueDate")
+        let p = NotificationCopy.payload(for: r,
+                                       context: .init(item: item, fields: fields),
+                                       now: now, locale: en)
+        XCTAssertFalse(p.body.isEmpty, "date carries the body when no amount")
+        XCTAssertFalse(p.timeSensitive)
+        XCTAssertEqual(p.relevanceScore, 0.5)
+    }
+
+    func testBillOverdueRelevanceTop() {
+        let item = billItem()
+        let due = Calendar.current.date(byAdding: .day, value: -1, to: now)!
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let r = reminder(itemId: item.id, anchor: "dueDate")
+        let p = NotificationCopy.payload(
+            for: r,
+            context: .init(item: item,
+                           fields: [field(item.id, "dueDate", fmt.string(from: due))]),
+            now: now, locale: en)
+        XCTAssertEqual(p.relevanceScore, 1.0)
     }
 
     func testBillOverdueVi() {
@@ -129,10 +160,46 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertEqual(p.threadId, "reminders")
     }
 
-    func testPlainReminderNoItemEmptyBody() {
+    func testPlainReminderNoItemFallsBackToFireTime() {
         let r = reminder(title: "Call mom")
         let p = NotificationCopy.payload(for: r, context: .init(),
                                        now: now, locale: en)
-        XCTAssertEqual(p.body, "")
+        XCTAssertFalse(p.body.isEmpty, "no item → the due time is the body")
+        XCTAssertTrue(p.body.hasPrefix("At "))
+    }
+
+    func testPlainReminderNoItemVi() {
+        let r = reminder(title: "Gọi mẹ")
+        let p = NotificationCopy.payload(for: r, context: .init(),
+                                       now: now, locale: vi)
+        XCTAssertTrue(p.body.hasPrefix("Đến giờ "))
+    }
+
+    func testPlainReminderEmptyRawTextFallsBackToItemTitle() {
+        var item = billItem(title: "Spare keys note")
+        item.kind = .note
+        let r = reminder(title: "Bring keys", itemId: item.id)
+        let p = NotificationCopy.payload(for: r, context: .init(item: item),
+                                       now: now, locale: en)
+        XCTAssertEqual(p.body, "Spare keys note")
+    }
+
+    func testLongTitleClamped() {
+        let long = String(repeating: "x", count: 120)
+        let r = reminder(title: long)
+        let p = NotificationCopy.payload(for: r, context: .init(),
+                                       now: now, locale: en)
+        XCTAssertEqual(p.title.count, 80)
+        XCTAssertTrue(p.title.hasSuffix("…"))
+    }
+
+    func testThumbPathPassesThrough() {
+        let item = billItem()
+        let r = reminder(itemId: item.id)
+        let url = URL(fileURLWithPath: "/tmp/x.jpg")
+        let p = NotificationCopy.payload(for: r,
+                                       context: .init(item: item, thumbURL: url),
+                                       now: now, locale: en)
+        XCTAssertEqual(p.thumbPath, url)
     }
 }

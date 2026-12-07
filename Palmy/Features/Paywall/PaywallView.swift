@@ -256,6 +256,12 @@ struct PaywallView: View {
             .buttonStyle(.plain)
             .disabled(busy)
             .accessibilityIdentifier("paywallRestore")
+
+            // App Store subscription rules: Terms (EULA) + Privacy links.
+            Text("[Terms of Use](\(env.legalURL("terms"))) · [Privacy Policy](\(env.legalURL("privacy")))")
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .tint(PalmyTheme.accent)
         }
     }
 }

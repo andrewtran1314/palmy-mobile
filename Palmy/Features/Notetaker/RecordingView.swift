@@ -40,35 +40,32 @@ struct RecordingView: View {
                     .accessibilityIdentifier("offlineTranscribeHint")
             }
 
-            // Rolling transcript — last few lines, auto-scrolling.
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(recorder.viewState.segments.enumerated()), id: \.offset) { i, seg in
-                            Text("\(MeetingTranscript.stamp(seg.seconds)) \(seg.text)")
-                                .font(PalmyFont.body)
-                                .foregroundStyle(PalmyTheme.fg)
-                                .id(i)
-                        }
-                        if !recorder.viewState.liveLine.isEmpty {
-                            Text(recorder.viewState.liveLine)
-                                .font(PalmyFont.body)
-                                .foregroundStyle(PalmyTheme.fgMuted)
-                                .id("live")
-                        }
-                        if recorder.catchingUp {
-                            Text("Catching up on the last minute…")
-                                .font(PalmyFont.footnote)
-                                .foregroundStyle(PalmyTheme.fgMuted)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, PalmyTheme.Spacing.lg)
+            // Rolling transcript — last few lines, auto-scrolling. The
+            // follow is instant (no stacked scroll animations at partial
+            // cadence) and releases when the user scrolls up.
+            LiveTranscriptView(
+                maxHeight: 200,
+                tick: recorder.viewState.segments.map(\.text).joined() + recorder.viewState.liveLine
+            ) {
+                ForEach(Array(recorder.viewState.segments.enumerated()), id: \.offset) { i, seg in
+                    Text("\(MeetingTranscript.stamp(seg.seconds)) \(seg.text)")
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .id(i)
+                        .transition(reduceMotion ? .identity : .opacity)
                 }
-                .onChange(of: recorder.viewState.segments.count) { _, _ in scrollBottom(proxy) }
-                .onChange(of: recorder.viewState.liveLine) { _, _ in scrollBottom(proxy) }
+                if !recorder.viewState.liveLine.isEmpty {
+                    Text(recorder.viewState.liveLine)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .id("live")
+                }
+                if recorder.catchingUp {
+                    Text("Catching up on the last minute…")
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
             }
-            .frame(maxHeight: 200)
 
             Spacer()
 
@@ -208,9 +205,6 @@ struct RecordingView: View {
         .buttonStyle(.plain)
     }
 
-    private func scrollBottom(_ proxy: ScrollViewProxy) {
-        withAnimation { proxy.scrollTo("live", anchor: .bottom) }
-    }
 }
 
 /// Soft voice-reactive field for listening screens: a large blurred accent

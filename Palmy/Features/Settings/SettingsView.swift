@@ -376,6 +376,10 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 LabeledContent(String(localized: "Version"), value: version)
+                Link(String(localized: "Terms of Use"),
+                     destination: env.legalURL("terms"))
+                Link(String(localized: "Privacy Policy"),
+                     destination: env.legalURL("privacy"))
                 Text("Icons: Solar by 480 Design (CC BY 4.0)")
                     .foregroundStyle(PalmyTheme.fgMuted)
                 Text("Font: Be Vietnam Pro (SIL Open Font License)")

@@ -298,10 +298,36 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
 
     /// `POST /v1/meeting/ask` — Q&A over client-retrieved transcript
     /// windows. 1 AI use (off-topic refusals cost half; 402 → quotaExceeded).
-    public func askMeeting(question: String, context: [MeetingAskWindow],
-                           meetings: [MeetingCatalogEntry] = [],
-                           history: [MeetingAskTurn], language: String? = nil,
-                           uiLocale: Locale) async throws -> MeetingAskResult {
+    private struct MeetingAskDTO: Decodable {
+        struct C: Decodable { let meetingId: String?; let start: Int?; let quote: String? }
+        struct A: Decodable { let text: String; let due: String? }
+        struct E: Decodable { let subject: String; let body: String }
+        let answer: String
+        let citations: [C]?
+        let followups: [String]?
+        let actionItems: [A]?
+        let email: E?
+        let offTopic: Bool?
+
+        var result: MeetingAskResult {
+            MeetingAskResult(
+                answer: answer,
+                citations: (citations ?? []).map {
+                    .init(meetingId: $0.meetingId, start: $0.start, quote: $0.quote ?? "")
+                },
+                followups: followups ?? [],
+                actionItems: actionItems?.map {
+                    MeetingActionItem(title: $0.text, owner: nil, dueDate: $0.due)
+                },
+                email: email.map { .init(subject: $0.subject, body: $0.body) },
+                offTopic: offTopic ?? false)
+        }
+    }
+
+    private func askBody(question: String, context: [MeetingAskWindow],
+                         meetings: [MeetingCatalogEntry],
+                         history: [MeetingAskTurn], language: String?,
+                         uiLocale: Locale) -> [String: Any] {
         var body: [String: Any] = [
             "question": question,
             "context": context.map { w -> [String: Any] in
@@ -325,32 +351,109 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         fmt.timeZone = .current
         body["now"] = fmt.string(from: Date())
         body["timeZone"] = TimeZone.current.identifier
+        return body
+    }
+
+    public func askMeeting(question: String, context: [MeetingAskWindow],
+                           meetings: [MeetingCatalogEntry] = [],
+                           history: [MeetingAskTurn], language: String? = nil,
+                           uiLocale: Locale) async throws -> MeetingAskResult {
+        let body = askBody(question: question, context: context,
+                           meetings: meetings, history: history,
+                           language: language, uiLocale: uiLocale)
         let data = try await post("/v1/meeting/ask", body: body)
-        struct DTO: Decodable {
-            struct C: Decodable { let meetingId: String?; let start: Int?; let quote: String? }
-            struct A: Decodable { let text: String; let due: String? }
-            struct E: Decodable { let subject: String; let body: String }
-            let answer: String
-            let citations: [C]?
-            let followups: [String]?
-            let actionItems: [A]?
-            let email: E?
-            let offTopic: Bool?
-        }
-        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+        guard let dto = try? JSONDecoder().decode(MeetingAskDTO.self, from: data) else {
             throw ProviderError.invalidResponse
         }
-        return MeetingAskResult(
-            answer: dto.answer,
-            citations: (dto.citations ?? []).map {
-                .init(meetingId: $0.meetingId, start: $0.start, quote: $0.quote ?? "")
-            },
-            followups: dto.followups ?? [],
-            actionItems: dto.actionItems?.map {
-                MeetingActionItem(title: $0.text, owner: nil, dueDate: $0.due)
-            },
-            email: dto.email.map { .init(subject: $0.subject, body: $0.body) },
-            offTopic: dto.offTopic ?? false)
+        return dto.result
+    }
+
+    /// Streaming variant (`Accept: text/event-stream`): yields `delta` events
+    /// as the answer generates, then one `done` with the validated payload
+    /// (citations/followups/actionItems/email). `error` carries the server
+    /// code; a mid-stream drop finishes the sequence. Same charging as the
+    /// JSON path.
+    public func askMeetingStream(
+        question: String, context: [MeetingAskWindow],
+        meetings: [MeetingCatalogEntry] = [],
+        history: [MeetingAskTurn], language: String? = nil,
+        uiLocale: Locale
+    ) -> AsyncThrowingStream<MeetingAskEvent, Error> {
+        let body = askBody(question: question, context: context,
+                           meetings: meetings, history: history,
+                           language: language, uiLocale: uiLocale)
+        let raw = try? JSONSerialization.data(withJSONObject: body)
+        return AsyncThrowingStream { continuation in
+            Task {
+                defer { continuation.finish() }
+                let request = await makeRequest(
+                    "/v1/meeting/ask", method: "POST", rawBody: raw,
+                    headers: ["Content-Type": "application/json",
+                              "Accept": "text/event-stream"])
+                let bytes: URLSession.AsyncBytes
+                let response: URLResponse
+                do {
+                    (bytes, response) = try await Self.aiSession.bytes(for: request)
+                } catch let e as URLError {
+                    switch e.code {
+                    case .notConnectedToInternet, .timedOut, .networkConnectionLost,
+                         .cannotConnectToHost:
+                        continuation.finish(throwing: ProviderError.offline)
+                    default:
+                        continuation.finish(throwing: e)
+                    }
+                    return
+                }
+                guard let http = response as? HTTPURLResponse else {
+                    continuation.finish(throwing: ProviderError.invalidResponse)
+                    return
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    var data = Data()
+                    do { for try await b in bytes { data.append(b) } } catch {}
+                    continuation.finish(throwing: Self.httpError(http, data: data))
+                    return
+                }
+                var parser = SSEParser()
+                do {
+                    for try await line in bytes.lines {
+                        var l = line
+                        if l.hasSuffix("\r") { l.removeLast() }
+                        for frame in parser.feed(l + "\n") {
+                            yield(frame, to: continuation)
+                        }
+                    }
+                } catch {
+                    continuation.finish(throwing: error)
+                    return
+                }
+                if let frame = parser.finish() {
+                    yield(frame, to: continuation)
+                }
+            }
+
+            func yield(_ frame: SSEFrame,
+                       to continuation: AsyncThrowingStream<MeetingAskEvent, Error>.Continuation) {
+                switch frame.event {
+                case "delta":
+                    struct D: Decodable { let t: String? }
+                    if let t = (try? JSONDecoder().decode(D.self, from: Data(frame.data.utf8)))?.t {
+                        continuation.yield(.delta(t))
+                    }
+                case "done":
+                    if let dto = try? JSONDecoder().decode(MeetingAskDTO.self,
+                                                           from: Data(frame.data.utf8)) {
+                        continuation.yield(.done(dto.result))
+                    }
+                case "error":
+                    struct E: Decodable { let code: String? }
+                    let code = (try? JSONDecoder().decode(E.self, from: Data(frame.data.utf8)))?.code
+                    continuation.yield(.error(code: code ?? "unknown"))
+                default:
+                    break
+                }
+            }
+        }
     }
 
     /// `POST /v1/format` — style a dictated take (message/email/note/bullets).
@@ -409,9 +512,18 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                                      headers: ["Content-Type": "application/json"])
     }
 
-    private func requestData(_ path: String, method: String,
+    /// Dedicated session for AI calls: 30 s per request, 45 s total for a
+    /// streamed response.
+    private static let aiSession: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 30
+        c.timeoutIntervalForResource = 45
+        return URLSession(configuration: c)
+    }()
+
+    private func makeRequest(_ path: String, method: String,
                              rawBody: Data?,
-                             headers: [String: String]) async throws -> Data {
+                             headers: [String: String]) async -> URLRequest {
         var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = method
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
@@ -425,6 +537,14 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             request.setValue(clientKey, forHTTPHeaderField: "X-Palmy-Key")
         }
         request.httpBody = rawBody
+        return request
+    }
+
+    private func requestData(_ path: String, method: String,
+                             rawBody: Data?,
+                             headers: [String: String]) async throws -> Data {
+        let request = await makeRequest(path, method: method, rawBody: rawBody,
+                                        headers: headers)
 
         let (data, response): (Data, URLResponse)
         do {
@@ -440,23 +560,28 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         guard let http = response as? HTTPURLResponse else {
             throw ProviderError.invalidResponse
         }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.httpError(http, data: data)
+        }
+        return data
+    }
+
+    private static func httpError(_ http: HTTPURLResponse, data: Data) -> Error {
         switch http.statusCode {
-        case 200..<300:
-            return data
         case 401:
-            throw ProviderError.unauthorized
+            return ProviderError.unauthorized
         case 402:
             struct Quota: Decodable { let kind: String?; let resetsAt: String? }
             let q = try? JSONDecoder().decode(Quota.self, from: data)
             let resetsAt = q?.resetsAt.flatMap {
                 ISO8601DateFormatter().date(from: $0)
             }
-            throw ProviderError.quotaExceeded(kind: q?.kind ?? "ai", resetsAt: resetsAt)
+            return ProviderError.quotaExceeded(kind: q?.kind ?? "ai", resetsAt: resetsAt)
         case 429:
             let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-            throw ProviderError.rateLimited(retryAfter: retryAfter)
+            return ProviderError.rateLimited(retryAfter: retryAfter)
         default:
-            throw ProviderError.server(status: http.statusCode)
+            return ProviderError.server(status: http.statusCode)
         }
     }
 }

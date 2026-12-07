@@ -209,3 +209,127 @@ describe("POST /v1/meeting/ask", () => {
     }
   });
 });
+
+// ---------- SSE streaming ----------
+
+function sseFetch(chunks: string[]) {
+  const enc = new TextEncoder();
+  return vi.fn(async () => new Response(
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const t of chunks) {
+          c.enqueue(enc.encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`));
+        }
+        c.enqueue(enc.encode("data: [DONE]\n\n"));
+        c.close();
+      },
+    }),
+    { status: 200 }));
+}
+
+async function readSse(res: Response) {
+  const events: { event: string; data: any }[] = [];
+  const text = await res.text();
+  for (const block of text.split("\n\n")) {
+    const ev = block.match(/event: (\w+)/)?.[1];
+    const data = block.match(/data: (.*)/)?.[1];
+    if (ev && data) events.push({ event: ev, data: JSON.parse(data) });
+  }
+  return events;
+}
+
+function postSse(body: unknown) {
+  return new Request("https://x/v1/meeting/ask", {
+    method: "POST",
+    headers: { "X-Device-Token": "dev1", accept: "text/event-stream" },
+    body: JSON.stringify(body),
+  });
+}
+
+const streamMeta = JSON.stringify({
+  citations: [{ meetingId: "m1", start: 12, quote: "ship in January" },
+              { meetingId: "nope", start: 12, quote: "invented" }],
+  followups: ["One?", "Two?", "Three?", "dropped"],
+  offTopic: false,
+});
+
+describe("POST /v1/meeting/ask (SSE)", () => {
+  it("frames answer deltas then a done event with filtered extras", async () => {
+    const chunks = ["The team ", "decided to ship ", "in January.", "\n<<<META>>>\n", streamMeta];
+    const h = createHandler({
+      fetch: sseFetch(chunks) as any,
+      counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(postSse({ question: "When?", context: ctx }));
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const events = await readSse(res);
+    const deltas = events.filter((e) => e.event === "delta").map((e) => e.data.t);
+    expect(deltas.join("").trimEnd()).toBe("The team decided to ship in January.");
+    const done = events.find((e) => e.event === "done")!.data;
+    expect(done.answer).toBe("The team decided to ship in January.");
+    expect(done.citations).toEqual(
+      [{ meetingId: "m1", start: 12, quote: "ship in January" }]);
+    expect(done.followups).toHaveLength(3);
+    expect(done.offTopic).toBe(false);
+  });
+
+  it("handles <<<META>>> split across chunks", async () => {
+    const chunks = ["Answer he", "re <<", "<MET", "A>>>" + streamMeta];
+    const h = createHandler({
+      fetch: sseFetch(chunks) as any,
+      counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(postSse({ question: "q", context: ctx }));
+    const events = await readSse(res);
+    const deltas = events.filter((e) => e.event === "delta").map((e) => e.data.t);
+    expect(deltas.join("")).toBe("Answer here ");
+    expect(events.find((e) => e.event === "done")!.data.answer)
+      .toBe("Answer here");
+  });
+
+  it("invalid META JSON still finishes with the answer and empty extras", async () => {
+    const chunks = ["Fine answer.", "<<<META>>>", "{not json"];
+    const h = createHandler({
+      fetch: sseFetch(chunks) as any,
+      counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(postSse({ question: "q", context: ctx }));
+    const done = (await readSse(res)).find((e) => e.event === "done")!.data;
+    expect(done.answer).toBe("Fine answer.");
+    expect(done.citations).toEqual([]);
+    expect(done.followups).toEqual([]);
+  });
+
+  it("streams off-topic with the half-charge swap", async () => {
+    const dbEnv = { ...env, DB: fakeD1() } as any;
+    const meta = JSON.stringify({ citations: [], followups: [], offTopic: true });
+    const h = createHandler({
+      fetch: sseFetch(["Off-topic reply.", "<<<META>>>", meta]) as any,
+      counter: new InMemoryUsageCounter(), now, env: dbEnv });
+    const res = await h.fetch(
+      postSse({ question: "Capital of France?", context: ctx }));
+    const done = (await readSse(res)).find((e) => e.event === "done")!.data;
+    expect(done.offTopic).toBe(true);
+    const row = await dbEnv.DB.prepare(
+      "SELECT ai, ai_half FROM usage WHERE subject = 'device:dev1'").first() as any;
+    expect(row.ai).toBe(0);
+    expect(row.ai_half).toBe(1);
+  });
+
+  it("upstream timeout → 504 upstream_timeout", async () => {
+    const timeout = new DOMException("t", "TimeoutError");
+    const h = createHandler({
+      fetch: vi.fn(async () => { throw timeout; }) as any,
+      counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(postSse({ question: "q", context: ctx }));
+    expect(res.status).toBe(504);
+    expect((await res.json() as any).error).toBe("upstream_timeout");
+  });
+
+  it("non-stream timeout → 504 as well", async () => {
+    const timeout = new DOMException("t", "TimeoutError");
+    const h = createHandler({
+      fetch: vi.fn(async () => { throw timeout; }) as any,
+      counter: new InMemoryUsageCounter(), now, env });
+    const res = await h.fetch(post({ question: "q", context: ctx }));
+    expect(res.status).toBe(504);
+  });
+});
