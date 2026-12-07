@@ -28,11 +28,28 @@ final class MeetingSession {
         recorder?.phase == .recording || recorder?.phase == .paused
     }
 
+    /// Meeting id the finished recording should merge into (Resume) —
+    /// nil creates a fresh item.
+    private(set) var resumingItemId: UUID?
+    /// Id of the last meeting saved — views push its detail after Stop.
+    private(set) var lastSavedId: UUID?
+
     /// Setup sheet confirmed: create the recorder and present the screen.
     /// RecordingView.onAppear starts it once the cover is up.
     func begin(title: String, locale: Locale) {
+        resumingItemId = nil
+        begin(title: title, locale: locale, resuming: nil, baseSeconds: 0)
+    }
+
+    /// Resume recording INTO an existing meeting: the recorder's time base
+    /// continues from the stored duration, and finish() merges the new
+    /// segments into the same item.
+    func begin(title: String, locale: Locale,
+               resuming itemId: UUID?, baseSeconds: TimeInterval) {
+        resumingItemId = itemId
         self.title = title
-        let rec = MeetingRecorder(locale: locale)
+        let rec = MeetingRecorder(locale: locale, resuming: itemId,
+                                  baseSeconds: baseSeconds)
         rec.isOnline = { [weak self] in self?.env?.isOnline ?? true }
         recorder = rec
         lastPhase = .idle
@@ -200,6 +217,50 @@ final class MeetingSession {
         // the item carries the marker so nothing settles it early, and the
         // DeferredTranscriber finishes the transcript + extract later.
         let pendingAudio = rec.hasPendingAudio
+        if resumingItemId == rec.meetingId,
+           var existing = try? env.repo.item(id: rec.meetingId),
+           existing.deletedAt == nil {
+            // Resume: merge the new utterances into the same meeting and
+            // regenerate the summary/extract from the fuller transcript.
+            let newSegs = MeetingTranscript.segments(from: rec.transcript)
+            existing.rawText = MeetingTranscript.render(
+                MeetingTranscript.merged(rawText: existing.rawText,
+                                         with: newSegs))
+            existing.updatedAt = now
+            try? env.repo.update(existing)
+            var fields = (try? env.repo.fields(itemId: existing.id)) ?? []
+            fields.removeAll { $0.key == "durationSeconds" }
+            fields.append(ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: existing.id,
+                key: "durationSeconds", value: String(Int(rec.elapsed)),
+                valueType: .text, confidence: 1, origin: .user))
+            if pendingAudio {
+                fields.append(ExtractedField(
+                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                    deviceId: env.deviceId, itemId: existing.id,
+                    key: MeetingItem.transcriptionPendingKey, value: "1",
+                    valueType: .text, confidence: 1, origin: .user))
+            }
+            try? env.repo.setFields(itemId: existing.id, fields)
+            Task {
+                if pendingAudio {
+                    env.scheduleTranscriptionTaskIfPending()
+                    await env.runDeferredTranscription()
+                } else {
+                    try? await env.queue.enqueueExtract(itemId: existing.id)
+                    await env.queue.drain()
+                }
+                await env.refreshUsage()
+            }
+            monitor?.invalidate(); monitor = nil
+            recorder = nil
+            presented = false
+            resumingItemId = nil
+            lastSavedId = existing.id
+            savedCount += 1
+            return
+        }
         let item = Item(id: rec.meetingId, createdAt: now, updatedAt: now,
                         deletedAt: nil,
                         deviceId: env.deviceId, source: .meeting, kind: .meeting,
@@ -233,6 +294,8 @@ final class MeetingSession {
         monitor?.invalidate(); monitor = nil
         recorder = nil
         presented = false
+        resumingItemId = nil
+        lastSavedId = item.id
         savedCount += 1
     }
 }

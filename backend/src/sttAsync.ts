@@ -54,9 +54,56 @@ async function sonioxDelete(deps: SttDeps, path: string): Promise<void> {
   }
 }
 
+/// Deepgram prerecorded: sync {status:"done"} reply. Returns null on any
+/// failure so the caller falls through to the Soniox job path.
+async function deepgramAsync(bytes: Uint8Array, language: string | undefined,
+                             deps: SttDeps): Promise<
+  { status: "done"; segments: { start: number; text: string }[];
+    duration: number } | null> {
+  if (!deps.env.DEEPGRAM_API_KEY) return null;
+  const lang = language?.trim() || "multi";
+  const url = "https://api.deepgram.com/v1/listen?model=nova-3" +
+    "&smart_format=true&punctuate=true&utterances=true" +
+    `&language=${encodeURIComponent(lang)}`;
+  let res: Response;
+  try {
+    res = await deps.fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Token ${deps.env.DEEPGRAM_API_KEY}`,
+        "content-type": "audio/mp4",
+      },
+      body: bytes,
+    });
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as {
+    metadata?: { duration?: number };
+    results?: {
+      utterances?: { start?: number; transcript?: string }[];
+      channels?: { alternatives?: { transcript?: string }[] }[];
+    };
+  } | null;
+  const utt = (data?.results?.utterances ?? [])
+    .filter((u) => (u.transcript ?? "").trim().length > 0)
+    .map((u) => ({ start: Math.floor(u.start ?? 0), text: u.transcript!.trim() }));
+  let segments = utt;
+  if (!segments.length) {
+    const t = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+    if (t?.trim()) segments = [{ start: 0, text: t.trim() }];
+  }
+  if (!segments.length) return null;
+  return { status: "done", segments,
+           duration: data?.metadata?.duration ?? 0 };
+}
+
 export async function sttAsync(request: Request, deps: SttDeps,
                                gate: UsageGate | null): Promise<Response> {
-  if (!deps.env.SONIOX_API_KEY) return jsonError(503, "stt_not_configured");
+  if (!deps.env.SONIOX_API_KEY && !deps.env.DEEPGRAM_API_KEY) {
+    return jsonError(503, "stt_not_configured");
+  }
   // Refuse new voice work once the weekly voice limit is reached.
   if (gate && (await voiceExceeded(gate))) {
     return quotaError("voice", gate.info.resetsAt);
@@ -67,6 +114,19 @@ export async function sttAsync(request: Request, deps: SttDeps,
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.length > MAX_STT_BYTES) return jsonError(413, "file_too_large");
   if (!bytes.length) return jsonError(400, "missing_body");
+
+  const language = request.headers.get("x-language")?.trim();
+  // Deepgram first when configured — synchronous, no polling.
+  const dg = await deepgramAsync(bytes, language, deps);
+  if (dg) {
+    const seconds = Math.ceil(dg.duration);
+    if (gate && seconds > 0) {
+      await addUsage(gate.env, gate.subject.subject, gate.info.week,
+                     0, 0, seconds);
+    }
+    return Response.json({ status: "done", segments: dg.segments });
+  }
+  if (!deps.env.SONIOX_API_KEY) return jsonError(502, "stt_upstream_error");
 
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: "audio/mp4" }), "segment.m4a");
@@ -79,7 +139,6 @@ export async function sttAsync(request: Request, deps: SttDeps,
   const uploaded = (await up.json().catch(() => null)) as { id?: string } | null;
   if (!uploaded?.id) return jsonError(502, "stt_upstream_error");
 
-  const language = request.headers.get("x-language")?.trim();
   const body: Record<string, unknown> = { model: SONIOX_MODEL, file_id: uploaded.id };
   if (language) body.language_hints = [language];
   const created = await deps.fetch(`${SONIOX_BASE}/v1/transcriptions`, {

@@ -172,3 +172,49 @@ describe("tokensToSegments", () => {
     expect(segs.map((s) => s.text)).toEqual(["one.", "two", "three Việt"]);
   });
 });
+
+describe("Deepgram async", () => {
+  it("returns done synchronously from utterances", async () => {
+    const e = env();
+    (e as any).DEEPGRAM_API_KEY = "dg";
+    const f = soniox({
+      "/v1/listen": { metadata: { duration: 62.4 }, results: {
+        utterances: [
+          { start: 0.5, transcript: "Xin chào mọi người" },
+          { start: 10.2, transcript: "Hôm nay họp sprint" },
+        ] } },
+    });
+    const res = await handler(e, f).fetch(upload(AAC, { "x-language": "vi" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.status).toBe("done");
+    expect(json.segments).toEqual([
+      { start: 0, text: "Xin chào mọi người" },
+      { start: 10, text: "Hôm nay họp sprint" },
+    ]);
+    const call = f.mock.calls[0] as any;
+    const u = String(call[0]);
+    expect(u).toContain("api.deepgram.com/v1/listen");
+    expect(u).toContain("model=nova-3");
+    expect(u).toContain("language=vi");
+    expect(call[1].headers["content-type"]).toBe("audio/mp4");
+    expect(call[1].headers.authorization).toBe("Token dg");
+    // Voice seconds charged from metadata.duration (62.4 → 63).
+    const u1 = await readUsage(e, "device:dev1", WK);
+    expect(u1.voice_seconds).toBe(63);
+  });
+
+  it("falls through to the Soniox job when Deepgram fails", async () => {
+    const e = env();
+    (e as any).DEEPGRAM_API_KEY = "dg";
+    const f = soniox({
+      "/v1/listen": new Response("down", { status: 500 }),
+      "/v1/files": { id: "file-1" },
+      "/v1/transcriptions": { id: "tr-1" },
+    });
+    const res = await handler(e, f).fetch(upload());
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.jobId).toBe("tr-1:file-1");
+  });
+});

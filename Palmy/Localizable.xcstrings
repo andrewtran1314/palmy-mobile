@@ -5141,7 +5141,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tiếp tục"
+            "value": "Tiếp tục ghi"
           }
         }
       }
@@ -7485,6 +7485,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "năm"
+          }
+        }
+      }
+    },
+    "My thoughts": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghi chú của tôi"
+          }
+        }
+      }
+    },
+    "✦ Summary": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✦ Tóm tắt"
+          }
+        }
+      }
+    },
+    "Polishing your summary…": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang hoàn thiện tóm tắt…"
+          }
+        }
+      }
+    },
+    "Write your notes here. We'll make a separate summary at the end": {
+      "localizations": {
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viết ghi chú của bạn ở đây. Palmy sẽ tạo một bản tóm tắt riêng khi kết thúc"
           }
         }
       }

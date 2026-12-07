@@ -678,7 +678,7 @@ struct CaptureSessionView: View {
         let id = dictationLocale.isEmpty ? Locale.current.identifier : dictationLocale
         t.locale = Locale(identifier: id)
         // Soniox if the proxy mints a token, Apple silently otherwise.
-        t.tokenFetcher = { try? await env.extraction.sttToken() ?? nil }
+        t.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
         let repo = env.repo
         t.contextProvider = {
             let tags = (try? repo?.allTags(limit: 100).map(\.name)) ?? []

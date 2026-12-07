@@ -122,31 +122,77 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
     }
 
-    /// `POST /v1/stt-token` — short-lived Soniox key, or nil when the proxy
-    /// has no STT key configured (503) or any error — callers fall back.
-    public func sttToken() async throws -> String? {
+    /// Live STT credential: which engine to use plus its token.
+    public enum SttCredential: Equatable {
+        case deepgram(accessToken: String)
+        case soniox(apiKey: String)
+
+        /// Provider name for logs/metrics — never the token.
+        public var kind: String {
+            switch self {
+            case .deepgram: return "deepgram"
+            case .soniox: return "soniox"
+            }
+        }
+    }
+
+    /// `POST /v1/stt-token {"providers":[…]}` — the proxy picks the first
+    /// configured provider in the list; nil when STT is unconfigured (503)
+    /// or any error — callers fall back to on-device recognition.
+    public func sttCredential(providers: [String]) async throws -> SttCredential? {
         let data: Data
         do {
-            data = try await post("/v1/stt-token", body: [:])
+            data = try await post("/v1/stt-token", body: ["providers": providers])
         } catch {
+            PerfLog.mark("stt credential error \(error)")
             return nil
         }
-        struct DTO: Decodable { let apiKey: String }
-        return (try? JSONDecoder().decode(DTO.self, from: data))?.apiKey
+        struct DTO: Decodable {
+            let provider: String?
+            let accessToken: String?
+            let apiKey: String?
+        }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            return nil
+        }
+        switch dto.provider {
+        case "deepgram":
+            if let t = dto.accessToken { return .deepgram(accessToken: t) }
+        case "soniox":
+            if let k = dto.apiKey { return .soniox(apiKey: k) }
+        default:
+            break
+        }
+        return nil
+    }
+
+    /// Upload reply: either a pollable job id or an already-finished
+    /// transcript (Deepgram responds synchronously).
+    public enum SttAsyncUpload: Equatable {
+        case job(String)
+        case done([MeetingSegment])
     }
 
     /// `POST /v1/stt/async` — upload one deferred segment file; returns the
-    /// job id to poll via `sttAsyncStatus`.
-    public func sttAsyncUpload(_ data: Data, language: String?) async throws -> String {
+    /// job id to poll via `sttAsyncStatus`, or finished segments directly.
+    public func sttAsyncUpload(_ data: Data, language: String?) async throws -> SttAsyncUpload {
         var headers = ["Content-Type": "audio/mp4"]
         if let language, !language.isEmpty { headers["X-Language"] = language }
         let d = try await requestData("/v1/stt/async", method: "POST",
                                       rawBody: data, headers: headers)
-        struct DTO: Decodable { let jobId: String }
+        struct Seg: Decodable { let start: Double; let text: String }
+        struct DTO: Decodable { let jobId: String?; let status: String?;
+                                let segments: [Seg]? }
         guard let dto = try? JSONDecoder().decode(DTO.self, from: d) else {
             throw ProviderError.invalidResponse
         }
-        return dto.jobId
+        if let jobId = dto.jobId { return .job(jobId) }
+        if dto.status == "done", let segs = dto.segments {
+            return .done(segs.map {
+                MeetingSegment(seconds: Int($0.start), text: $0.text)
+            })
+        }
+        throw ProviderError.invalidResponse
     }
 
     /// `POST /v1/stt/async/status` — nil segments until "done" arrives with

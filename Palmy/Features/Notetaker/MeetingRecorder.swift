@@ -74,7 +74,7 @@ final class MeetingRecorder {
     /// Stable per-recording id — names the pending-audio directory AND the
     /// meeting item, so a stopped recording and later recovery/deferred
     /// transcription all converge on one row.
-    let meetingId = UUID()
+    let meetingId: UUID
     /// Reachability probe — set by MeetingSession; drives deferred mode.
     var isOnline: (() -> Bool)?
     #if DEBUG
@@ -130,8 +130,15 @@ final class MeetingRecorder {
     private var fakeWords: [String]?
     private var fakeIndex = 0
 
-    init(locale: Locale) {
+    /// Seconds already on the meeting when resuming — the time base for
+    /// elapsed + every new utterance timestamp.
+    private let resumeBaseSeconds: TimeInterval
+
+    init(locale: Locale, resuming meetingId: UUID? = nil,
+         baseSeconds: TimeInterval = 0) {
         self.locale = locale
+        self.meetingId = meetingId ?? UUID()
+        self.resumeBaseSeconds = baseSeconds
         #if DEBUG
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyFakeTranscript"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
@@ -154,11 +161,11 @@ final class MeetingRecorder {
         guard phase == .idle || phase == .stopped else { return }
         segments = []
         liveLine = ""
-        accumulated = 0
-        elapsed = 0
+        accumulated = resumeBaseSeconds
+        elapsed = resumeBaseSeconds
         startedAt = Date()
         lastTextChangeAt = Date()
-        takeBaseSeconds = 0
+        takeBaseSeconds = resumeBaseSeconds
         emittedInTake = 0
         lastUtteranceAt = Date()
         // Drop any command left behind by a previous run's Live Activity.
@@ -211,6 +218,15 @@ final class MeetingRecorder {
             case .finished:
                 // Cap/interruption mid-meeting: bank the utterances and
                 // chain a fresh take so recording just continues.
+                self.foldUtterances()
+                if self.phase == .recording {
+                    self.takeBaseSeconds = self.elapsed
+                    self.emittedInTake = 0
+                    self.startEngine()
+                }
+            case .failed:
+                // Engine error mid-meeting: same as a natural end — restart
+                // the take and keep recording.
                 self.foldUtterances()
                 if self.phase == .recording {
                     self.takeBaseSeconds = self.elapsed

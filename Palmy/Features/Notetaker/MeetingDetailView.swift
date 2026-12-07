@@ -17,8 +17,14 @@ struct MeetingDetailView: View {
     @State private var item: Item?
     @State private var notes = MeetingNotes(fields: [])
     @State private var doneActions: Set<Int> = []
-    @State private var showTranscript = false
+    @State private var tab: MeetingTab = .transcript
     @State private var highlightedLine: Int?
+    @State private var notesDraft = ""
+    @State private var notesSaveTask: Task<Void, Never>?
+    @State private var transcriptPageW: CGFloat = 320
+    @FocusState private var notesEditing: Bool
+    @Namespace private var tabNamespace
+    @Environment(MeetingSession.self) private var session
     @State private var confirmDelete = false
     @State private var transcriptSearch = ""
     @State private var style = "default"
@@ -37,27 +43,22 @@ struct MeetingDetailView: View {
     @State private var jobFailed = false
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
-                    header
-                    summarySection
-                    if !notes.actionItems.isEmpty { actionItems }
-                    if !notes.decisions.isEmpty { section("Decisions", lines: notes.decisions) }
-                    if !savedAnswers.isEmpty { savedAnswersSection }
-                    transcript
-                }
-                .padding(PalmyTheme.Spacing.lg)
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.top, PalmyTheme.Spacing.sm)
+            tabBar
+                .padding(.top, PalmyTheme.Spacing.md)
+            TabView(selection: $tab) {
+                thoughtsPage.tag(MeetingTab.thoughts)
+                transcriptPage.tag(MeetingTab.transcript)
+                summaryPage.tag(MeetingTab.summary)
             }
-            .onChange(of: highlightedLine) { _, line in
-                if let line {
-                    withAnimation { proxy.scrollTo(line, anchor: .center) }
-                }
-            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
         .background(PalmyTheme.bg)
         .safeAreaInset(edge: .bottom) {
-            askComposer
+            bottomBar
         }
         .overlay(alignment: .top) {
             if copiedToast {
@@ -94,11 +95,18 @@ struct MeetingDetailView: View {
         }
         .onAppear {
             load()
+            notesDraft = notesUser
             if let focusSeconds {
-                showTranscript = true
+                tab = .transcript
                 highlightedLine = lineIndex(for: focusSeconds)
+            } else {
+                // Granola-style landing: summary when ready, transcript
+                // while it's still baking.
+                tab = (styled != nil || !summaryLines.isEmpty)
+                    ? .summary : .transcript
             }
         }
+        .onDisappear { saveNotesNow() }
         .sheet(isPresented: $showMail) {
             if let item {
                 MailComposer(subject: styled?.emailSubject ?? item.title,
@@ -152,7 +160,16 @@ struct MeetingDetailView: View {
     }
 
     private var metaLine: String {
-        var parts = [item?.createdAt.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()) ?? ""]
+        guard let created = item?.createdAt else { return "" }
+        let day: String
+        if Calendar.current.isDateInToday(created) {
+            day = String(localized: "Today")
+        } else if Calendar.current.isDateInYesterday(created) {
+            day = String(localized: "Yesterday")
+        } else {
+            day = created.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        }
+        var parts = ["\(day) • \(created.formatted(.dateTime.hour().minute()))"]
         if let raw = fieldsValue("durationSeconds"), let s = Int(raw) {
             parts.append(String(format: "%d:%02d", s / 60, s % 60))
         }
@@ -332,46 +349,29 @@ struct MeetingDetailView: View {
 
     // MARK: Ask
 
-    /// Bottom-anchored composer + ask.suggestions chips, respecting the
-    /// safe area and keyboard (safeAreaInset lifts with it).
+    /// ask.suggestions chips above the composer.
     @ViewBuilder
-    private var askComposer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            let chips = MeetingItem.askSuggestions(
-                from: (try? env.repo.fields(itemId: itemId)) ?? [])
-            if !chips.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(chips.prefix(5), id: \.self) { chip in
-                            Button { ask(chip) } label: {
-                                Text(chip)
-                                    .font(PalmyFont.caption.weight(.medium))
-                                    .foregroundStyle(PalmyTheme.fg)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(PalmyTheme.surface, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-                            }
-                            .buttonStyle(.plain)
+    private var askChips: some View {
+        let chips = MeetingItem.askSuggestions(
+            from: (try? env.repo.fields(itemId: itemId)) ?? [])
+        if !chips.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips.prefix(5), id: \.self) { chip in
+                        Button { ask(chip) } label: {
+                            Text(chip)
+                                .font(PalmyFont.caption.weight(.medium))
+                                .foregroundStyle(PalmyTheme.fg)
+                                .lineLimit(1)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(PalmyTheme.surface, in: Capsule())
+                                .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                         }
+                        .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, PalmyTheme.Spacing.lg)
                 }
             }
-            MeetingAskBar(placeholder: "Ask about this meeting…",
-                          enabled: env.isOnline) { ask($0) }
-                .padding(.horizontal, PalmyTheme.Spacing.lg)
-            if !env.isOnline {
-                Text("You're offline — connect to ask.")
-                    .font(PalmyFont.caption)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                    .padding(.horizontal, PalmyTheme.Spacing.lg)
-            }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .background(PalmyTheme.bg)
-        .accessibilityIdentifier("meetingAskComposer")
     }
 
     private func ask(_ q: String) {
@@ -385,7 +385,7 @@ struct MeetingDetailView: View {
     /// Citation tap inside the answer sheet: the sheet drops to medium
     /// (handled there), the transcript opens and lands on the line.
     private func openCitation(_ c: MeetingAskResult.Citation) {
-        showTranscript = true
+        tab = .transcript
         highlightedLine = c.start.flatMap(lineIndex)
     }
 
@@ -582,40 +582,310 @@ struct MeetingDetailView: View {
         }
     }
 
-    private var transcript: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { showTranscript.toggle() } label: {
-                HStack {
-                    Text("Transcript")
-                        .font(PalmyFont.caption)
+    // MARK: Tabs
+
+    private enum MeetingTab: Hashable { case thoughts, transcript, summary }
+
+    private var tabBar: some View {
+        HStack(spacing: PalmyTheme.Spacing.lg) {
+            tabButton(.thoughts, String(localized: "My thoughts"))
+            tabButton(.transcript, String(localized: "Transcript"))
+            tabButton(.summary, String(localized: "✦ Summary"))
+            Spacer()
+            if tab == .transcript {
+                Button { showTranscriptSearch.toggle() } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(PalmyTheme.fgMuted)
-                    Spacer()
-                    Image(systemName: showTranscript ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10))
-                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .frame(width: 44, height: 34)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("transcriptSearchToggle")
             }
-            .buttonStyle(.plain)
-            if showTranscript {
-                TextField("Search transcript", text: $transcriptSearch)
-                    .font(PalmyFont.footnote)
-                    .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 8))
-                ForEach(filteredTranscript, id: \.offset) { line in
-                    Text(line.text)
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fg)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(
-                            line.offset == highlightedLine
-                                ? PalmyTheme.accentSoft : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6))
-                        .id(line.offset)
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(PalmyTheme.border).frame(height: 0.5)
+        }
+    }
+
+    @State private var showTranscriptSearch = false
+
+    private func tabButton(_ t: MeetingTab, _ label: String) -> some View {
+        Button {
+            withAnimation(PalmyTheme.spring) { tab = t }
+        } label: {
+            VStack(spacing: 6) {
+                Text(label)
+                    .font(PalmyFont.body.weight(tab == t ? .semibold : .regular))
+                    .foregroundStyle(tab == t ? PalmyTheme.fg : PalmyTheme.fgMuted)
+                    .lineLimit(1)
+                    .fixedSize()
+                ZStack {
+                    Capsule().fill(.clear).frame(height: 2)
+                    if tab == t {
+                        Capsule()
+                            .fill(PalmyTheme.fg)
+                            .frame(height: 2)
+                            .matchedGeometryEffect(id: "tabUnderline",
+                                                   in: tabNamespace)
+                    }
                 }
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("meetingTab-\(t)")
+    }
+
+    /// "My notes" — free text synced as the hidden `notes.user` field,
+    /// debounced ~600 ms and flushed on disappear.
+    private var thoughtsPage: some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: $notesDraft)
+                .accessibilityIdentifier("meetingNotesEditor")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .scrollContentBackground(.hidden)
+                .focused($notesEditing)
+            if notesDraft.isEmpty {
+                Text("Write your notes here. We'll make a separate summary at the end")
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .padding(.top, 8)
+                    .padding(.leading, 5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.top, PalmyTheme.Spacing.md)
+        .onChange(of: notesDraft) { _, _ in
+            notesSaveTask?.cancel()
+            notesSaveTask = Task {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard !Task.isCancelled else { return }
+                saveNotesNow()
+            }
+        }
+    }
+
+    /// Transcript as left-aligned utterance bubbles (~85% max width);
+    /// timestamps only after a >=30 s gap or every 2 min.
+    private var transcriptPage: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if showTranscriptSearch {
+                        TextField("Search transcript", text: $transcriptSearch)
+                            .font(PalmyFont.footnote)
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .background(PalmyTheme.surface,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    ForEach(bubbleRows, id: \.offset) { row in
+                        if let stamp = row.stamp {
+                            Text(stamp)
+                                .font(PalmyFont.caption)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                                .padding(.top, 6)
+                        }
+                        Text(row.text)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: transcriptPageW * 0.85,
+                                   alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 18)
+                                    .fill(row.offset == highlightedLine
+                                          ? PalmyTheme.accentSoft
+                                          : Color.clear)
+                                    .padding(-3))
+                            .background(PalmyTheme.surface,
+                                        in: RoundedRectangle(cornerRadius: 16))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(row.offset)
+                    }
+                }
+                .padding(PalmyTheme.Spacing.lg)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                transcriptPageW = $0
+            }
+            .onChange(of: highlightedLine) { _, line in
+                if let line {
+                    withAnimation { proxy.scrollTo(line, anchor: .center) }
+                }
+            }
+        }
+    }
+
+    /// Utterance rows with a timestamp flag: first row, a >=30 s pause, or
+    /// at least every 2 minutes.
+    private var bubbleRows: [(offset: Int, seconds: Int?, text: String,
+                             stamp: String?)] {
+        var lastStamp = Int.min
+        var prev: Int? = nil
+        return filteredTranscript.map { line in
+            var stamp: String? = nil
+            if let sec = line.seconds {
+                let gap = prev.map { sec - $0 } ?? .max
+                if lastStamp == .min || gap >= 30 || sec - lastStamp >= 120 {
+                    stamp = MeetingTranscript.stamp(sec)
+                    lastStamp = sec
+                }
+                prev = sec
+            }
+            return (line.offset, line.seconds, line.text, stamp)
+        }
+
+    }
+
+    private var summaryPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
+                summarySection
+                if !notes.actionItems.isEmpty { actionItems }
+                if !notes.decisions.isEmpty {
+                    section("Decisions", lines: notes.decisions)
+                }
+                if !savedAnswers.isEmpty { savedAnswersSection }
+            }
+            .padding(PalmyTheme.Spacing.lg)
+        }
+    }
+
+    // MARK: Bottom bar
+
+    /// Left status pill or the ask composer, plus the Resume capsule —
+    /// with the notes keyboard up only Resume floats, centered.
+    @ViewBuilder private var bottomBar: some View {
+        if notesEditing {
+            resumeButton
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 8)
+                .background(PalmyTheme.bg)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if statusState == nil { askChips }
+                HStack(spacing: 10) {
+                    if statusState != nil {
+                        statusPill
+                    } else {
+                        MeetingAskBar(placeholder: "Ask about this meeting…",
+                                      enabled: env.isOnline) { ask($0) }
+                            .layoutPriority(1)
+                    }
+                    Spacer(minLength: 0)
+                    resumeButton
+                }
+                if statusState == nil && !env.isOnline {
+                    Text("You're offline — connect to ask.")
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+            }
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .background(PalmyTheme.bg)
+            .accessibilityIdentifier("meetingAskComposer")
+        }
+    }
+
+    /// Processing state for the left pill — nil when the meeting is ready
+    /// and the ask composer should show instead.
+    private var statusState: (label: String, spinner: Bool,
+                              retry: Bool)? {
+        if transcriptionPending {
+            return (env.isOnline && !env.meetingsForcedOffline
+                    ? String(localized: "Transcribing…")
+                    : String(localized: "Transcribing when you're back online…"),
+                    true, false)
+        }
+        if item?.status == .failed || jobFailed {
+            return (String(localized: "Couldn't summarize"), false, true)
+        }
+        if generating
+            || (styled == nil && summaryLines.isEmpty
+                && !(item?.rawText.isEmpty ?? true)) {
+            return (String(localized: "Polishing your summary…"), true, false)
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private var statusPill: some View {
+        if let pill = statusState {
+            HStack(spacing: 8) {
+                if pill.spinner { ProgressView().controlSize(.mini) }
+                Text(pill.label)
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                if pill.retry {
+                    Button(String(localized: "Retry")) {
+                        Task {
+                            jobFailed = false; jobError = nil
+                            try? await env.queue.enqueueExtract(itemId: itemId)
+                            await env.queue.drain()
+                            load()
+                        }
+                    }
+                    .font(PalmyFont.footnote.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.accent)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("summaryRetry")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .background(PalmyTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        }
+    }
+
+    /// Continue recording into this meeting — the session merges the new
+    /// segments into this item on stop.
+    private var resumeButton: some View {
+        Button {
+            guard let item else { return }
+            let base = Double(fieldsValue("durationSeconds").flatMap(Int.init) ?? 0)
+            let loc = AppPrefs.dictationLocale.isEmpty
+                ? Locale.current : Locale(identifier: AppPrefs.dictationLocale)
+            session.begin(title: item.title, locale: loc,
+                          resuming: itemId, baseSeconds: base)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "record.circle")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Resume")
+                    .font(PalmyFont.body.weight(.semibold))
+            }
+            .foregroundStyle(PalmyTheme.onAccent)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .background(PalmyTheme.accent, in: Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .disabled(session.active)
+        .opacity(session.active ? 0.5 : 1)
+        .accessibilityIdentifier("meetingResume")
+    }
+
+    // MARK: Notes field
+
+    private var notesUser: String {
+        fieldsValue("notes.user") ?? ""
+    }
+
+    private func saveNotesNow() {
+        notesSaveTask?.cancel(); notesSaveTask = nil
+        let v = notesDraft
+        guard v != notesUser else { return }
+        upsertField(key: "notes.user", value: v)
     }
 
     /// Raw transcript lines with parsed [mm:ss] offsets so citations can
@@ -624,7 +894,7 @@ struct MeetingDetailView: View {
         (item?.rawText ?? "").split(separator: "\n").enumerated().map { i, l in
             let s = String(l)
             let parsed = MeetingRetrieval.parseLine(s)
-            return (i, parsed?.seconds, s)
+            return (i, parsed?.seconds, parsed?.text ?? s)
         }
     }
 

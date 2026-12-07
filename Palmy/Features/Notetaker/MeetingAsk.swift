@@ -85,6 +85,12 @@ final class MeetingAskViewModel: Identifiable {
             titles[item.id.uuidString] = item.title
             dates[item.id.uuidString] = item.createdAt
             fields[item.id] = (try? env.repo.fields(itemId: item.id)) ?? []
+            if case .meeting = scope,
+               let notes = fields[item.id]?.first(where: {
+                   $0.key == "notes.user" })?.value,
+               !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                out.append((item.id, 0, "My notes: " + notes))
+            }
             guard !item.rawText.isEmpty else { continue }
             for w in MeetingRetrieval.windows(from: item.rawText) {
                 out.append((item.id, w.start, w.text))
@@ -318,6 +324,7 @@ struct MeetingAskBar: View {
     @State private var listening = false
     @State private var cancelledBySlide = false
     @State private var transcriber = SpeechTranscriber()
+    @Environment(AppEnvironment.self) private var env
 
     var body: some View {
         HStack(spacing: 8) {
@@ -356,6 +363,9 @@ struct MeetingAskBar: View {
                         if !listening {
                             listening = true
                             cancelledBySlide = false
+                            transcriber.tokenFetcher = { p in
+                                try? await env.extraction.sttCredential(providers: p)
+                            }
                             transcriber.start()
                         }
                         if v.translation.width < -80 { cancelledBySlide = true }

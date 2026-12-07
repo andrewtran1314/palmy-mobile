@@ -14,6 +14,7 @@ interface Env {
   GLOBAL_PARSE_CAP?: string;
   GLOBAL_EMBED_CAP?: string;
   SONIOX_API_KEY?: string;
+  DEEPGRAM_API_KEY?: string;
   GOOGLE_CLIENT_IDS?: string;
   /// RevenueCat: Authorization-header secret for /v1/revenuecat/webhook and
   /// the REST secret key for /v1/plan/refresh. Unset → everyone stays Free.

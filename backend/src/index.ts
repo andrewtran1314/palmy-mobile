@@ -882,34 +882,93 @@ async function ocr(request: Request, deps: HandlerDeps): Promise<Response> {
   return Response.json({ text, confidence: text.length > 0 ? 0.9 : 0 });
 }
 
-/// Mint a short-lived Soniox WebSocket key. 503 when no key is configured —
-/// the app silently falls back to on-device recognition.
+/// Mint a short-lived STT credential. Old clients get the Soniox shape
+/// `{apiKey, expiresAt}`; a request body of `{"providers":[…]}` picks in
+/// order (Deepgram first) and replies provider-labelled. 503 when nothing
+/// is configured — the app silently falls back to on-device recognition.
 async function sttToken(request: Request, deps: HandlerDeps, deviceKey: string,
                         gate: UsageGate | null): Promise<Response> {
-  if (!deps.env.SONIOX_API_KEY) return jsonError(503, "stt_not_configured");
+  let providers: string[] | null = null;
+  try {
+    const body = await request.json() as { providers?: unknown };
+    if (Array.isArray(body?.providers)) {
+      providers = body.providers.filter((p): p is string => typeof p === "string");
+    }
+  } catch { /* no body — legacy client */ }
+  const wants = providers ?? ["soniox"];
+  if (!wants.includes("deepgram") && !wants.includes("soniox")) {
+    return jsonError(503, "stt_not_configured");
+  }
+  // Legacy clients have no fallback: keep the old early 503.
+  if (providers === null && !deps.env.SONIOX_API_KEY) {
+    return jsonError(503, "stt_not_configured");
+  }
   // Refuse new voice sessions once the weekly voice limit is reached.
   if (gate && await voiceExceeded(gate)) {
     return quotaError("voice", gate.info.resetsAt);
   }
-  const res = await deps.fetch("https://api.soniox.com/v1/auth/temporary-api-key", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${deps.env.SONIOX_API_KEY}`,
-    },
-    body: JSON.stringify({
-      usage_type: "transcribe_websocket",
-      expires_in_seconds: 60,
-      client_reference_id: deviceKey,
-    }),
-  });
-  if (!res.ok) return jsonError(502, "stt_upstream_error");
-  const data = (await res.json().catch(() => null)) as
-    | { api_key?: string; token?: string; expires_at?: string }
-    | null;
-  const key = data?.api_key ?? data?.token;
-  if (!key) return jsonError(502, "stt_upstream_error");
-  return Response.json({ apiKey: key, expiresAt: data?.expires_at ?? null });
+  for (const provider of wants) {
+    if (provider === "deepgram") {
+      if (!deps.env.DEEPGRAM_API_KEY) continue;
+      let res: Response;
+      try {
+        res = await deps.fetch("https://api.deepgram.com/v1/auth/grant", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Token ${deps.env.DEEPGRAM_API_KEY}`,
+          },
+          body: JSON.stringify({ ttl_seconds: 60 }),
+        });
+      } catch (e) {
+        console.log("stt-token deepgram grant threw", String(e));
+        continue;
+      }
+      if (!res.ok) {
+        console.log("stt-token deepgram grant status", res.status,
+                    await res.text().catch(() => ""));
+        continue;
+      }
+      const data = (await res.json().catch(() => null)) as
+        | { access_token?: string; expires_in?: number } | null;
+      if (!data?.access_token) continue;
+      return Response.json({ provider: "deepgram",
+                             accessToken: data.access_token,
+                             expiresIn: data.expires_in ?? null });
+    }
+    if (provider === "soniox") {
+      if (!deps.env.SONIOX_API_KEY) continue;
+      let res: Response;
+      try {
+        res = await deps.fetch("https://api.soniox.com/v1/auth/temporary-api-key", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${deps.env.SONIOX_API_KEY}`,
+          },
+          body: JSON.stringify({
+            usage_type: "transcribe_websocket",
+            expires_in_seconds: 60,
+            client_reference_id: deviceKey,
+          }),
+        });
+      } catch {
+        continue;
+      }
+      if (!res.ok) continue;
+      const data = (await res.json().catch(() => null)) as
+        | { api_key?: string; token?: string; expires_at?: string } | null;
+      const key = data?.api_key ?? data?.token;
+      if (!key) continue;
+      if (providers === null) {
+        // Legacy shape — new clients read `provider` instead.
+        return Response.json({ apiKey: key, expiresAt: data?.expires_at ?? null });
+      }
+      return Response.json({ provider: "soniox", apiKey: key,
+                             expiresAt: data?.expires_at ?? null });
+    }
+  }
+  return jsonError(502, "stt_upstream_error");
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -921,7 +980,9 @@ function toBase64(bytes: Uint8Array): string {
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     return createHandler({
-      fetch: globalThis.fetch,
+      // Wrap: handlers call deps.fetch(...) as a method, and the native
+      // fetch throws "Illegal invocation" when called with a bound `this`.
+      fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
       counter: new DOUsageCounter(env.USAGE_COUNTER),
       now: () => new Date(),
       env,

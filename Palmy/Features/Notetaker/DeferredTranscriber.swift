@@ -124,8 +124,18 @@ actor DeferredTranscriber {
         _ f: PendingAudioWriter.SegmentFile) async throws -> [MeetingSegment] {
         let data = try Data(contentsOf: f.url)
         let lang = localeId()
-        let jobId = try await extraction.sttAsyncUpload(
+        let upload = try await extraction.sttAsyncUpload(
             data, language: lang.isEmpty ? nil : lang)
+        // Deepgram answers synchronously — no polling.
+        if case .done(let segs) = upload {
+            return segs.map {
+                MeetingSegment(seconds: $0.seconds + Int(f.offsetSeconds),
+                               text: $0.text)
+            }
+        }
+        guard case .job(let jobId) = upload else {
+            throw ProviderError.invalidResponse
+        }
         for _ in 0..<45 {
             try Task.checkCancellation()
             switch try await extraction.sttAsyncStatus(jobId: jobId) {

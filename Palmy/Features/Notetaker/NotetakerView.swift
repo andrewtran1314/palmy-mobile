@@ -99,7 +99,11 @@ struct NotetakerView: View {
         .onChange(of: session.presented) { _, presented in
             if !presented { reload() }
         }
-        .onChange(of: session.savedCount) { _, _ in reload() }
+        .onChange(of: session.savedCount) { _, _ in
+            reload()
+            // Stop lands on the meeting's detail while the summary bakes.
+            if let id = session.lastSavedId { detailItemId = id }
+        }
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyOpenMeeting") {

@@ -42,6 +42,49 @@ describe("POST /v1/stt-token", () => {
     expect(call.headers.authorization).toBe("Bearer sk");
   });
 
+  it("grants a Deepgram token when providers ask for it", async () => {
+    const f = vi.fn(async () =>
+      new Response(JSON.stringify({ access_token: "dg-1", expires_in: 60 }),
+        { status: 200, headers: { "content-type": "application/json" } }));
+    const h = createHandler({
+      fetch: f as any, counter: new InMemoryUsageCounter(), now,
+      env: { APP_ATTEST_MODE: "off", SONIOX_API_KEY: "sk",
+             DEEPGRAM_API_KEY: "dg" } as any,
+    });
+    const res = await h.fetch(
+      post("/v1/stt-token", { providers: ["deepgram", "soniox"] }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.provider).toBe("deepgram");
+    expect(json.accessToken).toBe("dg-1");
+    const call = f.mock.calls[0] as any;
+    expect(String(call[0])).toContain("api.deepgram.com/v1/auth/grant");
+    expect(JSON.parse(call[1].body).ttl_seconds).toBe(60);
+    expect(call[1].headers.authorization).toBe("Token dg");
+  });
+
+  it("falls back to Soniox when the Deepgram grant fails", async () => {
+    const f = vi.fn(async (url: any) => {
+      if (String(url).includes("deepgram")) {
+        return new Response("nope", { status: 403 });
+      }
+      return new Response(JSON.stringify({ api_key: "tmp-9", expires_at: "t" }),
+        { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const h = createHandler({
+      fetch: f as any, counter: new InMemoryUsageCounter(), now,
+      env: { APP_ATTEST_MODE: "off", SONIOX_API_KEY: "sk",
+             DEEPGRAM_API_KEY: "dg" } as any,
+    });
+    const res = await h.fetch(
+      post("/v1/stt-token", { providers: ["deepgram", "soniox"] }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.provider).toBe("soniox");
+    expect(json.apiKey).toBe("tmp-9");
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
   it("502s when Soniox is unreachable", async () => {
     const f = vi.fn(async () => new Response("down", { status: 502 }));
     const h = createHandler({

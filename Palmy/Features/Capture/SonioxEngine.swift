@@ -119,7 +119,7 @@ final class SonioxEngine: TranscriptionEngine {
             case .success:
                 self.receive()
             case .failure:
-                DispatchQueue.main.async { self.onEvent?(.finished) }
+                DispatchQueue.main.async { self.onEvent?(.failed) }
             }
         }
     }

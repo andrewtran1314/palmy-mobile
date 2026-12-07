@@ -79,6 +79,9 @@ struct AskPalmyView: View {
                 viewModel = vm
                 if let contextMessage { vm.seedPalmyMessage(contextMessage) }
                 vm.autoSendIfRequested()
+                transcriber.tokenFetcher = { p in
+                    try? await env.extraction.sttCredential(providers: p)
+                }
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-PalmyAskListening") {
                     listening = true

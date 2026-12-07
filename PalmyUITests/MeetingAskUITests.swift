@@ -101,7 +101,10 @@ final class MeetingAskUITests: XCTestCase {
             NSPredicate(format: "label BEGINSWITH 'Open citation at'")).firstMatch
         XCTAssertTrue(citation.waitForExistence(timeout: 8))
         citation.tap()
-        XCTAssertTrue(app.textFields["Ask about this meeting…"]
+        // Detail pushed: the tab bar exists regardless of that meeting's
+        // summary state (a failed meeting shows a status pill, not the
+        // composer).
+        XCTAssertTrue(app.buttons["meetingTab-transcript"]
             .waitForExistence(timeout: 8),
             "citation should push the meeting detail")
         app.terminate()

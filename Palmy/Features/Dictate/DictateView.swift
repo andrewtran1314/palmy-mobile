@@ -37,7 +37,7 @@ final class DictateViewModel {
         let id = AppPrefs.dictationLocale.isEmpty
             ? Locale.current.identifier : AppPrefs.dictationLocale
         transcriber.locale = Locale(identifier: id)
-        transcriber.tokenFetcher = { try? await env.extraction.sttToken() ?? nil }
+        transcriber.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
     }
 
     func startListening() {
