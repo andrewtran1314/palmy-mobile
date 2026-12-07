@@ -416,10 +416,20 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                 }
                 var parser = SSEParser()
                 do {
-                    for try await line in bytes.lines {
-                        var l = line
-                        if l.hasSuffix("\r") { l.removeLast() }
+                    // Not `bytes.lines`: it drops empty lines, and SSE frames
+                    // end on an empty line — every event would merge into one.
+                    var line = Data()
+                    for try await b in bytes {
+                        guard b == UInt8(ascii: "\n") else { line.append(b); continue }
+                        if line.last == UInt8(ascii: "\r") { line.removeLast() }
+                        let l = String(decoding: line, as: UTF8.self)
+                        line.removeAll(keepingCapacity: true)
                         for frame in parser.feed(l + "\n") {
+                            yield(frame, to: continuation)
+                        }
+                    }
+                    if !line.isEmpty {
+                        for frame in parser.feed(String(decoding: line, as: UTF8.self) + "\n") {
                             yield(frame, to: continuation)
                         }
                     }

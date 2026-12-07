@@ -214,7 +214,6 @@ final class MeetingAskViewModel: Identifiable {
                     PerfLog.mark("ask stream ended (\(errorCode ?? "no done")): \(PerfLog.ms(tReq))")
                     phase = .failed
                     streamedAnswer = ""
-                    pendingQuestion = nil
                 }
             } catch let e as ProviderError {
                 PerfLog.mark("ask error: \(e) \(PerfLog.ms(tReq))")
@@ -224,11 +223,9 @@ final class MeetingAskViewModel: Identifiable {
                 case .offline: phase = .offline
                 default: phase = .failed
                 }
-                pendingQuestion = nil
             } catch {
                 streamedAnswer = ""
                 phase = env.isOnline ? .failed : .offline
-                pendingQuestion = nil
             }
         }
     }
