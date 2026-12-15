@@ -3,7 +3,7 @@ import {
   PBKDF2_ITERATIONS, emailCheck, normalizeEmail, passwordError, passwordLogin,
   passwordSignup, pbkdf2, safeEqual,
 } from "../src/passwordAuth";
-import { sha256Hex } from "../src/userSync";
+import { SESSION_TTL_MS, me, sha256Hex } from "../src/userSync";
 import type { UserDeps } from "../src/userSync";
 import { InMemoryUsageCounter } from "../src/rateLimit";
 import { D1SyncStore } from "../src/syncStore";
@@ -135,6 +135,27 @@ describe("login", () => {
     const res = await passwordLogin(
       req("/l", { email: "test@palmy.dev", password: "Sup3r-secret!" }), d);
     expect(res.status).toBe(401);
+  });
+});
+
+describe("session renewal", () => {
+  it("an active session slides forward instead of expiring", async () => {
+    const env = makeEnv();
+    const res = await passwordSignup(req("/v1/auth/password/signup", CREDS), deps(env));
+    const { sessionToken } = (await res.json()) as { sessionToken: string };
+    const hash = await sha256Hex(sessionToken);
+    const soon = Date.now() + 60_000;
+    await env.DB.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ?")
+      .bind(soon, hash).run();
+
+    const auth = { headers: { authorization: `Bearer ${sessionToken}` } };
+    const r = await me(new Request("https://w/v1/me", auth), deps(env));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({
+      user: { id: expect.any(String), email: "test@palmy.dev", name: "T" } });
+    const row = await env.DB.prepare("SELECT expires_at FROM sessions WHERE token_hash = ?")
+      .bind(hash).first<{ expires_at: number }>();
+    expect(row!.expires_at).toBeGreaterThan(Date.now() + SESSION_TTL_MS - 60_000);
   });
 });
 

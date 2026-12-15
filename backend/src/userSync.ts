@@ -10,7 +10,10 @@ import type { SyncStore, PushRecord } from "./syncStore";
 import { mergeDeviceUsage, planFor } from "./usage";
 import { expiresAtFor } from "./retention";
 
-export const SESSION_TTL_MS = 90 * 24 * 3600 * 1000;
+export const SESSION_TTL_MS = 365 * 24 * 3600 * 1000;
+/// Sliding expiry: an authenticated request pushes expires_at back to a
+/// full TTL, written at most once per this interval.
+export const SESSION_RENEW_AFTER_MS = 24 * 3600 * 1000;
 export const MAX_PUSH_RECORDS = 500;
 export const MAX_PUSH_BODY = 1024 * 1024; // 1 MB
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -64,6 +67,20 @@ export function isSessionLive(expiresAt: number, nowMs: number): boolean {
   return expiresAt > nowMs;
 }
 
+/// New expires_at when the session is due for renewal, else null.
+export function renewedExpiry(expiresAt: number, nowMs: number): number | null {
+  return expiresAt - nowMs < SESSION_TTL_MS - SESSION_RENEW_AFTER_MS
+    ? nowMs + SESSION_TTL_MS
+    : null;
+}
+
+async function touchSession(env: Env, tokenHash: string, expiresAt: number, nowMs: number) {
+  const next = renewedExpiry(expiresAt, nowMs);
+  if (next === null) return;
+  await env.DB.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ?")
+    .bind(next, tokenHash).run();
+}
+
 async function requireSession(request: Request, env: Env): Promise<Session | Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!token) return jsonError(401, "session_invalid");
@@ -72,9 +89,11 @@ async function requireSession(request: Request, env: Env): Promise<Session | Res
     .prepare("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?")
     .bind(hash)
     .first<{ user_id: string; expires_at: number }>();
-  if (!row || !isSessionLive(row.expires_at, Date.now())) {
+  const nowMs = Date.now();
+  if (!row || !isSessionLive(row.expires_at, nowMs)) {
     return jsonError(401, "session_invalid");
   }
+  await touchSession(env, hash, row.expires_at, nowMs);
   return { userId: row.user_id, tokenHash: hash };
 }
 
@@ -236,15 +255,17 @@ export async function me(request: Request, deps: UserDeps): Promise<Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!token) return jsonError(401, "session_invalid");
   const hash = await sha256Hex(token);
+  const nowMs = Date.now();
   // One query: the session row plus its user.
-  const user = await deps.env.DB
-    .prepare("SELECT u.id, u.email, u.name FROM sessions s " +
+  const row = await deps.env.DB
+    .prepare("SELECT u.id, u.email, u.name, s.expires_at FROM sessions s " +
              "JOIN users u ON u.id = s.user_id " +
              "WHERE s.token_hash = ? AND s.expires_at > ?")
-    .bind(hash, Date.now())
-    .first();
-  if (!user) return jsonError(401, "session_invalid");
-  return Response.json({ user });
+    .bind(hash, nowMs)
+    .first<{ id: string; email: string; name: string | null; expires_at: number }>();
+  if (!row) return jsonError(401, "session_invalid");
+  await touchSession(deps.env, hash, row.expires_at, nowMs);
+  return Response.json({ user: { id: row.id, email: row.email, name: row.name } });
 }
 
 export async function deleteAccount(request: Request, deps: UserDeps): Promise<Response> {

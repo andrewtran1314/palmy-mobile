@@ -600,13 +600,14 @@ public final class AppEnvironment {
     }
 
     /// Apple credential revocation check — sign out if the user revoked Palmy
-    /// in Settings › Sign in with Apple.
+    /// in Settings › Sign in with Apple. `.notFound` is also what a failed
+    /// lookup returns (offline, Simulator), so only `.revoked` signs out.
     @MainActor
     private func checkAppleCredential() async {
         guard let appleSub = UserDefaults.standard.string(forKey: "palmy.appleUserId"),
               cloudUser != nil else { return }
         let state = await AppleSignIn.credentialState(userId: appleSub)
-        if state == .revoked || state == .notFound {
+        if state == .revoked {
             await signOutLocally()
         }
     }
@@ -625,6 +626,7 @@ public final class AppEnvironment {
             _ = try? await Purchases.shared.logOut()
         }
         Keychain.setSessionToken(nil)
+        UserDefaults.standard.removeObject(forKey: "palmy.appleUserId")
         Self.clearCachedUser()
         cloudUser = nil
         syncEngine = nil

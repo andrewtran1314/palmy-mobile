@@ -40,9 +40,18 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         return req
     }
 
-    private func check(_ res: URLResponse) throws {
+    /// Only a 401 `session_invalid` ends the session; other 401s (e.g. a
+    /// rotated client key) are plain failures so they never sign the user out.
+    private func check(_ res: URLResponse, _ body: Data? = nil) throws {
         guard let http = res as? HTTPURLResponse else { throw SyncError.http(0) }
-        if http.statusCode == 401 { throw SyncError.sessionInvalid }
+        if http.statusCode == 401 {
+            struct ErrorReply: Decodable { let error: String }
+            if let body, let reply = try? JSONDecoder().decode(ErrorReply.self, from: body),
+               reply.error != "session_invalid" {
+                throw SyncError.http(401)
+            }
+            throw SyncError.sessionInvalid
+        }
         if http.statusCode == 429 {
             throw SyncError.rateLimited(retryAfter: http
                 .value(forHTTPHeaderField: "Retry-After")
@@ -58,14 +67,14 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(["records": records])
         let (data, res) = try await session.data(for: req)
-        try check(res)
+        try check(res, data)
         return try JSONDecoder().decode(PushReply.self, from: data)
     }
 
     func pull(cursor: Int64, limit: Int) async throws -> PullReply {
         let req = request("/v1/sync/pull?cursor=\(cursor)&limit=\(limit)", method: "GET")
         let (data, res) = try await session.data(for: req)
-        try check(res)
+        try check(res, data)
         return try JSONDecoder().decode(PullReply.self, from: data)
     }
 
@@ -75,15 +84,15 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
                           method: "PUT")
         req.setValue(mime, forHTTPHeaderField: "x-file-mime")
         req.setValue(sha256, forHTTPHeaderField: "x-file-sha256")
-        let (_, res) = try await session.upload(for: req, from: data)
-        try check(res)
+        let (body, res) = try await session.upload(for: req, from: data)
+        try check(res, body)
     }
 
     func getFile(attachmentId: String, thumb: Bool) async throws -> Data {
         let req = request("/v1/files/\(attachmentId)\(thumb ? "/thumb" : "")",
                           method: "GET")
         let (data, res) = try await session.data(for: req)
-        try check(res)
+        try check(res, data)
         return data
     }
 
@@ -94,7 +103,7 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(["ids": ids])
         let (data, res) = try await session.data(for: req)
-        try check(res)
+        try check(res, data)
         return try JSONDecoder().decode([String: FileCloudStatus].self, from: data)
     }
 

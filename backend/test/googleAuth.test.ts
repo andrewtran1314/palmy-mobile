@@ -3,7 +3,8 @@ import {
   clearJwksCache, seedJwks, verifyGoogleIdToken, AuthError,
 } from "../src/googleAuth";
 import {
-  fileObjectKey, isSessionLive, newSessionToken, parseFilePath, sha256Hex,
+  SESSION_RENEW_AFTER_MS, SESSION_TTL_MS, fileObjectKey, isSessionLive, newSessionToken,
+  parseFilePath, renewedExpiry, sha256Hex,
 } from "../src/userSync";
 
 // Locally generated RSA key; the public half is injected as JWKS.
@@ -112,6 +113,15 @@ describe("sessions", () => {
     const exp = 1_000;
     expect(isSessionLive(exp, 999)).toBe(true);
     expect(isSessionLive(exp, 1_000)).toBe(false);
+  });
+
+  it("renewedExpiry extends to a full TTL at most once a day", () => {
+    const now = 1_000_000_000;
+    expect(renewedExpiry(now + 60_000, now)).toBe(now + SESSION_TTL_MS);
+    expect(renewedExpiry(now + SESSION_TTL_MS - SESSION_RENEW_AFTER_MS - 1, now))
+      .toBe(now + SESSION_TTL_MS);
+    expect(renewedExpiry(now + SESSION_TTL_MS - SESSION_RENEW_AFTER_MS, now)).toBeNull();
+    expect(renewedExpiry(now + SESSION_TTL_MS, now)).toBeNull();
   });
 });
 
