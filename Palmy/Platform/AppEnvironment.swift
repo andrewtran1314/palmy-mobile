@@ -89,6 +89,7 @@ public final class AppEnvironment {
     public var speechPermissionsGranted = false
     /// NWPathMonitor reachability — pending rows show "waiting for a connection".
     public private(set) var isOnline = true
+    private(set) var meetingConnectionConstrained = false
     private var pathMonitor: NWPathMonitor?
 
     // MARK: - Palmy Cloud
@@ -210,10 +211,12 @@ public final class AppEnvironment {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
+            let constrained = path.isConstrained
             Task { @MainActor in
                 self?.isOnline = online
+                self?.meetingConnectionConstrained = constrained
                 // Connectivity restored — finish deferred meeting audio.
-                if online { self?.runDeferredTranscription() }
+                if online && !constrained { self?.runDeferredTranscription() }
             }
         }
         monitor.start(queue: DispatchQueue(label: "palmy.net"))
@@ -287,7 +290,7 @@ public final class AppEnvironment {
 
         deferredTranscriber = DeferredTranscriber(
             db: db, repo: repo, queue: queue, extraction: extraction,
-            deviceId: deviceId, localeId: { AppPrefs.dictationLocale })
+            store: dir, deviceId: deviceId, localeId: { AppPrefs.dictationLocale })
 
         AccountStore.current = dir
         storeAccountId = accountId
@@ -686,6 +689,9 @@ public final class AppEnvironment {
         advanceSubscriptions()
         if syncEngine != nil { scheduleSync(after: 0.5) }
         runDeferredTranscription()
+        let store = AccountStore.current
+        let date = now()
+        Task.detached { MeetingAudioTake.prune(in: store, now: date) }
     }
 
     #if DEBUG
@@ -704,11 +710,17 @@ public final class AppEnvironment {
     /// recovery, on connectivity restore, and on foreground.
     @MainActor
     public func runDeferredTranscription() {
-        guard !meetingsForcedOffline else { return }
+        guard isOnline, !meetingConnectionConstrained, !meetingsForcedOffline else { return }
         Task {
             await deferredTranscriber.run()
             scheduleTranscriptionTaskIfPending()
         }
+    }
+
+    @MainActor
+    func polishSpeech(_ text: String) async throws -> String? {
+        guard isOnline, !meetingConnectionConstrained else { return nil }
+        return try await extraction.polishSpeech(text)
     }
 
     /// Arm `com.palmy.app.transcribe` while pending markers exist — the
@@ -718,7 +730,7 @@ public final class AppEnvironment {
         let pending = (try? db.queue.read { d in
             try ExtractedField
                 .filter(Column("key") == MeetingItem.transcriptionPendingKey
-                        && Column("deletedAt") == nil)
+                        && Column("deletedAt") == nil && Column("deviceId") == deviceId)
                 .fetchCount(d)
         }) ?? 0
         guard pending > 0 else { return }

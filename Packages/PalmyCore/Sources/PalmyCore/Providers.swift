@@ -214,6 +214,17 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
     }
 
+    public func polishSpeech(_ text: String) async throws -> String {
+        struct Reply: Decodable { let text: String }
+        let data = try await requestData(
+            "/v1/polish", method: "POST", rawBody: JSONEncoder().encode(["text": text]),
+            headers: ["Content-Type": "application/json"], transport: Self.speechPolishSession)
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return reply.text
+    }
+
     /// `POST /v1/embed` — bge-m3 vectors. `purpose` "query" counts against
     /// the weekly quota, "index" (item vectors) is free.
     public func embed(_ texts: [String], purpose: String = "query") async throws -> [[Float]] {
@@ -512,6 +523,24 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
     }
 
+    public func refineMeetingNotes(_ text: String, mode: MeetingNotesRefinement,
+                                   interfaceLanguage: String, now: Date,
+                                   timeZone: TimeZone) async throws -> MeetingNotesRefinement.Result {
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.calendar = Calendar(identifier: .gregorian)
+        date.timeZone = timeZone
+        date.dateFormat = "yyyy-MM-dd"
+        let data = try await post("/v1/meeting/refine", body: [
+            "text": text, "mode": mode.rawValue, "uiLocale": interfaceLanguage,
+            "localDate": date.string(from: now),
+        ])
+        guard let result = try? JSONDecoder().decode(MeetingNotesRefinement.Result.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return result
+    }
+
     /// `POST /v1/format` — style a dictated take (message/email/note/bullets).
     /// Keeps the input language; email may add a subject. 1 AI use
     /// (402 → quotaExceeded).
@@ -577,6 +606,14 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         return URLSession(configuration: c)
     }()
 
+    private static let speechPolishSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 2.5
+        config.timeoutIntervalForResource = 2.5
+        config.allowsConstrainedNetworkAccess = false
+        return URLSession(configuration: config)
+    }()
+
     private func makeRequest(_ path: String, method: String,
                              rawBody: Data?,
                              headers: [String: String]) async -> URLRequest {
@@ -598,13 +635,13 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
 
     private func requestData(_ path: String, method: String,
                              rawBody: Data?,
-                             headers: [String: String]) async throws -> Data {
+                             headers: [String: String], transport: URLSession? = nil) async throws -> Data {
         let request = await makeRequest(path, method: method, rawBody: rawBody,
                                         headers: headers)
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await (transport ?? session).data(for: request)
         } catch let e as URLError {
             switch e.code {
             case .notConnectedToInternet, .timedOut, .networkConnectionLost, .cannotConnectToHost:

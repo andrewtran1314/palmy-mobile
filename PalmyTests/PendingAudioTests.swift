@@ -7,6 +7,43 @@ import XCTest
 /// transcriber appends utterances in that order, so ordering is what
 /// keeps the transcript gap/dup free across minimize/restore cycles.
 final class PendingAudioTests: XCTestCase {
+    func testNetworkFallbackStaysDeferredAfterReconnect() {
+        var mode = MeetingNetworkMode()
+        mode.update(unreliable: false)
+        XCTAssertFalse(mode.deferred)
+        mode.update(unreliable: true)
+        mode.update(unreliable: false)
+        XCTAssertTrue(mode.deferred)
+    }
+
+    func testBatchReplacesOnlyTheRetainedTake() {
+        let take = MeetingAudioTake(id: UUID(), title: "Call", language: "vi", start: 30, end: 90)
+        let result = take.replacing(
+            rawText: "[0:00] older take\n[0:30] rough start\n[1:10] rough ending\n[1:30] next take",
+            with: [MeetingSegment(seconds: 32, text: "clean start"),
+                   MeetingSegment(seconds: 95, text: "clean ending")])
+        XCTAssertEqual(result,
+                       "[0:00] older take\n[0:32] clean start\n[1:29] clean ending\n[1:30] next take")
+    }
+
+    func testExpiredAudioIsPrunedButPendingAudioStaysAvailable() throws {
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: store) }
+        let itemId = UUID()
+        let now = Date()
+        let old = now.addingTimeInterval(-MeetingAudioTake.retention)
+        let ready = MeetingAudioTake(id: UUID(), title: "", language: "vi",
+                                     start: 0, end: 30, state: .ready, savedAt: old)
+        let pending = MeetingAudioTake(id: UUID(), title: "", language: "vi",
+                                       start: 30, end: 60, state: .pending, savedAt: old)
+        try ready.save(in: ready.directory(for: itemId, in: store))
+        try pending.save(in: pending.directory(for: itemId, in: store))
+
+        MeetingAudioTake.prune(in: store, now: now)
+
+        XCTAssertEqual(MeetingAudioTake.all(for: itemId, in: store).map(\.id), [pending.id])
+    }
+
     func testStrandedSegmentsSortedByOffset() throws {
         let id = UUID()
         let dir = PendingAudioWriter.pendingDirectory(meetingId: id)

@@ -99,6 +99,7 @@ describe("POST /v1/stt/async", () => {
     expect((await res.json()).jobId).toBe("tr-1:file-1");
     const create = f.mock.calls.find((c) => String(c[0]).endsWith("/v1/transcriptions"));
     expect(JSON.parse(create![1].body).language_hints).toEqual(["en"]);
+    expect(JSON.parse(create![1].body).language_hints_strict).toBe(true);
     expect(create![1].headers.authorization).toBe("Bearer sk");
   });
 
@@ -174,6 +175,22 @@ describe("tokensToSegments", () => {
 });
 
 describe("Deepgram async", () => {
+  it("completes a silent recording without falling through to Soniox", async () => {
+    const e = { ...env(), DEEPGRAM_API_KEY: "dg" };
+    const f = soniox({
+      "/v1/listen": { metadata: { duration: 5 }, results: {
+        utterances: [], channels: [{ alternatives: [{ transcript: "" }] }],
+      } },
+    });
+    const res = await handler(e, f).fetch(upload());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "done", segments: [] });
+    expect(f).toHaveBeenCalledTimes(1);
+    const params = new URL(String(f.mock.calls[0][0])).searchParams;
+    expect(params.get("language")).toBe("multi");
+    expect(params.getAll("language_hint")).toEqual(["vi", "en"]);
+  });
+
   it("returns done synchronously from utterances", async () => {
     const e = env();
     (e as any).DEEPGRAM_API_KEY = "dg";
@@ -197,6 +214,7 @@ describe("Deepgram async", () => {
     expect(u).toContain("api.deepgram.com/v1/listen");
     expect(u).toContain("model=nova-3");
     expect(u).toContain("language=vi");
+    expect(u).not.toContain("language_hint");
     expect(call[1].headers["content-type"]).toBe("audio/mp4");
     expect(call[1].headers.authorization).toBe("Token dg");
     // Voice seconds charged from metadata.duration (62.4 → 63).

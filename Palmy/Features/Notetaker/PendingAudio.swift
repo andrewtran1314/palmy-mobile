@@ -2,11 +2,9 @@ import AVFoundation
 import Foundation
 import PalmyCore
 import Speech
+import os
 
-/// Buffers meeting audio to rotating AAC segment files while the live
-/// recognizer is off (minimized/background, later offline mode). Device-only:
-/// files live in the App Group under pending-audio/, excluded from backup,
-/// deleted right after they're transcribed — never synced.
+/// The meeting's microphone tap and rotating local AAC writer.
 final class PendingAudioWriter {
     /// A finished segment: file on disk + its meeting-time start offset.
     struct SegmentFile {
@@ -15,35 +13,47 @@ final class PendingAudioWriter {
     }
 
     /// RMS level for the Live Activity dot (~tap rate, read on demand).
-    private(set) var level: Float = 0
-    var isMuted = false
+    private let meterLevel = OSAllocatedUnfairLock(initialState: Float(0))
+    var level: Float { meterLevel.withLock { $0 } }
+    private let inputLock = NSLock()
+    private var muted = false
+    private var consumer: ((AVAudioPCMBuffer) -> Void)?
+    var isMuted: Bool {
+        get { inputLock.withLock { muted } }
+        set { inputLock.withLock { muted = newValue } }
+    }
+
+    func forwardAudio(to consumer: ((AVAudioPCMBuffer) -> Void)?) {
+        inputLock.withLock { self.consumer = consumer }
+    }
 
     private let engine = AVAudioEngine()
-    private let meetingId: UUID
     private let segmentSeconds: TimeInterval
     private var meter = AudioLevelMeter()
     private var file: AVAudioFile?
-    private var fileStartedAt = Date()
     private var fileOffset: TimeInterval = 0
     private var index = 0
     private var running = false
     private let dirURL: URL
     /// Meeting-time zero for file offsets.
     private var baseSeconds: TimeInterval = 0
-    private var writerStart = Date()
-    private var finishedSegments: [SegmentFile] = []
+    private var writtenSeconds: TimeInterval = 0
+    private let writeFailed = OSAllocatedUnfairLock(initialState: false)
+    var failed: Bool { writeFailed.withLock { $0 } }
+    #if DEBUG
+    private var feeder: AudioFileFeeder?
+    private let feederLock = NSLock()
+    #endif
 
-    /// Audio stays below this size by rotation (≈14 MB/h at 32 kbps).
-    init(meetingId: UUID, segmentSeconds: TimeInterval = 45) {
-        self.meetingId = meetingId
+    init(directory: URL, segmentSeconds: TimeInterval = 120) {
+        dirURL = directory
         self.segmentSeconds = segmentSeconds
-        dirURL = Self.pendingDirectory(meetingId: meetingId)
     }
 
     /// Pending audio lives inside the active per-account store so a
     /// recording can never leak into another account's folder.
-    static func pendingDirectory(meetingId: UUID) -> URL {
-        AccountStore.current
+    static func pendingDirectory(meetingId: UUID, in store: URL = AccountStore.current) -> URL {
+        store
             .appendingPathComponent("pending-audio/\(meetingId.uuidString)")
     }
 
@@ -59,7 +69,10 @@ final class PendingAudioWriter {
     /// Segments left behind by a previous run (crash / force-quit) — so the
     /// audio is still transcribed rather than stranded.
     static func strandedSegments(meetingId: UUID) -> [SegmentFile] {
-        let dir = pendingDirectory(meetingId: meetingId)
+        segments(in: pendingDirectory(meetingId: meetingId))
+    }
+
+    static func segments(in dir: URL) -> [SegmentFile] {
         guard let names = try? FileManager.default.contentsOfDirectory(
             atPath: dir.path) else { return [] }
         // "<offsetMs>-<index>.m4a"
@@ -73,74 +86,123 @@ final class PendingAudioWriter {
         }.sorted { $0.offsetSeconds < $1.offsetSeconds }
     }
 
-    func start(baseSeconds: TimeInterval) {
+    func start(baseSeconds: TimeInterval, saveAudio: Bool) {
         guard !running else { return }
         self.baseSeconds = baseSeconds
-        writerStart = Date()
-        finishedSegments = []
-        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
-        try? (dirURL as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
+        writtenSeconds = 0
         meter = AudioLevelMeter()
-        rotate()
+        #if DEBUG
+        if let feeder = AudioFileFeeder() {
+            let consume = makeConsumer(format: feeder.format, saveAudio: saveAudio)
+            feederLock.withLock {
+                self.feeder = feeder
+                feeder.run { [weak self] buffer in
+                    self?.feederLock.withLock {
+                        if self?.feeder != nil { consume(buffer) }
+                    }
+                }
+            }
+            running = true
+            return
+        }
+        #endif
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        try? session.setActive(true)
         let input = engine.inputNode
         let tapFormat = input.outputFormat(forBus: 0)
+        guard tapFormat.sampleRate > 0, tapFormat.channelCount > 0 else {
+            writeFailed.withLock { $0 = true }
+            return
+        }
+        let consume = makeConsumer(format: tapFormat, saveAudio: saveAudio)
+        input.installTap(onBus: 0, bufferSize: 4096, format: tapFormat) { buffer, _ in
+            consume(buffer)
+        }
+        do {
+            try engine.start()
+            running = true
+        } catch {
+            engine.inputNode.removeTap(onBus: 0)
+            writeFailed.withLock { $0 = true }
+        }
+    }
+
+    private func makeConsumer(format: AVAudioFormat, saveAudio: Bool) -> (AVAudioPCMBuffer) -> Void {
         let target = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                    sampleRate: 16000, channels: 1,
                                    interleaved: false)!
-        let converter = AVAudioConverter(from: tapFormat, to: target)
-        input.installTap(onBus: 0, bufferSize: 4096, format: tapFormat) { [weak self] buffer, _ in
+        let converter = AVAudioConverter(from: format, to: target)
+        return { [weak self] buffer in
             guard let self else { return }
-            if self.isMuted {
-                self.level = self.meter.silence()
-            } else {
-                self.level = self.meter.push(buffer)
+            let silent = self.inputLock.withLock {
+                if !self.muted { self.consumer?(buffer) }
+                return self.muted
             }
-            // Downconvert to 16 kHz mono AAC for the segment file.
+            let level = silent ? self.meter.silence() : self.meter.push(buffer)
+            self.meterLevel.withLock { $0 = level }
+            guard saveAudio else { return }
+            if self.file == nil { self.rotate() }
             guard let converter,
                   let out = AVAudioPCMBuffer(
                     pcmFormat: target,
                     frameCapacity: AVAudioFrameCount(
                         Double(buffer.frameLength) * 16000.0
-                        / tapFormat.sampleRate) + 64) else { return }
-            var consumed = false
-            var convErr: NSError?
-            converter.convert(to: out, error: &convErr) { _, status in
-                if consumed {
-                    status.pointee = .noDataNow
-                    return nil
+                        / format.sampleRate) + 64) else {
+                self.writeFailed.withLock { $0 = true }
+                return
+            }
+            if silent {
+                out.frameLength = AVAudioFrameCount(
+                    Double(buffer.frameLength) * 16000.0 / format.sampleRate)
+                out.floatChannelData?[0].update(repeating: 0, count: Int(out.frameLength))
+            } else {
+                var consumed = false
+                var error: NSError?
+                converter.convert(to: out, error: &error) { _, status in
+                    if consumed {
+                        status.pointee = .noDataNow
+                        return nil
+                    }
+                    consumed = true
+                    status.pointee = .haveData
+                    return buffer
                 }
-                consumed = true
-                status.pointee = .haveData
-                return self.isMuted ? nil : buffer
+                guard error == nil else {
+                    self.writeFailed.withLock { $0 = true }
+                    return
+                }
             }
-            if self.isMuted {
-                out.frameLength = out.frameCapacity
-                out.floatChannelData?[0].update(repeating: 0,
-                                                count: Int(out.frameCapacity))
-            }
-            try? self.file?.write(from: out)
-            if Date().timeIntervalSince(self.fileStartedAt) >= self.segmentSeconds {
-                self.rotate()
+            do { try self.file?.write(from: out) }
+            catch { self.writeFailed.withLock { $0 = true } }
+            self.writtenSeconds += Double(out.frameLength) / 16000
+            if self.writtenSeconds + self.baseSeconds - self.fileOffset >= self.segmentSeconds {
+                self.closeCurrent()
             }
         }
-        try? engine.start()
-        running = true
     }
 
-    /// Flush and return every finished + in-flight segment file with offsets.
-    func stop() -> [SegmentFile] {
-        guard running else { return [] }
+    func stop() {
+        guard running else { return }
         running = false
+        #if DEBUG
+        if feederLock.withLock({
+            guard let feeder else { return false }
+            feeder.stop()
+            self.feeder = nil
+            return true
+        }) {
+            closeCurrent()
+            return
+        }
+        #endif
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
-        return finishedSegments + closeCurrent()
+        closeCurrent()
     }
 
     private func rotate() {
-        let finished = closeCurrent()
-        finished.forEach { finishedSegments.append($0) }
-        fileOffset = currentOffset()
-        fileStartedAt = Date()
+        fileOffset = baseSeconds + writtenSeconds
         index += 1
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -153,19 +215,84 @@ final class PendingAudioWriter {
         file = try? AVAudioFile(forWriting: url, settings: settings,
                                 commonFormat: .pcmFormatFloat32,
                                 interleaved: false)
-        try? (url as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
+        if file == nil { writeFailed.withLock { $0 = true } }
     }
 
-    private func closeCurrent() -> [SegmentFile] {
-        guard let f = file else { return [] }
-        let out = SegmentFile(url: f.url, offsetSeconds: fileOffset)
+    private func closeCurrent() {
+        guard let f = file else { return }
         file = nil
-        return [out]
+        if f.framePosition == 0 {
+            try? FileManager.default.removeItem(at: f.url)
+        }
+    }
+}
+
+struct MeetingAudioTake: Codable {
+    enum State: String, Codable { case recording, pending, ready }
+
+    let id: UUID
+    let title: String
+    let language: String
+    let start: Int
+    var end: Int
+    var state: State = .recording
+    var savedAt: Date = .now
+    static let retention: TimeInterval = 7 * 24 * 60 * 60
+
+    static func root(in store: URL) -> URL {
+        store.appendingPathComponent("meeting-audio", isDirectory: true)
     }
 
-    /// Meeting-time when the next file begins.
-    private func currentOffset() -> TimeInterval {
-        baseSeconds + Date().timeIntervalSince(writerStart)
+    static func directory(for itemId: UUID, in store: URL) -> URL {
+        root(in: store).appendingPathComponent(itemId.uuidString, isDirectory: true)
+    }
+
+    func directory(for itemId: UUID, in store: URL) -> URL {
+        Self.directory(for: itemId, in: store).appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    func save(in directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try (directory as NSURL).setResourceValue(true, forKey: .isExcludedFromBackupKey)
+        try JSONEncoder().encode(self).write(to: directory.appendingPathComponent("take.json"),
+                                            options: .atomic)
+    }
+
+    static func all(for itemId: UUID, in store: URL) -> [MeetingAudioTake] {
+        let dirs = try? FileManager.default.contentsOfDirectory(
+            at: directory(for: itemId, in: store), includingPropertiesForKeys: nil)
+        return (dirs ?? []).compactMap { dir in
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("take.json")),
+                  let take = try? JSONDecoder().decode(Self.self, from: data),
+                  dir.lastPathComponent == take.id.uuidString else { return nil }
+            return take
+        }.sorted { $0.start < $1.start }
+    }
+
+    static func prune(in store: URL, now: Date) {
+        let fm = FileManager.default
+        let meetings = try? fm.contentsOfDirectory(at: root(in: store), includingPropertiesForKeys: nil)
+        for directory in meetings ?? [] {
+            guard let itemId = UUID(uuidString: directory.lastPathComponent) else { continue }
+            for take in all(for: itemId, in: store)
+                where take.state == .ready && !take.isRetained(at: now) {
+                try? fm.removeItem(at: take.directory(for: itemId, in: store))
+            }
+        }
+    }
+
+    func isRetained(at date: Date) -> Bool {
+        state == .ready && date.timeIntervalSince(savedAt) < Self.retention
+    }
+
+    func replacing(rawText: String, with segments: [MeetingSegment]) -> String {
+        let existing = MeetingTranscript.segments(from: rawText)
+            .filter { $0.seconds < start || $0.seconds >= end }
+        let replacements = segments.map {
+            MeetingSegment(seconds: min(max(start, $0.seconds), max(start, end - 1)), text: $0.text)
+        }
+        return MeetingTranscript.render(
+            (existing + replacements).sorted { $0.seconds < $1.seconds })
     }
 }
 
@@ -184,7 +311,6 @@ final class MeetingBatchTranscriber {
     }
 
     /// One file → utterance segments with meeting-relative timestamps.
-    /// Deletes `file` on success. Returns nil on failure.
     func transcribe(_ file: PendingAudioWriter.SegmentFile) async -> [MeetingSegment]? {
         if !onDeviceChecked {
             recognizer = SFSpeechRecognizer(locale: locale)
@@ -215,7 +341,6 @@ final class MeetingBatchTranscriber {
             _ = task
         }
         guard let segments else { return nil }
-        try? FileManager.default.removeItem(at: file.url)
         return UtteranceSplitter.utterances(from: segments,
                                             offsetSeconds: file.offsetSeconds)
     }

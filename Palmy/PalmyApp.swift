@@ -26,6 +26,7 @@ struct PalmyApp: App {
             task.expirationHandler = { handle.cancel() }
             Task {
                 await handle.value
+                env.scheduleTranscriptionTaskIfPending()
                 task.setTaskCompleted(success: !handle.isCancelled)
             }
         }

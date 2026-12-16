@@ -26,6 +26,7 @@ final class SpeechTranscriber {
     /// POST /v1/stt-token — argument is the provider preference order; nil
     /// in tests or when unconfigured.
     var tokenFetcher: ([String]) async -> ProxyExtractionProvider.SttCredential? = { _ in nil }
+    var polishOperation: LiveSpeechPolisher.Operation?
 
     @ObservationIgnored private var engine: (any TranscriptionEngine)?
     @ObservationIgnored private var mirrorTimer: Timer?
@@ -33,7 +34,8 @@ final class SpeechTranscriber {
     /// Finalized text from earlier engines in this take (after a mid-take
     /// engine swap), plus the running engine's latest published final.
     @ObservationIgnored private var textPrefix = ""
-    @ObservationIgnored private var engineText = ""
+    @ObservationIgnored private var finalSpeech = FinalSpeechText()
+    @ObservationIgnored private let polisher = LiveSpeechPolisher()
 
     /// DEBUG: stream a canned transcript when `-PalmyFakeTranscript <text>` is set.
     private var fakeWords: [String]?
@@ -69,6 +71,11 @@ final class SpeechTranscriber {
     }
 
     func start() {
+        MainActor.assumeIsolated { polisher.cancel() }
+        finalSpeech = FinalSpeechText()
+        textPrefix = ""
+        finalText = ""
+        unfinalText = ""
         isRunning = true
         capWarning = false
         usedCloudSTT = false
@@ -117,10 +124,9 @@ final class SpeechTranscriber {
     /// the next engine down the list — Soniox if Deepgram failed at the
     /// start, else on-device Apple.
     private func swapAfterFailure(of failed: any TranscriptionEngine) {
-        let merged = TranscriptStitcher.append(existing: textPrefix,
-                                               segment: failed.finalText)
-        textPrefix = merged.isEmpty ? "" : merged + " "
-        engineText = ""
+        let saved = textPrefix + failed.finalText
+        publishFinal(saved)
+        textPrefix = saved.isEmpty ? "" : saved + " "
         failed.onEvent = nil
         failed.stop()
         let quickFail = Date().timeIntervalSince(engineStartedAt) < 3
@@ -162,12 +168,25 @@ final class SpeechTranscriber {
         // Cheap mirror: copy engine outputs into the @Observable surface.
         mirrorTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self, let engine = self.engine else { return }
-            self.engineText = engine.finalText
-            self.finalText = self.textPrefix + engine.finalText
+            self.publishFinal(self.textPrefix + engine.finalText)
             self.unfinalText = engine.unfinalText
             self.level = engine.level
             self.levels.removeFirst()
             self.levels.append(engine.level)
+        }
+    }
+
+    private func publishFinal(_ raw: String, submit: Bool = true) {
+        guard raw != finalSpeech.raw else { return }
+        let added = finalSpeech.update(raw)
+        finalText = finalSpeech.text
+        guard submit, let added else { return }
+        MainActor.assumeIsolated {
+            polisher.submit(added.raw, operation: polishOperation) { [weak self] polished in
+                guard let self else { return }
+                self.finalSpeech.apply(polished, to: added.id)
+                self.finalText = self.finalSpeech.text
+            }
         }
     }
 
@@ -191,23 +210,34 @@ final class SpeechTranscriber {
         }
     }
 
-    func stop() {
+    func stop(allowPolishCompletion: Bool = false) {
         if let startedAt { recordedSeconds = Date().timeIntervalSince(startedAt) }
         isRunning = false
         startedAt = nil
         fakeTimer?.invalidate(); fakeTimer = nil
         mirrorTimer?.invalidate(); mirrorTimer = nil
-        engine?.stop()
         if let engine {
-            engineText = engine.finalText
-            finalText = textPrefix + engine.finalText
+            engine.onEvent = nil
+            engine.stop()
+            let committed = TranscriptStitcher.append(existing: engine.finalText, segment: engine.unfinalText)
+            publishFinal(textPrefix + committed, submit: allowPolishCompletion)
             unfinalText = ""
         }
+        if !allowPolishCompletion { MainActor.assumeIsolated { polisher.cancel() } }
         engine = nil
         textPrefix = ""
-        engineText = ""
         level = 0
         levels = Array(repeating: 0, count: 24)
+    }
+
+    @MainActor
+    func finishPolishing() async {
+        await polisher.finish(grace: .milliseconds(650))
+    }
+
+    var rawTranscript: String {
+        ((isFake ? finalText : finalSpeech.raw) + " " + unfinalText)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var transcript: String { (finalText + " " + unfinalText).trimmingCharacters(in: .whitespaces) }

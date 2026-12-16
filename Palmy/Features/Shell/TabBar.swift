@@ -84,9 +84,6 @@ struct MainTabHeader<Center: View>: View {
     let onMenu: () -> Void
     let onBell: () -> Void
     @ViewBuilder let center: () -> Center
-    /// Extra button(s) left of the bell — e.g. Notetaker's "New meeting" +.
-    var trailing: AnyView? = nil
-
     var body: some View {
         HStack(spacing: PalmyTheme.Spacing.md) {
             Button(action: onMenu) {
@@ -96,7 +93,6 @@ struct MainTabHeader<Center: View>: View {
             .accessibilityLabel("Open menu")
             center()
             Spacer()
-            if let trailing { trailing }
             BellButton(overdue: overdue, action: onBell)
         }
         .padding(.horizontal, PalmyTheme.Spacing.lg)

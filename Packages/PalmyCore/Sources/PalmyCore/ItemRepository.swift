@@ -25,6 +25,27 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    public func replaceMeetingTranscript(itemId: UUID, original: String,
+                                         transcript: String, now: Date) throws -> Bool {
+        try db.queue.write { db in
+            guard var item = try Item.fetchOne(db, key: itemId),
+                  item.deletedAt == nil, item.source == .meeting, item.rawText == original
+            else { return false }
+            item.rawText = transcript
+            item.summary = ""
+            item.status = .captured
+            item.updatedAt = now
+            try item.update(db)
+            try ExtractedField
+                .filter(Column("itemId") == itemId
+                        && (Column("origin") == FieldOrigin.ai.rawValue
+                            || (Column("key").like("summary.%") && Column("key") != "summary.style")))
+                .deleteAll(db)
+            try updateSearchIndex(itemId: itemId, db: db)
+            return true
+        }
+    }
+
     public func item(id: UUID) throws -> Item? {
         try db.queue.read { db in
             try Item

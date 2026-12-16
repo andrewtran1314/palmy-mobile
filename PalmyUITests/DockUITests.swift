@@ -79,10 +79,11 @@ final class DockUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.staticTexts["Library"].firstMatch.waitForExistence(timeout: 5))
 
-        // Notetaker: placeholder copy, Capture still present (opens a session).
+        // Notetaker: the recording action is separate from Capture.
         app.buttons["Notetaker"].tap()
-        XCTAssertTrue(app.staticTexts["Meeting notes are coming"]
-            .waitForExistence(timeout: 5))
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 5))
+        XCTAssertTrue(newMeeting.isHittable)
         XCTAssertTrue(app.buttons["Capture"].exists)
         sleep(1)
         shoot("notetaker-light.png")

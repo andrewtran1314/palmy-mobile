@@ -31,9 +31,11 @@ struct RecordingView: View {
             }
             .frame(height: 28)
 
-            if recorder.offlineHint {
-                Text("Offline — Palmy will transcribe this when you're back online")
-                    .font(PalmyFont.footnote)
+            if recorder.audioWarning || recorder.offlineHint {
+                Text(recorder.audioWarning
+                     ? "Some audio couldn't be saved on this iPhone."
+                     : "Recording offline. Palmy will transcribe after you stop and reconnect.")
+                    .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -51,6 +53,7 @@ struct RecordingView: View {
                     Text("\(MeetingTranscript.stamp(seg.seconds)) \(seg.text)")
                         .font(PalmyFont.body)
                         .foregroundStyle(PalmyTheme.fg)
+                        .accessibilityIdentifier("meetingLiveSegment")
                         .id(i)
                         .transition(reduceMotion ? .identity : .opacity)
                 }
@@ -59,11 +62,6 @@ struct RecordingView: View {
                         .font(PalmyFont.body)
                         .foregroundStyle(PalmyTheme.fgMuted)
                         .id("live")
-                }
-                if recorder.catchingUp {
-                    Text("Catching up on the last minute…")
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
                 }
             }
 
@@ -133,15 +131,10 @@ struct RecordingView: View {
         }
         .onDisappear {
             recorder.visible = false
-            recorder.becameHidden()
         }
-        // App backgrounded with the screen still up: same deferred path.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                recorder.becameVisible()
-            } else if phase == .background {
-                recorder.becameHidden()
-            }
+            recorder.visible = phase == .active
+            if phase == .active { recorder.becameVisible() }
         }
         // Dismiss once the session saved the meeting (recorder torn down in
         // the session — this fires only while the cover is still up).
@@ -154,6 +147,7 @@ struct RecordingView: View {
             }
             Button("Keep recording", role: .cancel) {}
         }
+        .meetingInactivityAlert(confirmStop ? nil : recorder)
     }
 
     /// Flat bars/glow while muted or paused.
@@ -205,6 +199,21 @@ struct RecordingView: View {
         .buttonStyle(.plain)
     }
 
+}
+
+extension View {
+    func meetingInactivityAlert(_ recorder: MeetingRecorder?) -> some View {
+        let showing = recorder?.awaitingInactivityResponse == true
+        return alert("Still recording?", isPresented: Binding(
+            get: { showing }, set: { _ in }
+        )) {
+            Button("Keep recording", role: .cancel) { recorder?.keepRecordingAfterInactivity() }
+                .accessibilityIdentifier("meetingInactivityKeep")
+            Button("Stop and save", role: .destructive) { recorder?.stop() }
+        } message: {
+            Text("If there’s no response or speech, Palmy will stop and save this meeting.")
+        }
+    }
 }
 
 /// Soft voice-reactive field for listening screens: a large blurred accent

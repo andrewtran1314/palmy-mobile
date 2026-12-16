@@ -12,3 +12,6 @@ build/
 .swiftpm/
 Config/Local.xcconfig
 Config/LocalDebug.xcconfig
+.env
+.env.*
+.dev.vars

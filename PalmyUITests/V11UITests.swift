@@ -90,7 +90,12 @@ final class V11UITests: XCTestCase {
 
     func testNotetakerEmpty() throws {
         let app = launch(extra: demo + ["-PalmyOpenSection", "notetaker"])
-        XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        XCTAssertTrue(newMeeting.isHittable)
+        XCTAssertGreaterThanOrEqual(newMeeting.frame.height, 44)
+        XCTAssertGreaterThan(newMeeting.frame.midY, app.frame.midY)
+        XCTAssertEqual(app.buttons.matching(identifier: "newMeeting").count, 1)
         sleep(1)
         shoot("notetaker-empty-light.png")
         app.terminate()
@@ -98,8 +103,11 @@ final class V11UITests: XCTestCase {
 
     func testMeetingSetup() throws {
         let app = launch(extra: demo + ["-PalmyOpenSection", "notetaker"])
-        XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
-        app.buttons["newMeeting"].tap()
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        newMeeting.tap()
+        XCTAssertTrue(app.textFields["meetingTitleField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["startRecording"].isHittable)
         sleep(1)
         shoot("notetaker-setup-light.png")
         app.terminate()

@@ -4,6 +4,7 @@ interface Env {
   LLM_PROVIDER?: string;
   LLM_API_KEY?: string;
   LLM_MODEL?: string;
+  GEMINI_API_KEY?: string;
   /// Alternate provider used once when the primary LLM times out.
   QWEN_API_KEY?: string;
   QWEN_MODEL?: string;
@@ -13,6 +14,7 @@ interface Env {
   GLOBAL_OCR_CAP?: string;
   GLOBAL_PARSE_CAP?: string;
   GLOBAL_EMBED_CAP?: string;
+  GLOBAL_POLISH_CAP?: string;
   SONIOX_API_KEY?: string;
   DEEPGRAM_API_KEY?: string;
   GOOGLE_CLIENT_IDS?: string;

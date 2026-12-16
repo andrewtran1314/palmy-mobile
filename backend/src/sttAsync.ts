@@ -64,7 +64,8 @@ async function deepgramAsync(bytes: Uint8Array, language: string | undefined,
   const lang = language?.trim() || "multi";
   const url = "https://api.deepgram.com/v1/listen?model=nova-3" +
     "&smart_format=true&punctuate=true&utterances=true" +
-    `&language=${encodeURIComponent(lang)}`;
+    `&language=${encodeURIComponent(lang)}` +
+    (lang === "multi" ? "&language_hint=vi&language_hint=en" : "");
   let res: Response;
   try {
     res = await deps.fetch(url, {
@@ -92,9 +93,9 @@ async function deepgramAsync(bytes: Uint8Array, language: string | undefined,
   let segments = utt;
   if (!segments.length) {
     const t = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
-    if (t?.trim()) segments = [{ start: 0, text: t.trim() }];
+    if (typeof t !== "string") return null;
+    if (t.trim()) segments = [{ start: 0, text: t.trim() }];
   }
-  if (!segments.length) return null;
   return { status: "done", segments,
            duration: data?.metadata?.duration ?? 0 };
 }
@@ -115,7 +116,9 @@ export async function sttAsync(request: Request, deps: SttDeps,
   if (bytes.length > MAX_STT_BYTES) return jsonError(413, "file_too_large");
   if (!bytes.length) return jsonError(400, "missing_body");
 
-  const language = request.headers.get("x-language")?.trim();
+  const requested = request.headers.get("x-language")?.trim();
+  const language = requested && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8}){0,3}$/i.test(requested)
+    ? requested.replace(/_/g, "-") : undefined;
   // Deepgram first when configured — synchronous, no polling.
   const dg = await deepgramAsync(bytes, language, deps);
   if (dg) {
@@ -140,7 +143,8 @@ export async function sttAsync(request: Request, deps: SttDeps,
   if (!uploaded?.id) return jsonError(502, "stt_upstream_error");
 
   const body: Record<string, unknown> = { model: SONIOX_MODEL, file_id: uploaded.id };
-  if (language) body.language_hints = [language];
+  body.language_hints = language ? [language.toLowerCase().split("-")[0]] : ["vi", "en"];
+  if (language) body.language_hints_strict = true;
   const created = await deps.fetch(`${SONIOX_BASE}/v1/transcriptions`, {
     method: "POST",
     headers: {

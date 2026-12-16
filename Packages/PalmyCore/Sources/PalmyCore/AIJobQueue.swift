@@ -120,6 +120,15 @@ public actor AIJobQueue {
                 source: item.source, knownTags: knownTags,
                 purpose: job.type == .extractBackfill ? "backfill" : nil,
                 meetingDate: item.source == .meeting ? item.createdAt : nil)
+            if item.source == .meeting {
+                guard let latest = try await repo.item(id: item.id),
+                      latest.rawText == item.rawText,
+                      (try await hasTranscriptionPending(itemId: item.id)) == false else {
+                    job.state = .done
+                    try? await update(job)
+                    return
+                }
+            }
             let (fields, status) = validator.validate(result, now: now)
 
             let run = ExtractionRun(id: UUID(), createdAt: now, updatedAt: now,

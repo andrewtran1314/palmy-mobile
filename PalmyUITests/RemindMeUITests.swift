@@ -30,6 +30,38 @@ final class RemindMeUITests: XCTestCase {
         return app
     }
 
+    func testHomeLateNightReminderDismissesTheOverdueBubble() throws {
+        let app = XCUIApplication()
+        var calendar = Calendar.current
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        let late = try XCTUnwrap(calendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 3, hour: 23, minute: 26)))
+        app.launchArguments = ["-PalmyDemoData", "-PalmyNow", ISO8601DateFormatter().string(from: late),
+                               "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
+                               "-PalmyForceLight", "-PalmyOpenSection", "home"]
+        app.launch()
+        let prompt = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Paid it already?")).firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 15))
+        let overdue = app.staticTexts[prompt.label]
+        let remind = app.buttons["homeOverdueReminder"]
+        XCTAssertTrue(remind.isHittable)
+        XCTAssertEqual(remind.label, "Remind tomorrow")
+        XCTAssertGreaterThanOrEqual(remind.frame.height, 44)
+        let before = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        before.name = "home-remind-tomorrow"
+        before.lifetime = .keepAlways
+        add(before)
+        remind.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(overdue.waitForNonExistence(timeout: 6))
+        let feedback = app.staticTexts["homeReminderFeedback"]
+        XCTAssertTrue(feedback.exists)
+        XCTAssertTrue(feedback.label.hasPrefix("Reminder saved for "))
+        let after = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        after.name = "home-reminder-saved"
+        after.lifetime = .keepAlways
+        add(after)
+    }
+
     /// Note detail: "Added …" meta line, no "Add date", and a Remind me pill.
     /// Full flow: Remind me → Tomorrow morning → row shows the reminder →
     /// tap → Remove reminder → pill returns.

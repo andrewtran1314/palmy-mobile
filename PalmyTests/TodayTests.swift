@@ -144,6 +144,58 @@ final class TodayTests: XCTestCase {
         XCTAssertTrue(waitFor(vm) { $0.palmySays.isEmpty }, "paidAt should clear the bubble")
     }
 
+    func testRemindTonightSnoozesTheBubbleWithoutMarkingTheBillPaid() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        let bill = mkItem("Internet bill", created: day(-4))
+        try repo.insert(bill, attachments: [])
+        try repo.setFields(itemId: bill.id, [mkField(bill.id, "dueDate", iso(day(-2)), type: .date)])
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { $0.palmySays.count == 1 })
+        XCTAssertTrue(vm.canRemindTonight)
+
+        let evening = try XCTUnwrap(cal.date(bySettingHour: 20, minute: 0, second: 0, of: now))
+        let fireAt = try await vm.remindAboutOverdueBill(bill)
+        XCTAssertEqual(fireAt, evening)
+        XCTAssertTrue(waitFor(vm) { $0.palmySays.isEmpty })
+        XCTAssertEqual(vm.thisWeek.first?.isOverdue, true)
+        XCTAssertFalse(try repo.fields(itemId: bill.id).contains { $0.key == "paidAt" })
+
+        let reloaded = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(reloaded) { $0.reminders.count == 1 })
+        XCTAssertTrue(reloaded.palmySays.isEmpty)
+        clock.now = evening
+        XCTAssertEqual(reloaded.palmySays.count, 1, "the bill can nudge again when the snooze expires")
+    }
+
+    func testLateNightReminderUsesTomorrowAndIsEligibleForNotification() async throws {
+        let (db, repo, queue, _) = try makeStack()
+        clock.now = try XCTUnwrap(cal.date(bySettingHour: 20, minute: 0, second: 0, of: now))
+        let bill = mkItem("Internet bill", created: day(-4))
+        let otherBill = mkItem("Water bill", created: day(-2))
+        for item in [bill, otherBill] {
+            try repo.insert(item, attachments: [])
+            try repo.setFields(itemId: item.id, [mkField(item.id, "dueDate", iso(day(-1)), type: .date)])
+        }
+        let vm = makeVM(db, repo, queue)
+        XCTAssertTrue(waitFor(vm) { $0.palmySays.count == 2 })
+        XCTAssertFalse(vm.canRemindTonight, "20:00 is already too late to schedule for tonight")
+        clock.now = try XCTUnwrap(cal.date(bySettingHour: 23, minute: 26, second: 0, of: now))
+        XCTAssertFalse(vm.canRemindTonight)
+
+        let fireAt = try await vm.remindAboutOverdueBill(bill, defaultMinutes: 8 * 60 + 15)
+        let tomorrow = try XCTUnwrap(cal.date(byAdding: .day, value: 1, to: now))
+        let expected = try XCTUnwrap(cal.date(bySettingHour: 8, minute: 15, second: 0, of: tomorrow))
+        XCTAssertEqual(fireAt, expected)
+        XCTAssertTrue(waitFor(vm) { $0.palmySays.count == 1 })
+        guard case .overdue(let unsnoozed, _) = try XCTUnwrap(vm.palmySays.first) else {
+            return XCTFail("expected the other bill to remain overdue")
+        }
+        XCTAssertEqual(unsnoozed.id, otherBill.id)
+        let pending = ReminderPlanner.plan(reminders: vm.reminders, scheduledIds: [], now: now)
+        XCTAssertEqual(pending.toSchedule.map(\.fireAt), [expected])
+        XCTAssertEqual(pending.toSchedule.map(\.itemId), [bill.id])
+    }
+
     func testJustDroppedInExcludesThisWeekItems() async throws {
         let (db, repo, queue, _) = try makeStack()
         let bill = mkItem("Water bill", created: day(-1))

@@ -1,71 +1,138 @@
+import PalmyCore
 import SwiftUI
+import UIKit
 
 /// Pre-record sheet: editable title, audio source, the consent line, Start.
 struct MeetingSetupSheet: View {
     let defaultTitle: String
-    let onStart: (String) -> Void
+    let onStart: (String, MeetingSpeechLanguage) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
+    @State private var language = AppPrefs.meetingSpeechLanguage
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
-            Text("New meeting")
-                .font(PalmyFont.title)
-                .foregroundStyle(PalmyTheme.fg)
+        ScrollView {
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
+                Text("New meeting")
+                    .font(PalmyFont.title)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .accessibilityAddTraits(.isHeader)
 
-            TextField("Meeting title", text: $title)
-                .font(PalmyFont.body)
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityIdentifier("meetingTitleField")
+                TextField("Meeting title", text: $title)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .padding(.horizontal, PalmyTheme.Spacing.md)
+                    .padding(.vertical, PalmyTheme.Spacing.sm)
+                    .frame(minHeight: 48)
+                    .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                    .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                        .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                    .accessibilityIdentifier("meetingTitleField")
 
-            VStack(spacing: 0) {
-                row(PalmyIcon(.mic, size: 20), title: String(localized: "Microphone"))
-                Divider().padding(.leading, 44)
-                row(PalmyIcon(.soundwave, size: 20),
-                    title: String(localized: "This phone's audio"),
-                    trailing: String(localized: "coming soon"))
-                .foregroundStyle(PalmyTheme.fgMuted)
+                Menu {
+                    Picker("Spoken language", selection: $language) {
+                        ForEach(MeetingSpeechLanguage.allCases, id: \.self) {
+                            Text($0.label).tag($0)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: PalmyTheme.Spacing.sm) {
+                        Text("Spoken language")
+                        Spacer(minLength: PalmyTheme.Spacing.xs)
+                        Text(language.label)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Image(systemName: "chevron.down")
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .padding(.horizontal, PalmyTheme.Spacing.md)
+                    .padding(.vertical, PalmyTheme.Spacing.sm)
+                    .frame(minHeight: 48)
+                    .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                }
+                .accessibilityIdentifier("meetingSpeechLanguage")
+
+                VStack(spacing: 0) {
+                    row(PalmyIcon(.mic, size: 20), title: "Microphone")
+                    Divider().padding(.leading, 44)
+                    row(PalmyIcon(.soundwave, size: 20, tint: PalmyTheme.fgMuted),
+                        title: "This phone's audio", subtitle: "coming soon")
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+                .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+
+                Text("Ask everyone before you record.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
             }
-            .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 10))
-
-            Text("Ask everyone before you record.")
-                .font(PalmyFont.caption)
-                .foregroundStyle(PalmyTheme.fgMuted)
-
-            Button {
-                onStart(title.trimmingCharacters(in: .whitespaces).isEmpty
-                        ? defaultTitle : title.trimmingCharacters(in: .whitespaces))
+            .padding(PalmyTheme.Spacing.lg)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button("Start") {
+                let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                AppPrefs.meetingSpeechLanguage = language
+                onStart(name.isEmpty ? defaultTitle : name, language)
                 dismiss()
-            } label: {
-                Text("Start")
-                    .font(PalmyFont.body.weight(.semibold))
-                    .foregroundStyle(PalmyTheme.onAccent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: 12))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MeetingPrimaryButtonStyle())
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.vertical, PalmyTheme.Spacing.sm)
+            .background(PalmyTheme.bg)
             .accessibilityIdentifier("startRecording")
         }
-        .padding(PalmyTheme.Spacing.lg)
         .background(PalmyTheme.bg)
         .dismissKeyboardOnTap()
         .onAppear { title = defaultTitle }
     }
 
-    private func row(_ icon: PalmyIcon, title: String,
-                     trailing: String? = nil) -> some View {
-        HStack(spacing: 12) {
+    private func row(_ icon: PalmyIcon, title: LocalizedStringKey,
+                     subtitle: LocalizedStringKey? = nil) -> some View {
+        HStack(spacing: PalmyTheme.Spacing.md) {
             icon
-            Text(title).font(PalmyFont.body)
-            Spacer()
-            if let trailing {
-                Text(trailing).font(PalmyFont.footnote).foregroundStyle(PalmyTheme.fgMuted)
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
+                Text(title).font(PalmyFont.body)
+                if let subtitle {
+                    Text(subtitle).font(PalmyFont.footnote)
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 44)
+        .padding(.horizontal, PalmyTheme.Spacing.md)
+        .padding(.vertical, PalmyTheme.Spacing.sm)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private extension MeetingSpeechLanguage {
+    var label: LocalizedStringKey {
+        switch self {
+        case .automatic: "Automatic"
+        case .vietnamese: "Vietnamese"
+        case .english: "English"
+        }
+    }
+}
+
+struct MeetingPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PalmyFont.body.weight(.semibold))
+            .foregroundStyle(PalmyTheme.onAccent)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.vertical, PalmyTheme.Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(configuration.isPressed ? PalmyTheme.accentFoot : PalmyTheme.accent,
+                        in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+            .contentShape(.interaction, RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }

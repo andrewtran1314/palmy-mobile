@@ -389,7 +389,7 @@ struct SettingsView: View {
                 Text("Search queries go to the AI when you search by meaning.")
                 Text("Items and files sync to Palmy Cloud when you're signed in.")
                 Text("On the Free plan, files in the cloud are kept for 7 days; Pro keeps them while you subscribe.")
-                Text("Voice audio is never stored — dictation stays on-device.")
+                Text("Dictation doesn't save recordings. Meeting audio is sent for transcription when needed. A copy stays on this iPhone for up to 7 days after transcription.")
             }
             .navigationTitle(String(localized: "What leaves your phone"))
             .toolbar {

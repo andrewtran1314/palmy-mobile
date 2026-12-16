@@ -13,22 +13,85 @@ final class MeetingSupportTests: XCTestCase {
             "[0:00] Hello everyone\n[1:05] Budget next\n[62:05] Wrap up")
     }
 
-    func testAutoStopAfterSilence() {
+    func testNearbyUtteranceOffsetsSurviveMeetingSaveAndReload() throws {
+        let repo = ItemRepository(db: try PalmyDatabase(path: nil))
+        let recorded = [
+            MeetingSegment(seconds: 1, text: "First topic"),
+            MeetingSegment(seconds: 8, text: "Next topic"),
+            MeetingSegment(seconds: 19, text: "One last question"),
+            MeetingSegment(seconds: 32, text: "Wrap up"),
+        ]
         let now = Date()
-        let old = now.addingTimeInterval(-16 * 60)
-        XCTAssertTrue(MeetingAutoStop.shouldStop(
-            now: now, lastTextChangeAt: old, silenceLimit: 15 * 60,
-            elapsed: 100, maxLength: 7200))
-        XCTAssertFalse(MeetingAutoStop.shouldStop(
-            now: now, lastTextChangeAt: now.addingTimeInterval(-60),
-            silenceLimit: 15 * 60, elapsed: 100, maxLength: 7200))
+        let item = Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                        deviceId: "d", source: .meeting, kind: .meeting, title: "Standup",
+                        summary: "", rawText: MeetingTranscript.render(recorded), language: nil,
+                        status: .captured, contentHash: nil, duplicateOf: nil)
+        try repo.insert(item, attachments: [])
+        let saved = try XCTUnwrap(repo.item(id: item.id))
+        XCTAssertEqual(MeetingTranscript.segments(from: saved.rawText), recorded)
     }
 
-    func testAutoStopAtMaxLength() {
+    func testReplaceMeetingTranscriptRejectsStaleAudioResultAndInvalidatesSummary() throws {
+        let repo = ItemRepository(db: try PalmyDatabase(path: nil))
         let now = Date()
-        XCTAssertTrue(MeetingAutoStop.shouldStop(
-            now: now, lastTextChangeAt: now, silenceLimit: 15 * 60,
-            elapsed: 7200, maxLength: 7200))
+        let item = Item(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                        deviceId: "d", source: .meeting, kind: .meeting, title: "Standup",
+                        summary: "Old summary", rawText: "[0:00] live", language: "vi",
+                        status: .ready, contentHash: nil, duplicateOf: nil)
+        try repo.insert(item, attachments: [])
+        var style = field("summary.standup", "Old cached summary")
+        style.itemId = item.id
+        var notes = field("notes.user", "My notes")
+        notes.itemId = item.id
+        notes.origin = .user
+        try repo.setFields(itemId: item.id, [style, notes])
+
+        XCTAssertFalse(try repo.replaceMeetingTranscript(
+            itemId: item.id, original: "[0:00] stale", transcript: "Batch", now: now))
+        XCTAssertEqual(try repo.item(id: item.id)?.summary, "Old summary")
+
+        XCTAssertTrue(try repo.replaceMeetingTranscript(
+            itemId: item.id, original: item.rawText, transcript: "[0:00] batch", now: now))
+        let saved = try XCTUnwrap(repo.item(id: item.id))
+        XCTAssertEqual(saved.rawText, "[0:00] batch")
+        XCTAssertEqual(saved.summary, "")
+        XCTAssertEqual(saved.status, .captured)
+        XCTAssertEqual(try repo.fields(itemId: item.id).map(\.key), ["notes.user"])
+    }
+
+    func testInactivityPromptsOnceAfterTwentyMinutesAndThenStops() {
+        var inactivity = MeetingInactivity()
+        inactivity.recordActivity(at: 0)
+        XCTAssertEqual(inactivity.update(at: 1_199, elapsed: 1_199, maxLength: 7_200), .keepRecording)
+        XCTAssertEqual(inactivity.update(at: 1_200, elapsed: 1_200, maxLength: 7_200), .confirm)
+        XCTAssertEqual(inactivity.update(at: 1_259, elapsed: 1_259, maxLength: 7_200), .keepRecording)
+        XCTAssertEqual(inactivity.update(at: 1_260, elapsed: 1_260, maxLength: 7_200), .stop)
+    }
+
+    func testNewSpeechOrUserResponseRestartsInactivityWindow() {
+        var inactivity = MeetingInactivity()
+        inactivity.recordActivity(at: 0)
+        XCTAssertEqual(inactivity.update(at: 1_200, elapsed: 1_200, maxLength: 7_200), .confirm)
+        inactivity.recordActivity(at: 1_230)
+        XCTAssertEqual(inactivity.update(at: 1_260, elapsed: 1_260, maxLength: 7_200), .keepRecording)
+        XCTAssertEqual(inactivity.update(at: 2_430, elapsed: 2_430, maxLength: 7_200), .confirm)
+    }
+
+    func testHardRecordingLimitRemainsIndependentOfSilence() {
+        var inactivity = MeetingInactivity()
+        inactivity.recordActivity(at: 7_199)
+        XCTAssertEqual(inactivity.update(at: 7_200, elapsed: 7_200, maxLength: 7_200), .stop)
+    }
+
+    func testMeetingSpeechLanguageKeepsAutomaticHintsSeparateFromPinnedLanguage() {
+        let auto = MeetingSpeechLanguage.automatic
+        XCTAssertNil(auto.cloudLanguage)
+        XCTAssertEqual(auto.deepgramParameters.filter { $0.name == "language_hint" }.compactMap(\.value),
+                       ["vi", "en"])
+        let vi = MeetingSpeechLanguage.vietnamese
+        XCTAssertEqual(vi.cloudLanguage, "vi")
+        XCTAssertEqual(vi.deepgramParameters, [URLQueryItem(name: "language", value: "vi")])
+        XCTAssertEqual(vi.appleLocale(fallback: Locale(identifier: "en_US")).language.languageCode?.identifier, "vi")
     }
 
     // MARK: - UtteranceSplitter

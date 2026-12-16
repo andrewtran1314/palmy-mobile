@@ -14,27 +14,29 @@ actor DeferredTranscriber {
     private let repo: ItemRepository
     private let queue: AIJobQueue
     private let extraction: ProxyExtractionProvider
+    private let store: URL
     private let deviceId: String
     /// Settings › dictation locale id at call time.
     private let localeId: @Sendable () -> String
     private var running = false
+    private var runRequested = false
 
     init(db: PalmyDatabase, repo: ItemRepository, queue: AIJobQueue,
-         extraction: ProxyExtractionProvider, deviceId: String,
+         extraction: ProxyExtractionProvider, store: URL, deviceId: String,
          localeId: @escaping @Sendable () -> String) {
         self.db = db; self.repo = repo; self.queue = queue
-        self.extraction = extraction; self.deviceId = deviceId
+        self.extraction = extraction; self.store = store; self.deviceId = deviceId
         self.localeId = localeId
     }
 
     /// Items still carrying the pending marker. Skips deleted rows.
     func pendingItems() async -> [Item] {
-        (try? await db.queue.read { d in
-            let ids = try ExtractedField
+        (try? await db.queue.read { [deviceId] d in
+            let ids = Set(try ExtractedField
                 .filter(Column("key") == MeetingItem.transcriptionPendingKey
-                        && Column("deletedAt") == nil)
+                        && Column("deletedAt") == nil && Column("deviceId") == deviceId)
                 .fetchAll(d)
-                .map(\.itemId)
+                .map(\.itemId))
             return try ids.compactMap { id in
                 let item = try Item.fetchOne(d, key: id)
                 return item?.deletedAt == nil ? item : nil
@@ -44,88 +46,126 @@ actor DeferredTranscriber {
 
     /// One run at a time; safe to call from every trigger.
     func run() async {
-        guard !running else { return }
+        guard !running else { runRequested = true; return }
         running = true
         defer { running = false }
-        for item in await pendingItems() {
-            if Task.isCancelled { return }
-            await process(item)
-        }
+        repeat {
+            runRequested = false
+            for item in await pendingItems() {
+                if Task.isCancelled { return }
+                await process(item)
+            }
+        } while runRequested
     }
 
     private func process(_ item: Item) async {
-        let files = PendingAudioWriter.strandedSegments(meetingId: item.id)
-        var newSegs: [MeetingSegment] = []
-        var failures = 0
-        let id = localeId()
-        let apple = MeetingBatchTranscriber(
-            locale: id.isEmpty ? .current : Locale(identifier: id))
+        let takes = MeetingAudioTake.all(for: item.id, in: store)
+        for take in takes where take.state == .pending {
+            do {
+                try await transcribe(itemId: item.id, takes: [take], automatic: true)
+            } catch { return }
+        }
+        // A crash can leave the marker in place before recovery finalizes the take.
+        guard !takes.contains(where: { $0.state == .recording }) else { return }
+        let dir = PendingAudioWriter.pendingDirectory(meetingId: item.id, in: store)
+        let files = PendingAudioWriter.segments(in: dir)
+        let language = localeId()
+        let apple = MeetingBatchTranscriber(locale: language.isEmpty
+                                            ? .current : Locale(identifier: language))
         for f in files {
             if Task.isCancelled { return }
-            var segs: [MeetingSegment]?
-            // 503 not configured / 402 quota / job error → straight to
-            // Apple; a generic cloud failure retries once, then falls back.
-            for attempt in 0..<2 {
-                do {
-                    segs = try await cloudTranscribe(f)
-                    break
-                } catch let e as ProviderError {
-                    if case .quotaExceeded = e { break }
-                    if case .server(let s) = e, s == 503 { break }
-                    if attempt == 1 { break }
-                } catch {
-                    if attempt == 1 { break }
-                }
-            }
-            if segs == nil { segs = await apple.transcribe(f) }
-            if let segs {
-                newSegs += segs
-                try? FileManager.default.removeItem(at: f.url)
-            } else {
-                failures += 1
-            }
+            var segments = try? await cloudTranscribe(f, language: language)
+            if segments == nil && !Task.isCancelled { segments = await apple.transcribe(f) }
+            guard !Task.isCancelled, let segments,
+                  var current = try? repo.item(id: item.id) else { return }
+            let existing = MeetingTranscript.segments(from: current.rawText)
+            current.rawText = MeetingTranscript.render(MeetingTranscript.merged(
+                rawText: current.rawText, with: segments.filter { !existing.contains($0) }))
+            current.updatedAt = Date()
+            guard (try? repo.update(current)) != nil else { return }
+            try? FileManager.default.removeItem(at: f.url)
         }
-        if Task.isCancelled { return }
-        if !newSegs.isEmpty {
-            var it = item
-            it.rawText = MeetingTranscript.render(
-                MeetingTranscript.merged(rawText: it.rawText, with: newSegs))
-            it.updatedAt = Date()
-            try? await repo.update(it)
-        }
-        // Files left → keep the marker + dir for the next trigger.
-        guard failures == 0 else { return }
-        setPending(false, itemId: item.id)
-        try? FileManager.default.removeItem(
-            at: PendingAudioWriter.pendingDirectory(meetingId: item.id))
+        guard !Task.isCancelled, var fields = try? repo.fields(itemId: item.id) else { return }
+        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
+        guard (try? repo.setFields(itemId: item.id, fields)) != nil else { return }
+        try? FileManager.default.removeItem(at: dir)
         try? await queue.enqueueExtract(itemId: item.id)
         await queue.drain()
     }
 
-    /// Set/clear the marker preserving the item's other fields —
-    /// `setFields` replaces them wholesale.
-    private func setPending(_ pending: Bool, itemId: UUID) {
-        var fields = (try? repo.fields(itemId: itemId)) ?? []
-        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
-        if pending {
-            let now = Date()
-            fields.append(ExtractedField(
-                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                deviceId: deviceId, itemId: itemId,
-                key: MeetingItem.transcriptionPendingKey, value: "1",
-                valueType: .text, confidence: 1, origin: .user))
+    func retranscribe(itemId: UUID, now: Date) async throws {
+        guard !running else { throw ProviderError.invalidResponse }
+        running = true
+        defer { running = false }
+        do {
+            let takes = MeetingAudioTake.all(for: itemId, in: store).filter { $0.isRetained(at: now) }
+            try await transcribe(itemId: itemId, takes: takes, automatic: false)
+            try? await queue.enqueueExtract(itemId: itemId)
+        } catch {
+            if runRequested { Task { await self.run() } }
+            throw error
         }
-        try? repo.setFields(itemId: itemId, fields)
+        if runRequested { Task { await self.run() } }
+        Task { await queue.drain() }
+    }
+
+    private func transcribe(itemId: UUID, takes: [MeetingAudioTake], automatic: Bool) async throws {
+        guard !takes.isEmpty, let item = try repo.item(id: itemId) else {
+            throw ProviderError.invalidResponse
+        }
+        var transcript = item.rawText
+        for take in takes {
+            let dir = take.directory(for: itemId, in: store)
+            let files = PendingAudioWriter.segments(in: dir)
+            guard !files.isEmpty else { throw ProviderError.invalidResponse }
+            var segments: [MeetingSegment] = []
+            for file in files {
+                try Task.checkCancellation()
+                guard try repo.item(id: itemId) != nil else { throw CancellationError() }
+                let checkpoint = file.url.appendingPathExtension("json")
+                if automatic, let data = try? Data(contentsOf: checkpoint),
+                   let cached = try? JSONDecoder().decode([MeetingSegment].self, from: data) {
+                    segments += cached
+                    continue
+                }
+                let result = try await cloudTranscribe(file, language: take.language)
+                if automatic { try JSONEncoder().encode(result).write(to: checkpoint, options: .atomic) }
+                segments += result
+            }
+            if segments.isEmpty
+                && MeetingTranscript.segments(from: transcript)
+                    .contains(where: { $0.seconds >= take.start && $0.seconds < take.end }) {
+                if automatic { continue }
+                throw ProviderError.invalidResponse
+            }
+            transcript = take.replacing(rawText: transcript, with: segments)
+        }
+        try Task.checkCancellation()
+        guard try repo.replaceMeetingTranscript(itemId: itemId, original: item.rawText,
+                                                transcript: transcript, now: Date()) else {
+            throw ProviderError.invalidResponse
+        }
+        if automatic {
+            for var take in takes {
+                let dir = take.directory(for: itemId, in: store)
+                take.state = .ready
+                take.savedAt = Date()
+                try take.save(in: dir)
+                for file in PendingAudioWriter.segments(in: dir) {
+                    try? FileManager.default.removeItem(at: file.url.appendingPathExtension("json"))
+                }
+            }
+        }
     }
 
     /// Upload one segment file, poll status until done — utterances come
     /// back file-relative and get shifted by the file's meeting offset.
     private func cloudTranscribe(
-        _ f: PendingAudioWriter.SegmentFile) async throws -> [MeetingSegment] {
+        _ f: PendingAudioWriter.SegmentFile, language: String) async throws -> [MeetingSegment] {
+        guard AccountStore.current == store else { throw CancellationError() }
         let data = try Data(contentsOf: f.url)
-        let lang = localeId()
         let upload = try await extraction.sttAsyncUpload(
-            data, language: lang.isEmpty ? nil : lang)
+            data, language: language.isEmpty ? nil : language)
         // Deepgram answers synchronously — no polling.
         if case .done(let segs) = upload {
             return segs.map {
@@ -138,6 +178,7 @@ actor DeferredTranscriber {
         }
         for _ in 0..<45 {
             try Task.checkCancellation()
+            guard AccountStore.current == store else { throw CancellationError() }
             switch try await extraction.sttAsyncStatus(jobId: jobId) {
             case .done(let segs):
                 return segs.map {

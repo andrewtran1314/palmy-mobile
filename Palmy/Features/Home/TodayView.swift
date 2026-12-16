@@ -5,6 +5,7 @@ import PalmyCore
 /// The header (avatar/search/bell) lives in HomeView.
 struct TodayView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.locale) private var locale
     let viewModel: TodayViewModel
     let onAsk: () -> Void
     /// Tapping a Palmy-says bubble's text opens Ask with it as context.
@@ -13,8 +14,9 @@ struct TodayView: View {
     var onSeeAll: () -> Void = {}
     var onCelebrate: () -> Void = {}
     @State private var changeTarget: Reminder?
-
-
+    @State private var reminderInFlight = false
+    @State private var reminderConfirmation: Date?
+    @State private var reminderSaveFailed = false
 
     var body: some View {
         ScrollView {
@@ -27,7 +29,17 @@ struct TodayView: View {
                         .padding(.top, 60)
                 } else {
                     upNext
-                    palmySays
+                    if let fireAt = reminderConfirmation {
+                        let time = fireAt.formatted(.dateTime.weekday(.wide).hour().minute().locale(locale))
+                        let message = String(localized: "Reminder saved for \(time).")
+                        Text(message)
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .padding(.top, PalmyTheme.Spacing.md)
+                            .accessibilityIdentifier("homeReminderFeedback")
+                            .onAppear { AccessibilityNotification.Announcement(message).post() }
+                    }
+                    TimelineView(.everyMinute) { _ in palmySays }
                     pendingRows
                     recent
                 }
@@ -41,6 +53,15 @@ struct TodayView: View {
         // content's ideal width).
         .containerRelativeFrame(.horizontal)
         .background(PalmyTheme.bg)
+        .task(id: reminderConfirmation) {
+            guard reminderConfirmation != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            reminderConfirmation = nil
+        }
+        .alert("Couldn't add the reminder", isPresented: $reminderSaveFailed) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(isPresented: Binding(get: { changeTarget != nil },
                                     set: { if !$0 { changeTarget = nil } })) {
             RemindMeSheet(initial: changeTarget?.fireAt ?? env.now(),
@@ -101,31 +122,18 @@ struct TodayView: View {
                 .font(PalmyFont.speech)
                 .foregroundStyle(PalmyTheme.fg)
                 .onTapGesture { onAskContext(say.text) }
-            HStack(spacing: 8) {
-                switch say {
-                case .overdue(let item, _):
-                    chip("Mark paid", fill: true) { Task {
-                        try? await viewModel.markPaid(item)
-                        await env.rescheduleNotifications()
-                    }}
-                    chip("Remind tonight") { Task {
-                        try? await viewModel.remindTonight(item)
-                        await env.rescheduleNotifications()
-                    }}
-                case .suggested(let reminder, _, _, _):
-                    chip("Sounds good", fill: true) { Task {
-                        try? await viewModel.acceptSuggested(reminder)
-                        await env.rescheduleNotifications()
-                    }}
-                    chip("Change") { changeTarget = reminder }
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PalmyTheme.Spacing.sm) { bubbleActions(say) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.sm) { bubbleActions(say) }
             }
         }
         .padding(12)
         .background(PalmyTheme.surfaceRaised,
                     in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.sheet, style: .continuous)
-            .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            .strokeBorder(PalmyTheme.border, lineWidth: 0.5)
+            .allowsHitTesting(false))
         .overlay(alignment: .bottomLeading) {
             // Tail pointing at the mascot.
             Rectangle()
@@ -133,20 +141,53 @@ struct TodayView: View {
                 .frame(width: 10, height: 10)
                 .rotationEffect(.degrees(45))
                 .offset(x: -5, y: -14)
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private func bubbleActions(_ say: PalmySay) -> some View {
+        switch say {
+        case .overdue(let item, _):
+            chip("Mark paid", fill: true) { Task {
+                try? await viewModel.markPaid(item)
+                await env.rescheduleNotifications()
+            }}
+            chip(viewModel.canRemindTonight ? "Remind tonight" : "Remind tomorrow") {
+                guard !reminderInFlight else { return }
+                reminderInFlight = true
+                Task {
+                    defer { reminderInFlight = false }
+                    do {
+                        reminderConfirmation = try await viewModel.remindAboutOverdueBill(item)
+                        await env.rescheduleNotifications()
+                    } catch {
+                        reminderSaveFailed = true
+                    }
+                }
+            }
+            .disabled(reminderInFlight)
+            .accessibilityIdentifier("homeOverdueReminder")
+        case .suggested(let reminder, _, _, _):
+            chip("Sounds good", fill: true) { Task {
+                try? await viewModel.acceptSuggested(reminder)
+                await env.rescheduleNotifications()
+            }}
+            chip("Change") { changeTarget = reminder }
         }
     }
 
     private func chip(_ title: LocalizedStringKey, fill: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(PalmyFont.callout)
                 .foregroundStyle(fill ? PalmyTheme.onAccent : PalmyTheme.fg)
-                .padding(.horizontal, 14).frame(height: 36)
-                .background(fill ? AnyShapeStyle(PalmyTheme.accent) : AnyShapeStyle(.clear))
+                .padding(.horizontal, 14)
+                .padding(.vertical, PalmyTheme.Spacing.sm)
+                .frame(minHeight: 44)
+                .background(fill ? PalmyTheme.accent : .clear,
+                            in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
                 .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
                     .strokeBorder(fill ? .clear : PalmyTheme.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
-                .padding(.vertical, 4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

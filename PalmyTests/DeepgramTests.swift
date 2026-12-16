@@ -1,4 +1,5 @@
 import XCTest
+import PalmyCore
 @testable import Palmy
 
 final class DeepgramTests: XCTestCase {
@@ -41,6 +42,23 @@ final class DeepgramTests: XCTestCase {
             DeepgramEngine.applyResults(m, final: &f, unfinal: &u)
         }
         XCTAssertEqual(f, "First sentence. Second one.")
+    }
+
+    func testOnlyFinalResultsBecomePolishFragments() throws {
+        var f = "", u = ""
+        var transcript = FinalSpeechText()
+        DeepgramEngine.applyResults(
+            msg(#"{"type":"Results","is_final":false,"channel":{"alternatives":[{"transcript":"thứ sau"}]}}"#),
+            final: &f, unfinal: &u)
+        XCTAssertNil(transcript.update(f))
+        XCTAssertEqual(u, "thứ sau")
+        DeepgramEngine.applyResults(
+            msg(#"{"type":"Results","is_final":true,"channel":{"alternatives":[{"transcript":"thứ sáu à nhầm thứ năm"}]}}"#),
+            final: &f, unfinal: &u)
+        let chunk = try XCTUnwrap(transcript.update(f))
+        transcript.apply("thứ năm", to: chunk.id)
+        XCTAssertEqual(transcript.text, "thứ năm")
+        XCTAssertEqual(transcript.raw, "thứ sáu à nhầm thứ năm")
     }
 
     func testCredentialDecoding() {

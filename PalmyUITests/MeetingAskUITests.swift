@@ -35,11 +35,13 @@ final class MeetingAskUITests: XCTestCase {
         return app
     }
 
-    /// Header "+" replaces the bottom button; the ask bar sits under it.
-    /// The seeded rows show all three summary states.
+    /// The populated tab keeps Ask, the meeting states, and the bottom action.
     func testNotetakerHeaderAndStates() throws {
         let app = launch(extra: ["-PalmyOpenSection", "notetaker"])
-        XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        XCTAssertTrue(newMeeting.isHittable)
+        XCTAssertGreaterThan(newMeeting.frame.midY, app.frame.midY)
         XCTAssertTrue(app.textFields["Ask about your meetings…"].exists
                       || app.otherElements["meetingAskBar"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["Couldn't summarize"].waitForExistence(timeout: 5))

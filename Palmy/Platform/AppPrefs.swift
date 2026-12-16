@@ -1,8 +1,19 @@
 import Foundation
+import PalmyCore
 
 /// UserDefaults keys shared between Settings and the features that read
 /// them (capture session, reminder picks, subscription defaults).
 enum AppPrefs {
+    static var interfaceLanguage: String { Bundle.main.preferredLocalizations.first ?? "en" }
+
+    static var meetingSpeechLanguage: MeetingSpeechLanguage {
+        get {
+            UserDefaults.standard.string(forKey: "palmy.meetingSpeechLanguage")
+                .flatMap(MeetingSpeechLanguage.init(rawValue:)) ?? .automatic
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "palmy.meetingSpeechLanguage") }
+    }
+
     /// Minutes since midnight for "Tomorrow morning"/suggestion times.
     /// Default 09:00.
     static let reminderMinutesKey = "palmy.reminderMinutes"

@@ -36,6 +36,7 @@ struct CaptureSessionView: View {
 
     @State private var vm: SessionVM?
     @State private var transcriber = SpeechTranscriber()
+    @State private var settlingSpeech: Task<Void, Never>?
     @State private var confirmDiscard = false
     @State private var showScanner = false
     @State private var showFileImporter = false
@@ -142,12 +143,16 @@ struct CaptureSessionView: View {
         }
         .onChange(of: liveTranscriber.isRunning) { _, running in
             // Stream finished (fake) or a hold released → tidy the take.
-            if !running, vm?.listening == true {
+            if !running, vm?.listening == true, settlingSpeech == nil {
                 finishListening()
             }
         }
         .onAppear { start() }
-        .onDisappear { liveTranscriber.stop() }
+        .onDisappear {
+            settlingSpeech?.cancel()
+            settlingSpeech = nil
+            liveTranscriber.stop()
+        }
     }
 
     private var liveTranscriber: SpeechTranscriber { transcriber }
@@ -561,7 +566,7 @@ struct CaptureSessionView: View {
         Button {
             Task {
                 guard let vm else { return }
-                liveTranscriber.stop()
+                commitListeningNow()
                 if let result = await vm.save(using: coordinator
                                               ?? CaptureCoordinator(env: env)) {
                     dismiss()
@@ -627,7 +632,14 @@ struct CaptureSessionView: View {
     private func micTapped() {
         guard let vm else { return }
         if vm.listening {
-            liveTranscriber.stop()
+            guard settlingSpeech == nil else { return }
+            settlingSpeech = Task { @MainActor in
+                liveTranscriber.stop(allowPolishCompletion: true)
+                await liveTranscriber.finishPolishing()
+                guard !Task.isCancelled else { return }
+                if vm.listening { finishListening() }
+                settlingSpeech = nil
+            }
             return
         }
         if env.speechPermissionsGranted || liveTranscriber.isFake {
@@ -679,8 +691,15 @@ struct CaptureSessionView: View {
     /// stop the take, keep the cleaned text and focus the field.
     private func stopListeningForTyping() {
         guard vm?.listening == true else { return }
-        liveTranscriber.stop()
+        commitListeningNow()
         fieldFocused = true
+    }
+
+    private func commitListeningNow() {
+        settlingSpeech?.cancel()
+        settlingSpeech = nil
+        liveTranscriber.stop()
+        if vm?.listening == true { finishListening() }
     }
 
     private func startListening() {
@@ -691,6 +710,7 @@ struct CaptureSessionView: View {
         t.locale = .current
         // Soniox if the proxy mints a token, Apple silently otherwise.
         t.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
+        t.polishOperation = { text in try await env.polishSpeech(text) }
         let repo = env.repo
         t.contextProvider = {
             let tags = (try? repo?.allTags(limit: 100).map(\.name)) ?? []
@@ -709,17 +729,15 @@ struct CaptureSessionView: View {
         if !t.isRunning { t.start() }
     }
 
-    /// Finger lifted or stream finished: swap the raw take for the cleaned
-    /// text into the composer (200ms crossfade; plain swap under Reduce
-    /// Motion). The sheet stays open — nothing is saved automatically.
+    /// Commit the current transcript to the composer without waiting for polish.
     private func finishListening() {
         guard let vm else { return }
         vm.listening = false
         listenStart = nil
-        let raw = liveTranscriber.transcript
+        let raw = liveTranscriber.rawTranscript
         guard !raw.isEmpty else { return }
         vm.voiceSeconds += liveTranscriber.recordedSeconds
-        let cleaned = TranscriptCleaner.clean(raw)
+        let cleaned = liveTranscriber.transcript
         if cleaned != raw { vm.rawVoiceText = raw }
         // The take replaces itself in place — typed text stays in front.
         let final = joinedComposerText(vm.composer, cleaned)

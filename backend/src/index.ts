@@ -9,11 +9,11 @@ import {
   UsageCounterDO,
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
-import { chatCompletion, chatCompletionStream, visionCompletion, LLMError } from "./llm";
+import { chatCompletion, chatCompletionStream, visionCompletion, polishSpeech, LLMError } from "./llm";
 import { legalLang, legalPage } from "./legal";
 import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -128,7 +128,9 @@ export function createHandler(deps: HandlerDeps) {
       if (auth instanceof Response) return auth;
 
       const bucket =
-        path === "/v1/extract"
+        path === "/v1/polish"
+          ? "polish"
+          : path === "/v1/extract"
           ? "extract"
           : url.pathname === "/v1/ocr"
             ? "ocr"
@@ -145,7 +147,7 @@ export function createHandler(deps: HandlerDeps) {
                   ? "extract"
                   : url.pathname === "/v1/meeting/ask"
                     ? "extract"
-                  : url.pathname === "/v1/format"
+                    : url.pathname === "/v1/format" || path === "/v1/meeting/refine"
                   ? "parse"
                   : null;
       if (bucket === null) return jsonError(404, "not_found");
@@ -171,10 +173,10 @@ export function createHandler(deps: HandlerDeps) {
       const gate: UsageGate | null = deps.env.DB ? await usageGate(request, deps.env, deps.now) : null;
       // Anonymous subjects also cap per client IP — device tokens are free
       // to mint, so the daily per-IP ceiling is the real farming brake.
-      if (gate && !gate.subject.userId) {
+      if (bucket === "polish" ? !gate?.subject.userId : gate && !gate.subject.userId) {
         const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-        const ipUsed = await deps.counter.increment(`ip:${ip}`, "ai", day);
-        if (ipUsed > ANON_IP_DAILY_AI) {
+        const ipUsed = await deps.counter.increment(`ip:${ip}`, bucket === "polish" ? "polish" : "ai", day);
+        if (ipUsed > (bucket === "polish" ? LIMITS.polish : ANON_IP_DAILY_AI)) {
           return Response.json(
             { error: "rate_limited" },
             { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
@@ -182,6 +184,7 @@ export function createHandler(deps: HandlerDeps) {
         }
       }
       try {
+        if (path === "/v1/polish") return await polish(request, deps);
         if (url.pathname === "/v1/extract") return await extract(request, deps, gate);
         if (url.pathname === "/v1/embed") return await embed(request, deps, gate);
         if (url.pathname === "/v1/stt-token") return await sttToken(request, deps, auth.deviceKey, gate);
@@ -193,6 +196,7 @@ export function createHandler(deps: HandlerDeps) {
         }
         if (url.pathname === "/v1/parse") return await parse(request, deps, gate);
         if (url.pathname === "/v1/format") return await format(request, deps, gate);
+        if (path === "/v1/meeting/refine") return await meetingRefine(request, deps, gate);
         if (url.pathname === "/v1/meeting/summarize") {
           return await meetingSummarize(request, deps, gate);
         }
@@ -213,10 +217,34 @@ export function createHandler(deps: HandlerDeps) {
   };
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
+async function readJson(request: Request, maxBytes?: number): Promise<Record<string, unknown> | Response> {
   let body: unknown;
   try {
-    body = await request.json();
+    if (maxBytes === undefined || !request.body) {
+      body = await request.json();
+    } else {
+      if (Number(request.headers.get("content-length")) > maxBytes) {
+        return jsonError(413, "body_too_large");
+      }
+      const reader = request.body.getReader();
+      const buffer = new Uint8Array(maxBytes);
+      let size = 0;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value.byteLength > maxBytes - size) {
+            void reader.cancel().catch(() => {});
+            return jsonError(413, "body_too_large");
+          }
+          buffer.set(value, size);
+          size += value.byteLength;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      body = JSON.parse(new TextDecoder().decode(buffer.subarray(0, size)));
+    }
   } catch {
     return jsonError(400, "invalid_json_body");
   }
@@ -235,8 +263,22 @@ const MEETING_DIRECT = 12_000;
 const EXTRACT_CAP: Record<string, number> = { free: 8_000, pro: 20_000 };
 const PARSE_CAP = 300;
 const FORMAT_CAP = 4_000;
+const POLISH_CAP = 1_200;
 /// Anonymous AI calls per client IP per day (CF-Connecting-IP).
 const ANON_IP_DAILY_AI = 30;
+
+async function polish(request: Request, deps: HandlerDeps): Promise<Response> {
+  const body = await readJson(request, 8_192);
+  if (body instanceof Response) return body;
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text) return jsonError(400, "missing_text");
+  if (text.length > POLISH_CAP) return jsonError(400, "text_too_long");
+  if (!deps.env.GEMINI_API_KEY) return jsonError(503, "polish_not_configured");
+  if (/^(?:(?:um|uh|erm|ừm|ờm)[\s,.…-]*)+$/iu.test(text)) {
+    return Response.json({ text: "" });
+  }
+  return Response.json({ text: await polishSpeech(deps.fetch, deps.env.GEMINI_API_KEY, text) });
+}
 
 async function extractOutput(body: Record<string, unknown>,
                              deps: HandlerDeps, cap: number): Promise<unknown> {
@@ -467,6 +509,50 @@ async function format(request: Request, deps: HandlerDeps,
   return Response.json({ text: text.slice(0, 20_000), subject });
 }
 
+async function meetingRefine(request: Request, deps: HandlerDeps,
+                             gate: UsageGate | null): Promise<Response> {
+  const body = await readJson(request, 26_000);
+  if (body instanceof Response) return body;
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  const mode = body.mode;
+  if (!text) return jsonError(400, "missing_text");
+  if (text.length > FORMAT_CAP) return jsonError(400, "text_too_long");
+  if (typeof mode !== "string" || !["grammar", "bullets", "todos", "reminders", "translate"].includes(mode)) {
+    return jsonError(400, "invalid_refinement");
+  }
+  if (gate) {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
+  const out = await chatCompletion(deps.env, deps.fetch, [
+    { role: "system", content: MEETING_REFINE_SYSTEM },
+    { role: "user", content: JSON.stringify({
+      text, mode, uiLocale: validLanguage(body.uiLocale) ?? "en",
+      localDate: validDay(body.localDate) ?? deps.now().toISOString().slice(0, 10),
+    }) },
+  ]);
+  if (!isObj(out) || typeof out.text !== "string" || !Array.isArray(out.reminders)) {
+    throw new LLMError("invalid_refinement_output", "invalid_json");
+  }
+  const result = out.text.trim();
+  if ((mode !== "todos" && mode !== "reminders" && !result) || result.length > 8_000) {
+    throw new LLMError("invalid_refinement_output", "invalid_json");
+  }
+  const reminders = mode === "reminders" ? out.reminders.filter(isObj)
+    .map((r) => ({
+      title: typeof r.title === "string" ? r.title.trim().slice(0, 200) : "",
+      dueDate: validDay(r.dueDate),
+    }))
+    .filter((r) => r.title).slice(0, 8) : [];
+  return Response.json({ text: mode === "reminders" ? "" : result, reminders });
+}
+
+function validDay(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
+}
+
 /// Structured meeting re-summary in one of the styled formats. Counts as one
 /// AI use; long transcripts get the same chunk+reduce pass as extract.
 async function meetingSummarize(request: Request, deps: HandlerDeps,
@@ -565,12 +651,14 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
 /// Meeting Q&A over client-retrieved transcript windows. 1 AI use; an
 /// off-topic refusal is swapped to a half. Citations are dropped unless
 /// their start+meetingId match a context window the client sent.
-/// Ask replies in the app's interface language: the client's "language",
-/// else the uiLocale's language code (older clients), else English.
+function validLanguage(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const tag = value.trim().replace(/_/g, "-");
+  return /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$/i.test(tag) ? tag : null;
+}
+
 function askReplyLanguage(body: Record<string, unknown>): string {
-  if (typeof body.language === "string" && body.language.trim()) return body.language.trim().slice(0, 16);
-  if (typeof body.uiLocale === "string" && body.uiLocale) return body.uiLocale.split(/[-_]/)[0].slice(0, 8);
-  return "en";
+  return validLanguage(body.language) ?? validLanguage(body.uiLocale)?.split("-")[0] ?? "en";
 }
 
 const ASK_QUESTION_CAP = 500;
@@ -619,7 +707,7 @@ async function meetingAsk(request: Request, deps: HandlerDeps,
     }))
     .filter((m) => m.meetingId && m.date)
     .slice(0, ASK_CATALOG_CAP);
-  const catalogSize = (list: CatalogEntry[]) =>
+  const catalogSize = (list: AskCatalogEntry[]) =>
     list.reduce((n, m) =>
       n + m.meetingId.length + m.title.length + m.date.length
         + (m.summary?.length ?? 0) + 24, 0);

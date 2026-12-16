@@ -1,0 +1,87 @@
+import Foundation
+import XCTest
+@testable import PalmyCore
+
+final class LiveSpeechPolisherTests: XCTestCase {
+    func testOutOfOrderResultsPreserveFinalizedOrderAndRawText() throws {
+        var text = FinalSpeechText()
+        let first = try XCTUnwrap(text.update("ừm thứ sáu, à nhầm thứ năm"))
+        let second = try XCTUnwrap(text.update("ừm thứ sáu, à nhầm thứ năm rồi ship sprint"))
+
+        text.apply("rồi ship sprint", to: second.id)
+        XCTAssertEqual(second.raw, " rồi ship sprint")
+        XCTAssertEqual(text.text, "ừm thứ sáu, à nhầm thứ năm rồi ship sprint")
+        text.apply("thứ năm", to: first.id)
+        XCTAssertEqual(text.text, "thứ năm rồi ship sprint")
+        XCTAssertEqual(text.raw, "ừm thứ sáu, à nhầm thứ năm rồi ship sprint")
+    }
+
+    func testRecognizerRevisionRejectsStalePolish() throws {
+        var text = FinalSpeechText()
+        let first = try XCTUnwrap(text.update("Friday"))
+        XCTAssertNil(text.update("Thursday"))
+        text.apply("Friday.", to: first.id)
+        XCTAssertEqual(text.text, "Thursday")
+    }
+
+    func testExplicitFillerRemovalDoesNotRemoveAdjacentFragments() throws {
+        var text = FinalSpeechText()
+        let first = try XCTUnwrap(text.update("hello"))
+        let filler = try XCTUnwrap(text.update("hello um"))
+        let last = try XCTUnwrap(text.update("hello um there"))
+        text.apply("", to: filler.id)
+        text.apply("Hello", to: first.id)
+        text.apply("there!", to: last.id)
+        XCTAssertEqual(text.text, "Hello there!")
+    }
+
+    @MainActor
+    func testOfflineErrorAndTransportTimeoutDoNotReplaceRaw() async {
+        let polisher = LiveSpeechPolisher()
+        var replacements: [String] = []
+        polisher.submit("offline", operation: { _ in nil }) { replacements.append($0) }
+        polisher.submit("timed out", operation: { _ in throw URLError(.timedOut) }) {
+            replacements.append($0)
+        }
+        polisher.submit("bad response", operation: { _ in throw ProviderError.invalidResponse }) {
+            replacements.append($0)
+        }
+        await polisher.finish(grace: .milliseconds(250))
+        XCTAssertTrue(replacements.isEmpty)
+    }
+
+    @MainActor
+    func testFinishCancelsLateResponseAndSubsequentUtterancesStillWork() async {
+        let polisher = LiveSpeechPolisher()
+        var replacement: String?
+        var release: CheckedContinuation<String, Never>?
+        polisher.submit("raw", operation: { _ in
+            await withCheckedContinuation { release = $0 }
+        }) { replacement = $0 }
+        for _ in 0..<20 where release == nil { await Task.yield() }
+        XCTAssertNotNil(release, "the polish request is in flight")
+        await polisher.finish(grace: .milliseconds(1))
+        release?.resume(returning: "late")
+
+        polisher.submit("new", operation: { _ in "fresh" }) { replacement = $0 }
+        await polisher.finish(grace: .milliseconds(250))
+        XCTAssertEqual(replacement, "fresh")
+    }
+
+    @MainActor
+    func testTooLongAndOverCapacityFragmentsKeepRaw() async {
+        let polisher = LiveSpeechPolisher()
+        var calls: [String] = []
+        let operation: LiveSpeechPolisher.Operation = { text in
+            calls.append(text)
+            return text
+        }
+        for raw in ["one", "two", "three", "overflow"] {
+            polisher.submit(raw, operation: operation) { _ in }
+        }
+        await polisher.finish(grace: .milliseconds(250))
+        polisher.submit(String(repeating: "à", count: 1201), operation: operation) { _ in }
+        await polisher.finish(grace: .milliseconds(250))
+        XCTAssertEqual(Set(calls), ["one", "two", "three"])
+    }
+}

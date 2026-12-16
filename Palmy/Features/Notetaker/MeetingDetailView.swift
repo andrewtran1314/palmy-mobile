@@ -1,3 +1,4 @@
+import GRDB
 import MessageUI
 import NaturalLanguage
 import PalmyCore
@@ -18,14 +19,20 @@ struct MeetingDetailView: View {
     @State private var notes = MeetingNotes(fields: [])
     @State private var doneActions: Set<Int> = []
     @State private var tab: MeetingTab = .transcript
+    @State private var pagerGeneration = 0
     @State private var highlightedLine: Int?
     @State private var notesDraft = ""
     @State private var notesSaveTask: Task<Void, Never>?
+    @State private var notesRefinement: MeetingNotesRefinementRequest?
     @State private var transcriptPageW: CGFloat = 320
     @FocusState private var notesEditing: Bool
     @Namespace private var tabNamespace
     @Environment(MeetingSession.self) private var session
     @State private var confirmDelete = false
+    @State private var confirmRetranscription = false
+    @State private var retranscribing = false
+    @State private var retranscriptionFailed = false
+    @State private var observedFields: [ExtractedField] = []
     @State private var transcriptSearch = ""
     @State private var style = "default"
     @State private var tone = "neutral"
@@ -55,10 +62,17 @@ struct MeetingDetailView: View {
                 summaryPage.tag(MeetingTab.summary)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .id(pagerGeneration)
         }
         .background(PalmyTheme.bg)
         .safeAreaInset(edge: .bottom) {
             bottomBar
+        }
+        .onChange(of: tab) { _, newTab in
+            if newTab != .thoughts { notesEditing = false }
+        }
+        .onChange(of: notesEditing) { _, editing in
+            if !editing { saveNotesNow() }
         }
         .overlay(alignment: .top) {
             if copiedToast {
@@ -76,6 +90,14 @@ struct MeetingDetailView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if hasRetainedAudio && !transcriptionPending {
+                        Button { confirmRetranscription = true } label: {
+                            Label("Re-transcribe audio", systemImage: "waveform")
+                        }
+                        .disabled(!env.isOnline || env.meetingConnectionConstrained
+                                  || session.recorder?.meetingId == itemId
+                                  || item?.status == .processing || generating || retranscribing)
+                    }
                     Button { copySummary() } label: {
                         Label("Copy summary", systemImage: "doc.on.doc")
                     }
@@ -93,6 +115,21 @@ struct MeetingDetailView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .task(id: itemId) {
+            let observation = ValueObservation.tracking { db in
+                (try Item.fetchOne(db, key: itemId),
+                 try ExtractedField.filter(Column("itemId") == itemId && Column("deletedAt") == nil)
+                     .fetchAll(db))
+            }
+            do {
+                for try await (updatedItem, fields) in observation.values(in: env.db.queue) {
+                    item = updatedItem
+                    observedFields = fields
+                    notes = MeetingNotes(fields: fields)
+                    styled = cachedSummary(style)
+                }
+            } catch {}
+        }
         .onAppear {
             load()
             notesDraft = notesUser
@@ -107,6 +144,25 @@ struct MeetingDetailView: View {
             }
         }
         .onDisappear { saveNotesNow() }
+        .sheet(item: $notesRefinement) { request in
+            MeetingNotesRefinementSheet(request: request) { replacement in
+                guard notesDraft == request.text else { return }
+                notesDraft = replacement
+                saveNotesNow()
+            } onReminder: { action in
+                var reminder = action.reminder(itemId: itemId, deviceId: env.deviceId,
+                                               now: env.now(), timeZoneId: TimeZone.current.identifier)
+                if let day = reminder.fireAt {
+                    let minutes = AppPrefs.reminderMinutes
+                    reminder.fireAt = Calendar.current.date(bySettingHour: minutes / 60,
+                                                           minute: minutes % 60, second: 0, of: day)
+                }
+                if let fireAt = reminder.fireAt, fireAt <= env.now() { reminder.fireAt = nil }
+                reminder.state = reminder.fireAt == nil ? .suggested : .scheduled
+                try env.repo.saveReminder(reminder)
+                Task { await env.rescheduleNotifications() }
+            }
+        }
         .sheet(isPresented: $showMail) {
             if let item {
                 MailComposer(subject: styled?.emailSubject ?? item.title,
@@ -132,11 +188,25 @@ struct MeetingDetailView: View {
         }
         .alert("Delete this meeting?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
-                if let item { try? env.repo.softDelete(id: item.id) }
+                if let item, (try? env.repo.softDelete(id: item.id)) != nil {
+                    try? FileManager.default.removeItem(at: MeetingAudioTake.directory(
+                        for: item.id, in: AccountStore.current))
+                }
                 dismiss()
                 onDeleted()
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Re-transcribe audio?", isPresented: $confirmRetranscription) {
+            Button("Re-transcribe audio") { retranscribe() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Palmy keeps meeting audio on this iPhone for 7 days after transcription. Re-transcribing sends that audio to update the transcript and summary.")
+        }
+        .alert("Couldn't re-transcribe audio", isPresented: $retranscriptionFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your transcript hasn't changed. Check your connection and try again.")
         }
         .alert("Weekly AI limit reached", isPresented: $quotaPaused) {
             Button("Upgrade to Pro") {
@@ -220,14 +290,30 @@ struct MeetingDetailView: View {
     /// Hidden `transcription.pending` marker — audio still being
     /// transcribed, so no settle/summarize copy yet.
     private var transcriptionPending: Bool {
-        MeetingItem.hasTranscriptionPending(
-            (try? env.repo.fields(itemId: itemId)) ?? [])
+        MeetingItem.hasTranscriptionPending(observedFields)
+    }
+
+    private var hasRetainedAudio: Bool {
+        MeetingAudioTake.all(for: itemId, in: AccountStore.current)
+            .contains { $0.isRetained(at: env.now()) }
+    }
+
+    private func retranscribe() {
+        retranscribing = true
+        Task {
+            defer { retranscribing = false }
+            do {
+                try await env.deferredTranscriber.retranscribe(itemId: itemId, now: env.now())
+            } catch {
+                retranscriptionFailed = true
+            }
+        }
     }
 
     @ViewBuilder
     private var emptySummaryState: some View {
         if transcriptionPending {
-            Text(env.isOnline && !env.meetingsForcedOffline
+            Text(env.isOnline && !env.meetingConnectionConstrained && !env.meetingsForcedOffline
                  ? String(localized: "Transcribing…")
                  : String(localized: "Transcribing when you're back online…"))
                 .font(PalmyFont.footnote)
@@ -584,7 +670,7 @@ struct MeetingDetailView: View {
 
     // MARK: Tabs
 
-    private enum MeetingTab: Hashable { case thoughts, transcript, summary }
+    private enum MeetingTab: Int { case thoughts, transcript, summary }
 
     private var tabBar: some View {
         HStack(spacing: PalmyTheme.Spacing.lg) {
@@ -614,7 +700,8 @@ struct MeetingDetailView: View {
 
     private func tabButton(_ t: MeetingTab, _ label: String) -> some View {
         Button {
-            withAnimation(PalmyTheme.spring) { tab = t }
+            if abs(tab.rawValue - t.rawValue) > 1 { pagerGeneration += 1 }
+            tab = t
         } label: {
             VStack(spacing: 6) {
                 Text(label)
@@ -633,32 +720,24 @@ struct MeetingDetailView: View {
                     }
                 }
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(tab == t ? .isSelected : [])
         .accessibilityIdentifier("meetingTab-\(t)")
     }
 
     /// "My notes" — free text synced as the hidden `notes.user` field,
     /// debounced ~600 ms and flushed on disappear.
     private var thoughtsPage: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: $notesDraft)
-                .accessibilityIdentifier("meetingNotesEditor")
-                .font(PalmyFont.body)
-                .foregroundStyle(PalmyTheme.fg)
-                .scrollContentBackground(.hidden)
-                .focused($notesEditing)
-            if notesDraft.isEmpty {
-                Text("Write your notes here. We'll make a separate summary at the end")
-                    .font(PalmyFont.body)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                    .padding(.top, 8)
-                    .padding(.leading, 5)
-                    .allowsHitTesting(false)
-            }
+        VStack(alignment: .leading, spacing: PalmyTheme.Spacing.sm) {
+            if !notesEditing { refinementBar }
+            thoughtsEditor
         }
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .padding(.top, PalmyTheme.Spacing.md)
+        .padding(.bottom, PalmyTheme.Spacing.sm)
         .onChange(of: notesDraft) { _, _ in
             notesSaveTask?.cancel()
             notesSaveTask = Task {
@@ -669,8 +748,74 @@ struct MeetingDetailView: View {
         }
     }
 
-    /// Transcript as left-aligned utterance bubbles (~85% max width);
-    /// timestamps only after a >=30 s gap or every 2 min.
+    private var refinementBar: some View {
+        let text = notesDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tooLong = text.utf16.count > MeetingNotesRefinement.maxInputLength
+        return VStack(alignment: .leading, spacing: 4) {
+            Menu {
+                ForEach(MeetingNotesRefinement.allCases, id: \.self) { mode in
+                    Button(mode.label) { notesRefinement = .init(mode: mode, text: notesDraft) }
+                        .accessibilityIdentifier("meetingRefine-\(mode.rawValue)")
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Refine with AI").font(PalmyFont.body.weight(.semibold))
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, PalmyTheme.Spacing.md)
+                .padding(.vertical, PalmyTheme.Spacing.sm)
+                .frame(minHeight: 44)
+                .foregroundStyle(PalmyTheme.fg)
+                .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                .overlay {
+                    RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                        .strokeBorder(PalmyTheme.border, lineWidth: 0.5)
+                }
+            }
+            .opacity(text.isEmpty || !env.isOnline || tooLong ? 0.55 : 1)
+            .disabled(text.isEmpty || !env.isOnline || tooLong)
+            .accessibilityIdentifier("meetingRefineMenu")
+            if !text.isEmpty && (!env.isOnline || tooLong) {
+                Text(tooLong ? "AI can refine up to 4,000 characters at a time." : "Connect to refine notes with AI.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+        }
+    }
+
+    private var thoughtsEditor: some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: $notesDraft)
+                .accessibilityIdentifier("meetingNotesEditor")
+                .accessibilityLabel("My thoughts")
+                .accessibilityHint("Write your notes here. We'll make a separate summary at the end")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .tint(PalmyTheme.fg)
+                .scrollContentBackground(.hidden)
+                .focused($notesEditing)
+            if notesDraft.isEmpty {
+                Text("Write your notes here. We'll make a separate summary at the end")
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.md)
+        .padding(.vertical, PalmyTheme.Spacing.sm)
+        .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+        .overlay {
+            RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+                .strokeBorder(notesEditing ? PalmyTheme.fg : PalmyTheme.fgMuted.opacity(0.76),
+                              lineWidth: notesEditing ? 1.5 : 0.5)
+                .allowsHitTesting(false)
+        }
+    }
+
     private var transcriptPage: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -683,30 +828,31 @@ struct MeetingDetailView: View {
                             .background(PalmyTheme.surface,
                                         in: RoundedRectangle(cornerRadius: 8))
                     }
-                    ForEach(bubbleRows, id: \.offset) { row in
-                        if let stamp = row.stamp {
-                            Text(stamp)
-                                .font(PalmyFont.caption)
-                                .foregroundStyle(PalmyTheme.fgMuted)
-                                .padding(.top, 6)
+                    ForEach(filteredTranscript, id: \.offset) { row in
+                        VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
+                            if let seconds = row.seconds {
+                                Text(MeetingTranscript.stamp(seconds))
+                                    .font(PalmyFont.caption.monospacedDigit())
+                                    .foregroundStyle(PalmyTheme.fgMuted)
+                            }
+                            Text(row.text)
+                                .font(PalmyFont.body)
+                                .foregroundStyle(PalmyTheme.fg)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .frame(maxWidth: transcriptPageW * 0.85,
+                                       alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 18)
+                                        .fill(row.offset == highlightedLine
+                                              ? PalmyTheme.accentSoft
+                                              : Color.clear)
+                                        .padding(-3))
+                                .background(PalmyTheme.surface,
+                                            in: RoundedRectangle(cornerRadius: 16))
                         }
-                        Text(row.text)
-                            .font(PalmyFont.body)
-                            .foregroundStyle(PalmyTheme.fg)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: transcriptPageW * 0.85,
-                                   alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 18)
-                                    .fill(row.offset == highlightedLine
-                                          ? PalmyTheme.accentSoft
-                                          : Color.clear)
-                                    .padding(-3))
-                            .background(PalmyTheme.surface,
-                                        in: RoundedRectangle(cornerRadius: 16))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .id(row.offset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(row.offset)
                     }
                 }
                 .padding(PalmyTheme.Spacing.lg)
@@ -720,27 +866,6 @@ struct MeetingDetailView: View {
                 }
             }
         }
-    }
-
-    /// Utterance rows with a timestamp flag: first row, a >=30 s pause, or
-    /// at least every 2 minutes.
-    private var bubbleRows: [(offset: Int, seconds: Int?, text: String,
-                             stamp: String?)] {
-        var lastStamp = Int.min
-        var prev: Int? = nil
-        return filteredTranscript.map { line in
-            var stamp: String? = nil
-            if let sec = line.seconds {
-                let gap = prev.map { sec - $0 } ?? .max
-                if lastStamp == .min || gap >= 30 || sec - lastStamp >= 120 {
-                    stamp = MeetingTranscript.stamp(sec)
-                    lastStamp = sec
-                }
-                prev = sec
-            }
-            return (line.offset, line.seconds, line.text, stamp)
-        }
-
     }
 
     private var summaryPage: some View {
@@ -759,13 +884,15 @@ struct MeetingDetailView: View {
 
     // MARK: Bottom bar
 
-    /// Left status pill or the ask composer, plus the Resume capsule —
-    /// with the notes keyboard up only Resume floats, centered.
     @ViewBuilder private var bottomBar: some View {
-        if notesEditing {
-            resumeButton
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 8)
+        if tab == .thoughts && notesEditing {
+            Button("Done") { notesEditing = false }
+                .buttonStyle(MeetingPrimaryButtonStyle())
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityIdentifier("meetingNotesDone")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.bottom, PalmyTheme.Spacing.sm)
                 .background(PalmyTheme.bg)
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -791,6 +918,7 @@ struct MeetingDetailView: View {
             .padding(.top, 8)
             .padding(.bottom, 4)
             .background(PalmyTheme.bg)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("meetingAskComposer")
         }
     }
@@ -799,8 +927,11 @@ struct MeetingDetailView: View {
     /// and the ask composer should show instead.
     private var statusState: (label: String, spinner: Bool,
                               retry: Bool)? {
+        if retranscribing {
+            return (String(localized: "Re-transcribing audio…"), true, false)
+        }
         if transcriptionPending {
-            return (env.isOnline && !env.meetingsForcedOffline
+            return (env.isOnline && !env.meetingConnectionConstrained && !env.meetingsForcedOffline
                     ? String(localized: "Transcribing…")
                     : String(localized: "Transcribing when you're back online…"),
                     true, false)
@@ -852,9 +983,9 @@ struct MeetingDetailView: View {
         Button {
             guard let item else { return }
             let base = Double(fieldsValue("durationSeconds").flatMap(Int.init) ?? 0)
-            let loc = AppPrefs.dictationLocale.isEmpty
-                ? Locale.current : Locale(identifier: AppPrefs.dictationLocale)
-            session.begin(title: item.title, locale: loc,
+            let language = fieldsValue(MeetingItem.speechLanguageKey)
+                .flatMap(MeetingSpeechLanguage.init(rawValue:)) ?? AppPrefs.meetingSpeechLanguage
+            session.begin(title: item.title, language: language,
                           resuming: itemId, baseSeconds: base)
         } label: {
             HStack(spacing: 6) {
@@ -870,8 +1001,8 @@ struct MeetingDetailView: View {
             .fixedSize()
         }
         .buttonStyle(.plain)
-        .disabled(session.active)
-        .opacity(session.active ? 0.5 : 1)
+        .disabled(session.active || transcriptionPending || retranscribing)
+        .opacity(session.active || transcriptionPending || retranscribing ? 0.5 : 1)
         .accessibilityIdentifier("meetingResume")
     }
 
@@ -991,6 +1122,7 @@ struct MeetingDetailView: View {
     private func load() {
         item = try? env.repo.item(id: itemId)
         let fields = (try? env.repo.fields(itemId: itemId)) ?? []
+        observedFields = fields
         notes = MeetingNotes(fields: fields)
         style = fields.first(where: { $0.key == "summary.style" })?.value
             ?? AppPrefs.summaryStyle

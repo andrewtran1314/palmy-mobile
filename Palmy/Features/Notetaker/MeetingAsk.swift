@@ -197,7 +197,7 @@ final class MeetingAskViewModel: Identifiable {
                 var errorCode: String?
                 for try await ev in env.extraction.askMeetingStream(
                     question: q, context: context, meetings: snap.catalog,
-                    history: history, language: Bundle.main.preferredLocalizations.first ?? "en", uiLocale: .current) {
+                    history: history, language: AppPrefs.interfaceLanguage, uiLocale: .current) {
                     switch ev {
                     case .delta(let t):
                         if !firstDelta {
@@ -318,6 +318,7 @@ struct AskMailDraft: Identifiable {
 struct MeetingAskBar: View {
     let placeholder: String
     var enabled = true
+    var prominentAction = true
     let onSend: (String) -> Void
 
     @State private var draft = ""
@@ -352,7 +353,8 @@ struct MeetingAskBar: View {
             ComposerActionButton(
                 hasText: !draft.isEmpty,
                 label: draft.isEmpty
-                    ? String(localized: "Hold to talk") : String(localized: "Send")) {
+                    ? String(localized: "Hold to talk") : String(localized: "Send"),
+                isProminent: prominentAction) {
                 if !draft.isEmpty { send(draft) }
             }
             .padding(.trailing, 6)

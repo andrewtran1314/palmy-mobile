@@ -38,6 +38,7 @@ final class DeepgramMeetingStream {
 
     /// Called on main for every non-empty transcript result.
     var onResult: (Parsed) -> Void = { _ in }
+    var onSpeechStarted: () -> Void = {}
     /// Terminal socket failure — the recorder decides what to do.
     var onFailure: () -> Void = {}
     /// False while paused/muted: buffers are dropped (not sent, not counted)
@@ -47,73 +48,66 @@ final class DeepgramMeetingStream {
     /// Seconds of audio actually sent on this connection — the time axis
     /// Deepgram's `start` fields refer to.
     private(set) var sentSeconds: TimeInterval = 0
-    private(set) var level: Float = 0
-
     private var task: URLSessionWebSocketTask?
-    private var engine = AVAudioEngine()
     private var converter: AVAudioConverter?
     private var keepAliveTimer: Timer?
+    private var pingSentAt: Date?
     private var lastAudioAt = Date()
-    private var meterState = AudioLevelMeter()
     /// Waits on the final finals after CloseStream (nil → already cancelled).
     private var finishContinuation: CheckedContinuation<Void, Never>?
+    private var finishTimeout: Task<Void, Never>?
     private var finished = false
-    #if DEBUG
-    private var fileFeeder: AudioFileFeeder?
-    #endif
 
-    func start(accessToken: String) {
-        var req = URLRequest(url: DeepgramEngine.listenURL())
+    func start(accessToken: String, language: MeetingSpeechLanguage) {
+        var req = URLRequest(url: DeepgramEngine.listenURL(languageParameters: language.deepgramParameters))
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         let t = URLSession.shared.webSocketTask(with: req)
         task = t
         t.resume()
         receive()
-        startAudio()
         keepAliveTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            guard let self, Date().timeIntervalSince(self.lastAudioAt) > 4 else { return }
-            self.task?.send(.string(#"{"type":"KeepAlive"}"#)) { _ in }
+            self?.checkConnection()
         }
         PerfLog.mark("meeting deepgram started")
     }
 
-    private func startAudio() {
-        guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
-                                            sampleRate: 16000, channels: 1,
-                                            interleaved: true) else { return }
-        meterState = AudioLevelMeter()
-        #if DEBUG
-        if let feeder = AudioFileFeeder() {
-            converter = AVAudioConverter(from: feeder.format, to: outFormat)
-            feeder.run { [weak self] buffer in
-                self?.push(buffer)
-            }
-            fileFeeder = feeder
+    private func checkConnection() {
+        guard let task, !finished else { return }
+        if Date().timeIntervalSince(lastAudioAt) > 4 {
+            task.send(.string(#"{"type":"KeepAlive"}"#)) { _ in }
+        }
+        if let pingSentAt {
+            if Date().timeIntervalSince(pingSentAt) >= 10 { onFailure() }
             return
         }
-        #endif
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try? session.setActive(true, options: .notifyOthersOnDeactivation)
-        let input = engine.inputNode
-        let inFormat = input.outputFormat(forBus: 0)
-        converter = AVAudioConverter(from: inFormat, to: outFormat)
-        input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
-            self?.push(buffer)
+        pingSentAt = Date()
+        task.sendPing { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                self.pingSentAt = nil
+                if error != nil { self.onFailure() }
+            }
         }
-        try? engine.start()
     }
 
-    /// One input buffer → level + (if sending) converted PCM on the wire.
-    private func push(_ buffer: AVAudioPCMBuffer) {
-        let v = meterState.push(buffer)
-        DispatchQueue.main.async { self.level = v }
+    func appendAudio(_ buffer: AVAudioPCMBuffer) {
         guard sending, !finished else { return }
+        if converter?.inputFormat != buffer.format,
+           let format = AVAudioFormat(commonFormat: .pcmFormatInt16,
+                                      sampleRate: 16000, channels: 1, interleaved: true) {
+            converter = AVAudioConverter(from: buffer.format, to: format)
+        }
         let pcm = convert(buffer)
         guard !pcm.isEmpty else { return }
         lastAudioAt = Date()
         sentSeconds += Double(pcm.count) / 32000.0 // 16 kHz × 2 B
-        task?.send(.data(pcm)) { _ in }
+        task?.send(.data(pcm)) { [weak self] error in
+            guard error != nil else { return }
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                self.onFailure()
+            }
+        }
     }
 
     /// Downmix/resample to PCM16 mono 16 kHz (same fix as the engines:
@@ -144,21 +138,18 @@ final class DeepgramMeetingStream {
             switch result {
             case .success(.string(let str)):
                 if let data = str.data(using: .utf8),
-                   let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   (msg["type"] as? String) == "Results",
-                   let parsed = Self.parse(msg) {
-                    DispatchQueue.main.async {
-                        self.onResult(parsed)
-                        if parsed.isFinal { self.finishContinuation?.resume() ; self.finishContinuation = nil }
-                    }
-                } else if let data = str.data(using: .utf8),
-                          let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          (msg["type"] as? String) == "Results" {
-                    // Empty-transcript final still counts for the drain wait.
-                    if (msg["is_final"] as? Bool) == true {
+                   let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    if msg["type"] as? String == "SpeechStarted" {
+                        DispatchQueue.main.async { self.onSpeechStarted() }
+                    } else if msg["type"] as? String == "Results" {
+                        let parsed = Self.parse(msg)
+                        let isFinal = msg["is_final"] as? Bool == true
                         DispatchQueue.main.async {
-                            self.finishContinuation?.resume()
-                            self.finishContinuation = nil
+                            if let parsed { self.onResult(parsed) }
+                            if isFinal {
+                                self.finishContinuation?.resume()
+                                self.finishContinuation = nil
+                            }
                         }
                     }
                 }
@@ -201,18 +192,17 @@ final class DeepgramMeetingStream {
     }
 
     /// CloseStream, wait up to `seconds` for one more final, then tear down.
+    @MainActor
     func finish(seconds: TimeInterval = 2) async {
         guard !finished else { return }
-        sendClose()
-        await withTaskGroup(of: Void.self) { g in
-            g.addTask {
-                await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-                    self.finishContinuation = c
-                }
+        await withCheckedContinuation { continuation in
+            finishContinuation = continuation
+            finishTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                self?.finishContinuation?.resume()
+                self?.finishContinuation = nil
             }
-            g.addTask { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
-            await g.next()
-            g.cancelAll()
+            sendClose()
         }
         tearDown()
     }
@@ -227,14 +217,11 @@ final class DeepgramMeetingStream {
 
     private func tearDown() {
         finished = true
-        #if DEBUG
-        fileFeeder?.stop(); fileFeeder = nil
-        #endif
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        finishContinuation?.resume(); finishContinuation = nil
+        finishTimeout?.cancel(); finishTimeout = nil
+        converter = nil
         keepAliveTimer?.invalidate(); keepAliveTimer = nil
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
-        DispatchQueue.main.async { self.level = 0 }
     }
 }

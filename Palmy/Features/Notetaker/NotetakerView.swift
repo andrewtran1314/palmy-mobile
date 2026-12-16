@@ -2,15 +2,15 @@ import GRDB
 import PalmyCore
 import SwiftUI
 
-/// Notetaker tab — meeting list grouped by day, cross-meeting ask bar under
-/// the header, "+" opens the pre-record sheet; a finished recording becomes
-/// a meeting item.
+/// Meeting history, cross-meeting ask, and the entry point to recording.
 struct NotetakerView: View {
     let overdue: Int
+    let showsMeetingAction: Bool
     let onMenu: () -> Void
     let onBell: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(MeetingSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var meetings: [Item] = []
     @State private var fieldsByItem: [UUID: [ExtractedField]] = [:]
@@ -26,46 +26,21 @@ struct NotetakerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MainTabHeader(overdue: overdue, onMenu: onMenu, onBell: onBell,
-                          center: {
+            MainTabHeader(overdue: overdue, onMenu: onMenu, onBell: onBell) {
                 Text("Notetaker")
                     .font(PalmyFont.largeTitle)
                     .foregroundStyle(PalmyTheme.fg)
-            }, trailing: AnyView(
-                Button { setup = true } label: {
-                    PalmyIcon(.add, size: 22)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New meeting")
-                .accessibilityIdentifier("newMeeting")
-            ))
-            MeetingAskBar(placeholder: "Ask about your meetings…") { q in
-                openAsk(q)
             }
-            .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.top, PalmyTheme.Spacing.sm)
-            .accessibilityIdentifier("meetingAskBar")
-            if meetings.isEmpty && !session.active {
-                Spacer()
-                VStack(spacing: PalmyTheme.Spacing.md) {
-                    PalmyMascot(state: .listening, size: 120)
-                    Text("Record a meeting — Palmy keeps the transcript, summary and to-dos.")
-                        .font(PalmyFont.body)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 300)
-                    Button { setup = true } label: {
-                        Text("New meeting")
-                            .font(PalmyFont.body.weight(.semibold))
-                            .foregroundStyle(PalmyTheme.fg)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(height: 44)
-                    .accessibilityIdentifier("newMeetingLink")
+            if !meetings.isEmpty {
+                MeetingAskBar(placeholder: "Ask about your meetings…", prominentAction: false) { q in
+                    openAsk(q)
                 }
-                Spacer()
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.top, PalmyTheme.Spacing.sm)
+                .accessibilityIdentifier("meetingAskBar")
+            }
+            if meetings.isEmpty && !session.active {
+                emptyState
             } else {
                 List {
                     if session.active { recordingNowRow }
@@ -85,6 +60,18 @@ struct NotetakerView: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
+            }
+            if showsMeetingAction && session.recorder == nil {
+                Button { setup = true } label: {
+                    HStack(spacing: PalmyTheme.Spacing.sm) {
+                        PalmyIcon(.soundwave, size: 22, tint: PalmyTheme.onAccent)
+                        Text("New meeting")
+                    }
+                }
+                .buttonStyle(MeetingPrimaryButtonStyle())
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.vertical, PalmyTheme.Spacing.sm)
+                .accessibilityIdentifier("newMeeting")
             }
         }
         .background(PalmyTheme.bg)
@@ -111,15 +98,17 @@ struct NotetakerView: View {
             }
             if ProcessInfo.processInfo.arguments.contains("-PalmyAutoMeeting"),
                !session.presented, !session.active {
-                session.begin(title: defaultTitle, locale: dictationLocale())
+                session.begin(title: defaultTitle, language: AppPrefs.meetingSpeechLanguage)
             }
             #endif
         }
         .sheet(isPresented: $setup) {
-            MeetingSetupSheet(defaultTitle: defaultTitle) { title in
-                session.begin(title: title, locale: dictationLocale())
+            MeetingSetupSheet(defaultTitle: defaultTitle) { title, language in
+                guard session.recorder == nil else { return }
+                session.begin(title: title, language: language)
             }
-            .presentationDetents([.height(340)])
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large])
+            .presentationDragIndicator(.visible)
         }
         // Closing the sheet ends the conversation — nothing kept in memory.
         .sheet(item: $presentedAskVM, onDismiss: { askVM = nil }) { vm in
@@ -142,6 +131,24 @@ struct NotetakerView: View {
                               focusSeconds: detailItemId == id ? detailFocusSeconds : nil) {
                 detailItemId = nil; detailFocusSeconds = nil; reload()
             }
+        }
+    }
+
+    private var emptyState: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: PalmyTheme.Spacing.md) {
+                    PalmyMascot(state: .listening, size: 120)
+                    Text("Record a meeting — Palmy keeps the transcript, summary and to-dos.")
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
+                }
+                .padding(PalmyTheme.Spacing.lg)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
@@ -212,31 +219,33 @@ struct NotetakerView: View {
 
     /// In-progress meeting pinned at the top — reopens the recording screen.
     private var recordingNowRow: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(PalmyTheme.dangerSoft)
-                Circle().fill(PalmyTheme.danger).frame(width: 10, height: 10)
-            }
-            .frame(width: 40, height: 40)
-            Text("Recording now…")
-                .font(PalmyFont.body.weight(.semibold))
-                .foregroundStyle(PalmyTheme.fg)
-            Spacer()
-            if let rec = session.recorder {
-                if rec.phase == .paused {
-                    Text(String(format: "%d:%02d", Int(rec.elapsed) / 60, Int(rec.elapsed) % 60))
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .tabular()
-                } else if let started = rec.startedAt {
-                    Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
+        Button { session.presented = true } label: {
+            HStack(spacing: PalmyTheme.Spacing.md) {
+                Circle()
+                    .fill(session.recorder?.phase == .paused ? PalmyTheme.fgMuted : PalmyTheme.danger)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text("Recording now…")
+                    .font(PalmyFont.body.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                Spacer()
+                if let rec = session.recorder {
+                    if rec.phase == .paused {
+                        Text(String(format: "%d:%02d", Int(rec.elapsed) / 60, Int(rec.elapsed) % 60))
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    } else if let started = rec.startedAt {
+                        Text(timerInterval: started...Date.distantFuture, countsDown: false)
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
                 }
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-        .onTapGesture { session.presented = true }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("recordingNow")
     }
 
@@ -310,11 +319,6 @@ struct NotetakerView: View {
         guard let raw = fieldsByItem[item.id]?.first(where: { $0.key == "durationSeconds" })?.value,
               let s = Int(raw) else { return nil }
         return String(format: "%d:%02d", s / 60, s % 60)
-    }
-
-    private func dictationLocale() -> Locale {
-        let id = AppPrefs.dictationLocale
-        return id.isEmpty ? .current : Locale(identifier: id)
     }
 
     private func reload() {

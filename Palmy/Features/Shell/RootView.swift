@@ -10,6 +10,7 @@ struct RootView: View {
     enum PushedScreen: String, Hashable { case reminders, settings, account, subscriptions, paywall }
 
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.scenePhase) private var scenePhase
     /// Bottom tab selection, persisted across sessions.
     @SceneStorage("palmy.tab") private var tabRaw = PalmyTab.home.rawValue
     private var tab: PalmyTab {
@@ -72,7 +73,7 @@ struct RootView: View {
                 ZStack(alignment: .bottom) {
                     PalmyTheme.bg.ignoresSafeArea()
                     tabContent
-                    bottomChrome
+                    if tab != .notetaker { bottomChrome }
 
                     if meetingSession.active && !meetingSession.presented && !dockHidden {
                         if let rec = meetingSession.recorder {
@@ -180,6 +181,12 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: savedToast != nil)
         .environment(meetingSession)
+        .meetingInactivityAlert(meetingSession.presented ? nil : meetingSession.recorder)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, let rec = meetingSession.recorder, rec.awaitingInactivityResponse {
+                meetingSession.updateInactivityNotification(recordingId: rec.recordingId, pending: true)
+            }
+        }
         .onAppear { meetingSession.env = env }
         .fullScreenCover(isPresented: Binding(
             get: { meetingSession.presented },
@@ -345,6 +352,15 @@ struct RootView: View {
             // Notification taps deep-link into the pushed screen.
             NotificationDelegate.shared.onOpenItem = { id in detailItemId = id }
             NotificationDelegate.shared.onOpenSubscription = { pushedScreen = .subscriptions }
+            NotificationDelegate.shared.onMeetingInactivity = { id, keepRecording in
+                guard let rec = meetingSession.recorder, rec.recordingId == id,
+                      rec.awaitingInactivityResponse else { return }
+                if keepRecording {
+                    rec.keepRecordingAfterInactivity()
+                } else {
+                    meetingSession.presented = true
+                }
+            }
             NotificationCenter.default.addObserver(
                 forName: .palmyOpenNotetaker, object: nil, queue: .main) { _ in
                     tab = .notetaker
@@ -501,8 +517,12 @@ struct RootView: View {
                     .allowsHitTesting(tab == .library)
                     .accessibilityHidden(tab != .library)
                 NotetakerView(overdue: rvm.overdue.count,
+                              showsMeetingAction: !dockHidden,
                               onMenu: { openDrawer() },
                               onBell: { pushedScreen = .reminders })
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if tab == .notetaker && !dockHidden { bottomChrome }
+                    }
                     .opacity(tab == .notetaker ? 1 : 0)
                     .allowsHitTesting(tab == .notetaker)
                     .accessibilityHidden(tab != .notetaker)

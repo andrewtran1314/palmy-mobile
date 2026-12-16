@@ -100,16 +100,59 @@ public enum UtteranceSplitter {
     }
 }
 
-/// When to auto-stop a meeting recording. Pure so tests can drive the clock.
-public enum MeetingAutoStop {
-    /// Stop when no new transcript text has arrived for `silenceLimit`
-    /// seconds, or elapsed recording time reaches `maxLength` seconds.
-    public static func shouldStop(now: Date, lastTextChangeAt: Date,
-                                  silenceLimit: TimeInterval,
-                                  elapsed: TimeInterval,
-                                  maxLength: TimeInterval) -> Bool {
-        if elapsed >= maxLength { return true }
-        return now.timeIntervalSince(lastTextChangeAt) >= silenceLimit
+public struct MeetingInactivity {
+    public enum Decision: Equatable {
+        case keepRecording, confirm, stop
+    }
+
+    private let silenceLimit: TimeInterval
+    private let responseWindow: TimeInterval
+    private var lastActivity: TimeInterval?
+    private var promptedAt: TimeInterval?
+
+    public init(silenceLimit: TimeInterval = 20 * 60, responseWindow: TimeInterval = 60) {
+        self.silenceLimit = silenceLimit
+        self.responseWindow = responseWindow
+    }
+
+    public mutating func recordActivity(at now: TimeInterval) {
+        lastActivity = now
+        promptedAt = nil
+    }
+
+    public mutating func update(at now: TimeInterval, elapsed: TimeInterval,
+                                maxLength: TimeInterval) -> Decision {
+        if elapsed >= maxLength { return .stop }
+        if let promptedAt {
+            return now - promptedAt >= responseWindow ? .stop : .keepRecording
+        }
+        if let lastActivity, now - lastActivity >= silenceLimit {
+            promptedAt = now
+            return .confirm
+        }
+        return .keepRecording
+    }
+}
+
+public enum MeetingSpeechLanguage: String, CaseIterable, Sendable {
+    case automatic
+    case vietnamese = "vi"
+    case english = "en"
+
+    public var cloudLanguage: String? { self == .automatic ? nil : rawValue }
+
+    public var deepgramParameters: [URLQueryItem] {
+        [URLQueryItem(name: "language", value: cloudLanguage ?? "multi")] +
+            (self == .automatic ? ["vi", "en"].map { URLQueryItem(name: "language_hint", value: $0) } : [])
+    }
+
+    public func appleLocale(fallback: Locale) -> Locale {
+        switch self {
+        case .automatic: fallback
+        case .vietnamese: Locale(identifier: "vi-VN")
+        case .english:
+            fallback.language.languageCode?.identifier == "en" ? fallback : Locale(identifier: "en-US")
+        }
     }
 }
 
@@ -122,6 +165,22 @@ public struct MeetingActionItem: Equatable, Sendable, Codable {
 
     public init(title: String, owner: String? = nil, dueDate: String? = nil) {
         self.title = title; self.owner = owner; self.dueDate = dueDate
+    }
+}
+
+public enum MeetingNotesRefinement: String, CaseIterable, Sendable {
+    case grammar, bullets, todos, reminders, translate
+
+    public static let maxInputLength = 4_000
+
+    public struct Result: Codable, Sendable {
+        public let text: String
+        public let reminders: [MeetingActionItem]
+
+        public init(text: String, reminders: [MeetingActionItem]) {
+            self.text = text
+            self.reminders = reminders
+        }
     }
 }
 
@@ -239,6 +298,7 @@ public enum MeetingItem {
     /// Hidden field keys used by the meeting features.
     public static let askSuggestionsKey = "ask.suggestions"
     public static let askSavedKey = "ask.saved"
+    public static let speechLanguageKey = "stt.language"
     /// "1" while untranscribed segment files still wait in pending-audio —
     /// blocks the no-speech settle, the orphan requeue and extract jobs.
     public static let transcriptionPendingKey = "transcription.pending"

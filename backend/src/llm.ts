@@ -1,4 +1,4 @@
-import { OCR_PROMPT } from "./prompts";
+import { OCR_PROMPT, POLISH_SYSTEM } from "./prompts";
 
 export class LLMError extends Error {
   constructor(
@@ -29,6 +29,52 @@ export interface ChatMessage {
 
 function isTimeout(e: unknown): boolean {
   return e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError");
+}
+
+export async function polishSpeech(
+  fetchImpl: typeof fetch, apiKey: string, transcript: string
+): Promise<string> {
+  const signal = AbortSignal.timeout(2_000);
+  let reply: { candidates?: {
+    finishReason?: string;
+    content?: { parts?: { text?: string; thought?: boolean }[] };
+  }[] };
+  try {
+    const response = await fetchImpl(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: POLISH_SYSTEM }] },
+          contents: [{ role: "user", parts: [{ text: JSON.stringify({ transcript }) }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 1024 },
+        }),
+      }
+    );
+    if (!response.ok) throw new LLMError("polish_upstream_error", "http");
+    try { reply = await response.json() as typeof reply; }
+    catch (e) {
+      if (signal.aborted || isTimeout(e)) throw e;
+      throw new LLMError("invalid_polish_response", "invalid_json");
+    }
+  } catch (e) {
+    if (signal.aborted || isTimeout(e)) throw new LLMError("polish_timeout", "timeout");
+    if (e instanceof LLMError) throw e;
+    throw new LLMError("polish_upstream_error", "http");
+  }
+  const candidate = reply?.candidates?.[0];
+  const parts = candidate?.content?.parts;
+  const text = Array.isArray(parts)
+    ? parts.filter((p) => !p?.thought && typeof p?.text === "string").map((p) => p.text).join("").trim()
+    : "";
+  if (candidate?.finishReason !== "STOP" || !text || text.startsWith("```") ||
+      text.length > Math.ceil(transcript.length * 1.25) + 8 ||
+      text.split("\n").length > transcript.split("\n").length) {
+    throw new LLMError("invalid_polish_response", "invalid_json");
+  }
+  return text;
 }
 
 /// One non-stream attempt against a concrete provider/key.

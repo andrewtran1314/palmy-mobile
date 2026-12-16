@@ -47,10 +47,10 @@ final class PalmyCloudTransport: SyncTransport, @unchecked Sendable {
         if http.statusCode == 401 {
             struct ErrorReply: Decodable { let error: String }
             if let body, let reply = try? JSONDecoder().decode(ErrorReply.self, from: body),
-               reply.error != "session_invalid" {
-                throw SyncError.http(401)
+               reply.error == "session_invalid" {
+                throw SyncError.sessionInvalid
             }
-            throw SyncError.sessionInvalid
+            throw SyncError.http(401)
         }
         if http.statusCode == 429 {
             throw SyncError.rateLimited(retryAfter: http

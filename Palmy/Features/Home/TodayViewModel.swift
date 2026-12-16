@@ -103,11 +103,17 @@ final class TodayViewModel {
     // MARK: derived
 
     var palmySays: [PalmySay] {
-        let start = calendar.startOfDay(for: now())
+        let now = currentDate
+        let start = calendar.startOfDay(for: now)
+        let snoozedBills = Set(reminders.compactMap { reminder -> UUID? in
+            guard reminder.state == .scheduled, reminder.origin == .user,
+                  let fireAt = reminder.fireAt, fireAt > now else { return nil }
+            return reminder.itemId
+        })
         var out: [PalmySay] = []
         for item in items where item.kind == .bill {
             let fields = fieldsByItem[item.id] ?? []
-            guard !fields.has("paidAt"),
+            guard !snoozedBills.contains(item.id), !fields.has("paidAt"),
                   let due = fields.value("dueDate")?.parsedDate,
                   calendar.startOfDay(for: due) < start else { continue }
             out.append(.overdue(item: item, dueDate: due))
@@ -349,14 +355,32 @@ final class TodayViewModel {
         try repo.setFields(itemId: item.id, fields)
     }
 
-    func remindTonight(_ item: Item) async throws {
-        let fire = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now()) ?? now()
-        let reminder = Reminder(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
+    var canRemindTonight: Bool { tonight(after: now()) != nil }
+
+    private func tonight(after now: Date) -> Date? {
+        guard let evening = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now),
+              evening > now else { return nil }
+        return evening
+    }
+
+    func remindAboutOverdueBill(_ item: Item, defaultMinutes: Int = AppPrefs.reminderMinutes) async throws -> Date {
+        let now = currentDate
+        let fire: Date
+        if let evening = tonight(after: now) {
+            fire = evening
+        } else {
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+                ?? now.addingTimeInterval(24 * 60 * 60)
+            fire = calendar.date(bySettingHour: defaultMinutes / 60, minute: defaultMinutes % 60,
+                                 second: 0, of: tomorrow) ?? tomorrow
+        }
+        let reminder = Reminder(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                                 deviceId: item.deviceId, itemId: item.id,
                                 title: item.title, anchorFieldKey: nil, offsetSeconds: nil,
                                 fireAt: fire, timeZoneId: calendar.timeZone.identifier,
                                 origin: .user, state: .scheduled, notificationId: nil)
         try await db.queue.write { d in try reminder.insert(d) }
+        return fire
     }
 
     func acceptSuggested(_ reminder: Reminder) async throws {

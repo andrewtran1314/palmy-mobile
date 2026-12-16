@@ -1,8 +1,7 @@
 import Foundation
 import PalmyCore
 
-/// Styles the dictate-anywhere sheet offers. `asSpoken` is free — local
-/// TranscriptCleaner only; the rest go through `POST /v1/format`.
+/// `asSpoken` uses the live transcript; the rest go through `POST /v1/format`.
 enum DictateStyle: String, CaseIterable, Identifiable {
     case asSpoken, message, email, note, bullets
     var id: String { rawValue }

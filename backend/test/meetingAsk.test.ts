@@ -48,6 +48,18 @@ function post(body: unknown) {
 }
 
 describe("POST /v1/meeting/ask", () => {
+  it("supplies the app language as a default and allows the latest question to override it", async () => {
+    let sent: any;
+    const question = "Pouvez-vous résumer la réunion en français ?";
+    const res = await handler(goodAnswer, (body) => { sent = body; })
+      .fetch(post({ question, context: ctx, language: "vi", uiLocale: "en_US" }));
+    expect(res.status).toBe(200);
+    expect(JSON.parse(sent.messages[1].content)).toMatchObject({ question, language: "vi" });
+    expect(sent.messages[0].content).toContain("explicit reply/translation language");
+    expect(sent.messages[0].content).toContain("latest question is clearly written in another language");
+    expect(sent.messages[0].content).toContain("For ambiguous, very short or mixed-language questions");
+  });
+
   it("answers with filtered citations and sanitized fields", async () => {
     const res = await handler().fetch(post({ question: "When do we ship?", context: ctx }));
     expect(res.status).toBe(200);

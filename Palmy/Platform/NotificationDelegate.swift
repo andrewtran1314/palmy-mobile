@@ -10,6 +10,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     weak var env: AppEnvironment?
     var onOpenItem: (UUID) -> Void = { _ in }
     var onOpenSubscription: () -> Void = {}
+    var onMeetingInactivity: (UUID, Bool) -> Void = { _, _ in }
 
     private override init() { super.init() }
 
@@ -45,7 +46,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                 UNNotificationAction(identifier: "PALMY_REMIND_TOMORROW",
                                      title: String(localized: "Remind me tomorrow")),
             ], intentIdentifiers: [])
-        c.setNotificationCategories([bills, reminders, renewals])
+        let inactivity = UNNotificationCategory(identifier: "meeting-inactivity", actions: [
+            UNNotificationAction(identifier: "PALMY_KEEP_MEETING_RECORDING",
+                                 title: String(localized: "Keep recording")),
+        ], intentIdentifiers: [])
+        c.setNotificationCategories([bills, reminders, renewals, inactivity])
     }
 
     /// Foreground delivery: banner + list, not silent.
@@ -58,6 +63,14 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if let id = (info["meetingRecordingId"] as? String).flatMap(UUID.init(uuidString:)) {
+            if response.actionIdentifier == "PALMY_KEEP_MEETING_RECORDING" {
+                await MainActor.run { onMeetingInactivity(id, true) }
+            } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                await MainActor.run { onMeetingInactivity(id, false) }
+            }
+            return
+        }
         let reminderId = (info["reminderId"] as? String).flatMap(UUID.init(uuidString:))
         switch response.actionIdentifier {
         case "PALMY_MARK_DONE":

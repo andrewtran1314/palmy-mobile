@@ -28,6 +28,7 @@ final class DictateViewModel {
     private var voiceSeconds: Double = 0
     private var voiceWords: Int = 0
     private var cloudSTT = false
+    private var formatTask: Task<Void, Never>?
 
     init(env: AppEnvironment, coordinator: CaptureCoordinator) {
         self.env = env
@@ -36,6 +37,7 @@ final class DictateViewModel {
 
         transcriber.locale = .current
         transcriber.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
+        transcriber.polishOperation = { text in try await env.polishSpeech(text) }
     }
 
     func startListening() {
@@ -58,24 +60,35 @@ final class DictateViewModel {
 
     /// Done: stop, format in the selected style, copy to the clipboard.
     func done() {
-        let raw = transcriber.transcript
+        guard !formatting, phase == .listening else { return }
+        let raw = transcriber.rawTranscript
         guard !raw.isEmpty else { return }
         let words = raw.split(whereSeparator: { $0.isWhitespace }).count
-        voiceSeconds = transcriber.recordedSeconds
         voiceWords = words
         cloudSTT = transcriber.usedCloudSTT
-        transcriber.stop()
-        Task { await applyStyle(raw: raw, copy: true) }
+        transcriber.stop(allowPolishCompletion: true)
+        voiceSeconds = transcriber.recordedSeconds
+        formatting = true
+        formatTask = Task { @MainActor in
+            await transcriber.finishPolishing()
+            guard !Task.isCancelled else { return }
+            await applyStyle(raw: transcriber.transcript, copy: true)
+        }
     }
 
     /// Re-format into another style after Done (each cloud style = 1 AI use).
     func selectStyle(_ new: DictateStyle, raw: String) {
         style = new
         AppPrefs.dictationStyle = new.rawValue
-        Task { await applyStyle(raw: raw, copy: phase == .done) }
+        formatTask?.cancel()
+        formatTask = Task { await applyStyle(raw: raw, copy: phase == .done) }
     }
 
-    var rawTranscript: String { transcriber.transcript }
+    func close() {
+        formatTask?.cancel()
+        formatTask = nil
+        transcriber.stop()
+    }
 
     /// The take the last Done produced — basis for re-formatting.
     private(set) var lastRaw = ""
@@ -87,8 +100,8 @@ final class DictateViewModel {
         defer { formatting = false }
         var text: String
         var subject: String? = nil
-        if style == .asSpoken {
-            text = TranscriptCleaner.clean(raw)
+        if style == .asSpoken || raw.isEmpty {
+            text = raw
         } else {
             do {
                 let out = try await env.extraction.formatDictation(
@@ -101,16 +114,17 @@ final class DictateViewModel {
             } catch let e as ProviderError {
                 if case .quotaExceeded = e {
                     quotaPaused = true
-                    text = TranscriptCleaner.clean(raw)
+                    text = raw
                 } else {
                     formatFailed = true
-                    text = TranscriptCleaner.clean(raw)
+                    text = raw
                 }
             } catch {
                 formatFailed = true
-                text = TranscriptCleaner.clean(raw)
+                text = raw
             }
         }
+        guard !Task.isCancelled else { return }
         resultText = text
         resultSubject = subject
         phase = .done
@@ -187,7 +201,7 @@ struct DictateView: View {
             }
             #endif
         }
-        .onDisappear { vm.transcriber.stop() }
+        .onDisappear { vm.close() }
     }
 
     private var header: some View {

@@ -7,16 +7,17 @@ import SwiftUI
 struct ComposerActionButton: View {
     let hasText: Bool
     let label: String
+    var isProminent = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .fill(PalmyTheme.accent)
+                    .fill(isProminent ? PalmyTheme.accent : .clear)
                     .frame(width: 40, height: 40)
-                PalmyIcon(hasText ? .send : .mic, size: 20)
-                    .foregroundStyle(PalmyTheme.onAccent)
+                PalmyIcon(hasText ? .send : .mic, size: 20,
+                          tint: isProminent ? PalmyTheme.onAccent : PalmyTheme.fg)
             }
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())

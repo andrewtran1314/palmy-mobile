@@ -25,6 +25,30 @@ final class OfflineMeetingUITests: XCTestCase {
          "-PalmyForceOfflineMeeting"]
     }
 
+    func testSilencePromptsThenSavesWhenThereIsNoResponse() throws {
+        let app = XCUIApplication()
+        app.launchArguments = baseArgs + ["-PalmyOpenSection", "notetaker",
+                                          "-PalmyFastMeetingInactivity"]
+        app.launch()
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        newMeeting.tap()
+        let language = app.buttons["meetingSpeechLanguage"]
+        XCTAssertTrue(language.waitForExistence(timeout: 5))
+        language.tap()
+        app.buttons["Vietnamese"].tap()
+        app.buttons["startRecording"].tap()
+
+        let warning = app.alerts["Still recording?"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        warning.buttons.matching(identifier: "meetingInactivityKeep").firstMatch.tap()
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["stopRecording"].isHittable)
+        XCTAssertTrue(warning.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["meetingTab-transcript"].waitForExistence(timeout: 15))
+        XCTAssertFalse(warning.exists)
+    }
+
     func testOfflineRecordingShowsHintThenPendingRow() throws {
         let transcript = "Quick sync about the launch we ship the beta on Friday Linh owns onboarding"
         let app = XCUIApplication()

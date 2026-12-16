@@ -41,6 +41,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     private var interruptionObserver: NSObjectProtocol?
     private var meterState = AudioLevelMeter()
     private var publishTick = 0
+    private var usesMicrophone = false
 
     init(locale: Locale) {
         self.locale = locale
@@ -48,6 +49,10 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     }
 
     func start() {
+        start(usingMicrophone: true)
+    }
+
+    func start(usingMicrophone: Bool) {
         isRunning = true
         startedAt = Date()
         recordedSeconds = 0
@@ -57,42 +62,43 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
             onEvent?(.finished)
             return
         }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try? session.setActive(true, options: .notifyOthersOnDeactivation)
-        interruptionObserver = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification,
-            object: session, queue: .main) { [weak self] note in
-                guard let self,
-                      (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-                        .map(AVAudioSession.InterruptionType.init(rawValue:)) == .began
-                else { return }
-                // Interruption → stop cleanly, keep the transcript so far.
-                self.stop()
-                self.onEvent?(.finished)
-            }
         onDeviceSupported = recognizer.supportsOnDeviceRecognition
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        meterState = AudioLevelMeter()
-        publishTick = 0
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            guard let self else { return }
-            var v: Float
-            if self.isMuted {
-                v = self.meterState.silence()
-            } else {
-                self.request?.append(buffer)
-                v = self.meterState.push(buffer)
-            }
-            // Publish on main at ~20 Hz (tap runs ~43 Hz).
-            self.publishTick += 1
-            if self.publishTick % 2 == 0 || v == 0 {
-                DispatchQueue.main.async { self.level = v }
+        self.usesMicrophone = usingMicrophone
+        if usingMicrophone {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try? session.setActive(true, options: .notifyOthersOnDeactivation)
+            interruptionObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: session, queue: .main) { [weak self] note in
+                    guard let self,
+                          (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                            .map(AVAudioSession.InterruptionType.init(rawValue:)) == .began
+                    else { return }
+                    self.stop()
+                    self.onEvent?(.finished)
+                }
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            meterState = AudioLevelMeter()
+            publishTick = 0
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+                guard let self else { return }
+                var v: Float
+                if self.isMuted {
+                    v = self.meterState.silence()
+                } else {
+                    self.appendAudio(buffer)
+                    v = self.meterState.push(buffer)
+                }
+                self.publishTick += 1
+                if self.publishTick % 2 == 0 || v == 0 {
+                    DispatchQueue.main.async { self.level = v }
+                }
             }
         }
         startTask(recognizer: recognizer)
-        try? engine.start()
+        if usingMicrophone { try? engine.start() }
         capTimer = Timer.scheduledTimer(withTimeInterval: capSeconds - 30,
                                         repeats: false) { [weak self] _ in
             guard let self, self.isRunning else { return }
@@ -103,6 +109,10 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
                 self?.onEvent?(.finished)
             }
         }
+    }
+
+    func appendAudio(_ buffer: AVAudioPCMBuffer) {
+        request?.append(buffer)
     }
 
     /// One recognition task; on natural end or error mid-take it restarts so
@@ -171,8 +181,11 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
             NotificationCenter.default.removeObserver(obs)
             interruptionObserver = nil
         }
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
+        if usesMicrophone {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            usesMicrophone = false
+        }
         request?.endAudio()
         task?.cancel()
         request = nil

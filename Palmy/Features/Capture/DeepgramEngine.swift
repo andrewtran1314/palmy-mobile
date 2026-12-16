@@ -37,11 +37,10 @@ final class DeepgramEngine: TranscriptionEngine {
     /// Deepgram listen URL: nova-3 multilingual (vi + en code-switching),
     /// interim + endpointing + smart format. `endpointing=100` is the value
     /// Deepgram recommends for `language=multi`.
-    static func listenURL() -> URL {
+    static func listenURL(languageParameters: [URLQueryItem] = [URLQueryItem(name: "language", value: "multi")]) -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
         c.queryItems = [
             URLQueryItem(name: "model", value: "nova-3"),
-            URLQueryItem(name: "language", value: "multi"),
             URLQueryItem(name: "interim_results", value: "true"),
             URLQueryItem(name: "smart_format", value: "true"),
             URLQueryItem(name: "punctuate", value: "true"),
@@ -51,7 +50,7 @@ final class DeepgramEngine: TranscriptionEngine {
             URLQueryItem(name: "endpointing", value: "100"),
             URLQueryItem(name: "utterance_end_ms", value: "1000"),
             URLQueryItem(name: "vad_events", value: "true"),
-        ]
+        ] + languageParameters
         return c.url!
     }
 

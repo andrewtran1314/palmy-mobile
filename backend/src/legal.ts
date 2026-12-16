@@ -3,7 +3,7 @@
 /// Accept-Language). Keep these in step with docs/policy/free-plan.md and
 /// with what the app and Worker actually do with data.
 
-export const LEGAL_UPDATED = "2026-12-07";
+export const LEGAL_UPDATED = "2026-12-16";
 
 type Lang = "en" | "vi";
 type Doc = "terms" | "privacy";
@@ -68,7 +68,7 @@ const TEXT: Record<Lang, {
 </ul>
 
 <h2>Voice and meetings</h2>
-<p>Speech is turned into text either on your device using Apple's speech recognition, or by our speech provider Soniox. Meetings recorded while offline are saved on your device and sent to Soniox for transcription when you are back online; the audio is deleted after transcription. Palmy's servers do not keep your audio recordings.</p>
+<p>Speech is turned into text on your device using Apple's speech recognition or by our speech providers, Deepgram and Soniox. When you're online, Palmy sends short excerpts of recognized text, not audio, to Google Gemini to correct transcription mistakes. Meeting audio is saved locally on your device. If live transcription is unavailable, Palmy sends the audio for transcription after you stop recording and your connection returns. The local recording is available for re-transcription for up to seven days after transcription. Meeting audio is not backed up or synced, and Palmy's servers do not store it.</p>
 
 <h2>How AI is used</h2>
 <p>To read, summarize, tag and answer questions about your content, the relevant text or image is sent to our AI providers: DeepSeek and Alibaba Cloud (Qwen) for language and document reading, and Cloudflare Workers AI for search. They process it only to return the result to you. We do not sell your data and do not use it for advertising.</p>
@@ -151,7 +151,7 @@ const TEXT: Record<Lang, {
 </ul>
 
 <h2>Giọng nói và cuộc họp</h2>
-<p>Lời nói được chuyển thành chữ ngay trên thiết bị bằng nhận dạng giọng nói của Apple, hoặc bởi nhà cung cấp Soniox. Cuộc họp ghi âm khi mất mạng được lưu trên thiết bị và gửi tới Soniox để chuyển thành chữ khi có mạng lại; âm thanh bị xóa sau khi chuyển xong. Máy chủ của Palmy không lưu bản ghi âm của bạn.</p>
+<p>Lời nói được chuyển thành chữ ngay trên thiết bị bằng nhận dạng giọng nói của Apple, hoặc bởi Deepgram và Soniox. Khi có kết nối mạng, Palmy gửi các đoạn văn bản ngắn đã nhận dạng, không gửi âm thanh, tới Google Gemini để sửa lỗi nhận dạng. Âm thanh cuộc họp được lưu trên thiết bị. Nếu không thể chuyển thành chữ trực tiếp, Palmy gửi âm thanh để xử lý sau khi bạn dừng ghi và có mạng trở lại. Bản ghi trên thiết bị có thể dùng để chuyển thành chữ lại trong tối đa bảy ngày kể từ lần chuyển đầu tiên. Âm thanh cuộc họp không được sao lưu hay đồng bộ, và máy chủ Palmy không lưu bản ghi.</p>
 
 <h2>Cách AI được sử dụng</h2>
 <p>Để đọc, tóm tắt, gắn nhãn và trả lời câu hỏi về nội dung của bạn, phần văn bản hoặc hình ảnh liên quan được gửi tới các nhà cung cấp AI: DeepSeek và Alibaba Cloud (Qwen) để xử lý ngôn ngữ và đọc tài liệu, Cloudflare Workers AI cho tìm kiếm. Họ chỉ xử lý để trả kết quả cho bạn. Chúng tôi không bán dữ liệu và không dùng dữ liệu cho quảng cáo.</p>
