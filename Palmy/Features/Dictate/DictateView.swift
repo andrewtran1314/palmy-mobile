@@ -253,7 +253,7 @@ struct DictateView: View {
             .frame(minHeight: 90, maxHeight: 180)
         } else {
             LiveTranscriptView(final: vm.transcriber.finalText,
-                               partial: vm.transcriber.unfinalText,
+                               partial: vm.transcriber.previewText,
                                minHeight: 90, maxHeight: 180)
         }
 

@@ -132,6 +132,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self else { return }
             DispatchQueue.main.async {
+                guard self.request === req else { return }
                 if let result {
                     self.timedWords = result.bestTranscription.segments.map {
                         TimedWord(timestamp: $0.timestamp, duration: $0.duration,
@@ -145,6 +146,7 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
                     // Task hit its limit or ended — restart and keep going.
                     self.foldTask(result?.bestTranscription.formattedString)
                     self.startTask(recognizer: recognizer)
+                    self.onEvent?(.utteranceEnded)
                 }
             }
         }
@@ -168,8 +170,11 @@ final class AppleSpeechEngine: NSObject, TranscriptionEngine {
     /// keeps on-device recognition fresh during pauses.
     func restartTask() {
         guard isRunning, let recognizer else { return }
+        let previous = task
         foldTask(nil)
+        previous?.cancel()
         startTask(recognizer: recognizer)
+        onEvent?(.utteranceEnded)
     }
 
     func stop() {

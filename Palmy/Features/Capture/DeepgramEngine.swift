@@ -72,6 +72,15 @@ final class DeepgramEngine: TranscriptionEngine {
         }
     }
 
+    static func endsUtterance(_ message: [String: Any]) -> Bool {
+        switch message["type"] as? String {
+        case "UtteranceEnd": return (message["last_word_end"] as? Double ?? 0) >= 0
+        case "Results":
+            return message["is_final"] as? Bool == true && message["speech_final"] as? Bool == true
+        default: return false
+        }
+    }
+
     func start() {
         isRunning = true
         startedAt = Date()
@@ -112,6 +121,7 @@ final class DeepgramEngine: TranscriptionEngine {
                             PerfLog.mark("deepgram first results")
                             self.onEvent?(.textChanged)
                         }
+                        if Self.endsUtterance(msg) { self.onEvent?(.utteranceEnded) }
                     }
                 }
                 self.receive()

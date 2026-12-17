@@ -50,24 +50,40 @@ final class SonioxTests: XCTestCase {
         XCTAssertEqual(u, " you")
     }
 
+    func testEndpointMarkerIsRecognizedButNeverRendered() {
+        let tokens: [[String: Any]] = [
+            ["text": "xin chào", "is_final": true],
+            ["text": "<end>", "is_final": true],
+            ["text": "<fin>", "is_final": false],
+        ]
+        var final = "", preview = ""
+        SonioxEngine.applyTokens(tokens, final: &final, unfinal: &preview)
+        XCTAssertTrue(SonioxEngine.endsUtterance(tokens))
+        XCTAssertEqual(final, "xin chào")
+        XCTAssertEqual(preview, "")
+        XCTAssertFalse(SonioxEngine.endsUtterance([["text": "xin chào", "is_final": true]]))
+    }
+
     // MARK: - fallback: token nil → Apple engine
 
+    @MainActor
     func testFacadeFallsBackToAppleWhenNoToken() async {
         let t = SpeechTranscriber(locale: Locale(identifier: "en-US"))
         t.tokenFetcher = { _ in nil }   // 503 path → nil
         t.start()
         // let the async engine-pick task run
         try? await Task.sleep(nanoseconds: 300_000_000)
-        await MainActor.run { t.stop() }
+        t.stop()
         XCTAssertFalse(t.isRunning)
     }
 
+    @MainActor
     func testFacadeUsesSonioxWhenTokenSucceeds() async {
         let t = SpeechTranscriber(locale: Locale(identifier: "en-US"))
         t.tokenFetcher = { _ in .soniox(apiKey: "fake-key") }
         t.start()
         try? await Task.sleep(nanoseconds: 300_000_000)
-        await MainActor.run { t.stop() }
+        t.stop()
         XCTAssertFalse(t.isRunning)
     }
 

@@ -35,6 +35,7 @@ describe("POST /v1/polish", () => {
     expect(payload.generationConfig.temperature).toBe(0);
     expect(payload.systemInstruction.parts[0].text).toContain("spoken self-corrections");
     expect(payload.systemInstruction.parts[0].text).toContain("Preserve language switches");
+    expect(payload.systemInstruction.parts[0].text).toContain("Fix clear grammatical transcription errors");
     expect(payload.systemInstruction.parts[0].text).not.toContain(text);
     expect(JSON.parse(payload.contents[0].parts[0].text)).toEqual({ transcript: text });
   });

@@ -15,6 +15,7 @@ protocol TranscriptionEngine: AnyObject {
 
 enum TranscriptionEvent {
     case textChanged
+    case utteranceEnded
     case finished          // engine ended on its own (endpoint, cap, task end)
     case failed            // unrecoverable error — caller may swap engines
     case capWarning        // 30 s before the per-take cap

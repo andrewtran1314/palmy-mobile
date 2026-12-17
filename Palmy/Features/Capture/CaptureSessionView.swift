@@ -438,20 +438,21 @@ struct CaptureSessionView: View {
                             .tabular()
                     }
                 }
-                // The transcript lands right in the composer: pre-take text
-                // (vm.composer, untouched while listening) + the live take.
-                TextField(String(localized: "Listening…"),
-                          text: liveComposerText, axis: .vertical)
-                    .font(PalmyFont.body)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .focused($fieldFocused)
-                    .lineLimit(1...4)
-                    .accessibilityLabel("Session composer")
-                    .accessibilityIdentifier("sessionComposer")
-                    // Typing (or tapping to place the caret) wins over the
-                    // mic: stop the take and keep the cleaned text.
-                    .simultaneousGesture(TapGesture().onEnded {
-                        stopListeningForTyping() })
+                Button(action: stopListeningForTyping) {
+                    transcriptText(settled: joinedComposerText(vm?.composer ?? "", liveTranscriber.finalText),
+                                   preview: liveTranscriber.previewText,
+                                   placeholder: String(localized: "Listening…"))
+                        .font(PalmyFont.body)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(4)
+                        .truncationMode(.head)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Edit transcript")
+                .accessibilityIdentifier(liveTranscriber.previewText.isEmpty
+                                         ? "captureLiveSettled" : "captureLivePreview")
             } else {
                 TextField(idleComposerPrompt, text: Binding(
                             get: { vm?.composer ?? "" },
@@ -672,9 +673,7 @@ struct CaptureSessionView: View {
 
     /// The live take: finalized text followed by the in-flight partial.
     private var liveTakeText: String {
-        let f = liveTranscriber.finalText
-        let u = liveTranscriber.unfinalText
-        return u.isEmpty ? f : (f.isEmpty ? u : f + " " + u)
+        liveTranscriber.transcript
     }
 
     /// base + live, with a single space between non-empty halves.
@@ -682,18 +681,6 @@ struct CaptureSessionView: View {
         if base.isEmpty { return live }
         if live.isEmpty { return base }
         return base + (base.hasSuffix(" ") || base.hasSuffix("\n") ? "" : " ") + live
-    }
-
-    /// While listening, the composer field shows the text that was already
-    /// in the box plus the live take — updated on every `textChanged`, no
-    /// animation, caret stays at the end.
-    private var liveComposerText: Binding<String> {
-        Binding(
-            get: { joinedComposerText(vm?.composer ?? "", liveTakeText) },
-            set: { newValue in
-                stopListeningForTyping()
-                vm?.composer = newValue
-            })
     }
 
     /// Tap on the transcript while listening: the mic yields to the keyboard —
@@ -744,7 +731,16 @@ struct CaptureSessionView: View {
         t.locale = .current
         // Soniox if the proxy mints a token, Apple silently otherwise.
         t.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
-        t.polishOperation = { text in try await env.polishSpeech(text) }
+        t.polishOperation = { [weak t] text in
+            #if DEBUG
+            if let fixture = ProcessInfo.processInfo.environment["PALMY_CAPTURE_PHRASE_FIXTURE"] {
+                try await Task.sleep(for: .milliseconds(400))
+                return fixture
+            }
+            #endif
+            guard t?.isFake == false else { return nil }
+            return try await env.polishSpeech(text)
+        }
         let repo = env.repo
         t.contextProvider = {
             let tags = (try? repo?.allTags(limit: 100).map(\.name)) ?? []

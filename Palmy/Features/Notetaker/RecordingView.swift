@@ -47,14 +47,14 @@ struct RecordingView: View {
             // cadence) and releases when the user scrolls up.
             LiveTranscriptView(
                 maxHeight: 200,
-                tick: recorder.viewState.segments.map(\.text).joined() + recorder.viewState.liveLine
+                tick: recorder.viewState.lines.map(\.segment.text).joined() + recorder.viewState.liveLine
             ) {
-                ForEach(Array(recorder.viewState.segments.enumerated()), id: \.offset) { i, seg in
-                    Text("\(MeetingTranscript.stamp(seg.seconds)) \(seg.text)")
+                ForEach(recorder.viewState.lines) { line in
+                    Text("\(MeetingTranscript.stamp(line.segment.seconds)) \(line.segment.text)")
                         .font(PalmyFont.body)
-                        .foregroundStyle(PalmyTheme.fg)
+                        .foregroundStyle(line.isTentative ? PalmyTheme.fgMuted : PalmyTheme.fg)
                         .accessibilityIdentifier("meetingLiveSegment")
-                        .id(i)
+                        .id(line.id)
                         .transition(reduceMotion ? .identity : .opacity)
                 }
                 if !recorder.viewState.liveLine.isEmpty {

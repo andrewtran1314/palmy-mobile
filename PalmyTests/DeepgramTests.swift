@@ -28,6 +28,14 @@ final class DeepgramTests: XCTestCase {
         XCTAssertEqual(f, "Xin chào mọi người."); XCTAssertEqual(u, "")
     }
 
+    func testSpeechFinalAndUtteranceEndSignalAnActualBoundary() {
+        XCTAssertFalse(DeepgramEngine.endsUtterance(msg(#"{"type":"Results","is_final":true,"speech_final":false}"#)))
+        XCTAssertFalse(DeepgramEngine.endsUtterance(msg(#"{"type":"Results","is_final":false,"speech_final":true}"#)))
+        XCTAssertTrue(DeepgramEngine.endsUtterance(msg(#"{"type":"Results","is_final":true,"speech_final":true}"#)))
+        XCTAssertTrue(DeepgramEngine.endsUtterance(msg(#"{"type":"UtteranceEnd","last_word_end":2.2}"#)))
+        XCTAssertFalse(DeepgramEngine.endsUtterance(msg(#"{"type":"UtteranceEnd","last_word_end":-1}"#)))
+    }
+
     func testNonResultsAndEmptyIgnored() {
         var f = "keep", u = "u"
         DeepgramEngine.applyResults(msg(#"{"type":"Metadata"}"#), final: &f, unfinal: &u)

@@ -4,9 +4,15 @@ import PalmyCore
 
 @Observable
 final class RecorderViewState {
+    struct Line: Identifiable {
+        let id: Int
+        let segment: MeetingSegment
+        let isTentative: Bool
+    }
+
     var level: Float = 0
     var levels: [Float] = Array(repeating: 0, count: 24)
-    var segments: [MeetingSegment] = []
+    var lines: [Line] = []
     var liveLine = ""
     var elapsed: TimeInterval = 0
 }
@@ -36,6 +42,9 @@ final class MeetingRecorder {
     @ObservationIgnored private var networkMode = MeetingNetworkMode()
     @ObservationIgnored private var segments: [MeetingSegment] = []
     @ObservationIgnored private let polisher = LiveSpeechPolisher()
+    @ObservationIgnored private var queuedPolish: [Int] = []
+    @ObservationIgnored private var pendingPolish: Set<Int> = []
+    @ObservationIgnored private var speechPause = SpeechPause()
     @ObservationIgnored private var liveLine = ""
     @ObservationIgnored private var levels = Array(repeating: Float(0), count: 24)
     let viewState = RecorderViewState()
@@ -171,6 +180,8 @@ final class MeetingRecorder {
         guard networkMode.deferred, !alreadyDeferred else { return }
         offlineHint = true
         MainActor.assumeIsolated { polisher.cancel() }
+        queuedPolish.removeAll()
+        pendingPolish.removeAll()
         tokenTask?.cancel()
         tokenTask = nil
         stopApple()
@@ -235,12 +246,14 @@ final class MeetingRecorder {
         stream.sending = phase == .recording
         stream.onResult = { [weak self, weak stream] result in
             guard let self, self.dgStream === stream else { return }
+            self.speechPause.markActivity(at: ProcessInfo.processInfo.systemUptime)
             if self.phase == .recording, !self.muted, result.isFinal || result.transcript != self.liveLine {
                 self.noteSpeechActivity()
             }
             if result.isFinal {
                 self.appendFinal(MeetingSegment(
-                    seconds: Int(self.timeMap.meetingSeconds(for: result.start)), text: result.transcript))
+                    seconds: Int(self.timeMap.meetingSeconds(for: result.start)), text: result.transcript),
+                    atBoundary: self.phase != .recording)
                 self.liveLine = ""
             } else if self.phase == .recording {
                 self.liveLine = result.transcript
@@ -249,7 +262,12 @@ final class MeetingRecorder {
         }
         stream.onSpeechStarted = { [weak self, weak stream] in
             guard let self, self.dgStream === stream, self.phase == .recording, !self.muted else { return }
+            self.speechPause.markActivity(at: ProcessInfo.processInfo.systemUptime)
             self.noteSpeechActivity()
+        }
+        stream.onUtteranceEnded = { [weak self, weak stream] in
+            guard let self, self.dgStream === stream else { return }
+            self.settleQueuedSegments()
         }
         stream.onFailure = { [weak self, weak stream] in
             guard let self, self.dgStream === stream else { return }
@@ -272,21 +290,37 @@ final class MeetingRecorder {
         liveLine = ""
     }
 
-    private func appendFinal(_ segment: MeetingSegment) {
+    private func appendFinal(_ segment: MeetingSegment, atBoundary: Bool = true) {
         let index = segments.count
         segments.append(segment)
         guard !networkMode.deferred else { return }
-        MainActor.assumeIsolated {
-            polisher.submit(segment.text, operation: polishOperation) { [weak self] polished in
-                guard let self else { return }
-                self.segments[index].text = polished
-                if self.visible { self.mirrorTranscript() }
+        queuedPolish.append(index)
+        if atBoundary { settleQueuedSegments() }
+    }
+
+    private func settleQueuedSegments() {
+        guard !queuedPolish.isEmpty else { return }
+        for index in queuedPolish {
+            let pending = MainActor.assumeIsolated {
+                polisher.submit(segments[index].text, operation: polishOperation, onSettled: { [weak self] in
+                    guard let self else { return }
+                    self.pendingPolish.remove(index)
+                    if self.visible { self.mirrorTranscript() }
+                }) { [weak self] polished in
+                    self?.segments[index].text = polished
+                }
             }
+            if pending { pendingPolish.insert(index) }
         }
+        queuedPolish.removeAll()
+        if visible { mirrorTranscript() }
     }
 
     private func mirrorTranscript() {
-        viewState.segments = segments.filter { !$0.text.isEmpty }
+        let tentative = pendingPolish.union(queuedPolish)
+        viewState.lines = segments.enumerated().compactMap { index, segment in
+            segment.text.isEmpty ? nil : .init(id: index, segment: segment, isTentative: tentative.contains(index))
+        }
         viewState.liveLine = liveLine
         viewState.elapsed = elapsed
     }
@@ -314,6 +348,9 @@ final class MeetingRecorder {
         guard phase == .recording else { return }
         elapsed = clock
         if visible { viewState.elapsed = elapsed }
+        if liveLine.isEmpty, speechPause.consumeIfQuiet(at: ProcessInfo.processInfo.systemUptime) {
+            settleQueuedSegments()
+        }
         if fakeWords != nil && !networkMode.deferred {
             fakeTick()
         } else {
@@ -371,6 +408,7 @@ final class MeetingRecorder {
         writer.stop()
         stopApple()
         dgStream?.sending = false
+        settleQueuedSegments()
         liveLine = ""
         level = 0
         phase = .paused
@@ -419,6 +457,7 @@ final class MeetingRecorder {
         bankClock()
         writer.stop()
         stopApple()
+        settleQueuedSegments()
         tokenTask?.cancel()
         tokenTask = nil
         tick?.invalidate(); tick = nil
@@ -433,7 +472,10 @@ final class MeetingRecorder {
     func finishStream() async {
         await dgStream?.finish()
         dgStream = nil
+        settleQueuedSegments()
         await polisher.finish(grace: .milliseconds(650))
+        pendingPolish.removeAll()
+        if visible { mirrorTranscript() }
     }
 
     func finalizeAudio() throws {

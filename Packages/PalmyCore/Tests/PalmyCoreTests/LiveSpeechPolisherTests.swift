@@ -3,6 +3,50 @@ import XCTest
 @testable import PalmyCore
 
 final class LiveSpeechPolisherTests: XCTestCase {
+    func testPauseWaitsForSilenceAndOnlyFiresOnce() {
+        var pause = SpeechPause()
+        XCTAssertFalse(pause.consumeIfQuiet(at: 0))
+        pause.markActivity(at: 3)
+        pause.markActivity(at: 3.9)
+        XCTAssertFalse(pause.consumeIfQuiet(at: 4.5))
+        XCTAssertTrue(pause.consumeIfQuiet(at: 5.1))
+        XCTAssertFalse(pause.consumeIfQuiet(at: 7))
+        pause.markActivity(at: 8)
+        XCTAssertTrue(pause.consumeIfQuiet(at: 9.2))
+    }
+
+    func testSettledPrefixNeverJumpsAheadOfPendingSpeech() throws {
+        var text = FinalSpeechText()
+        let one = try XCTUnwrap(text.update("xin chao"))
+        text.setPending(true, for: one.id)
+        let two = try XCTUnwrap(text.update("xin chao chuc mot ngay tot lanh"))
+        text.setPending(true, for: two.id)
+        XCTAssertEqual(text.settled, "")
+        XCTAssertEqual(text.preview, "xin chao chuc mot ngay tot lanh")
+
+        text.apply("Chúc một ngày tốt lành!", to: two.id)
+        text.setPending(false, for: two.id)
+        XCTAssertEqual(text.settled, "")
+        XCTAssertEqual(text.preview, "xin chao Chúc một ngày tốt lành!")
+
+        text.setPending(false, for: one.id)
+        XCTAssertEqual(text.settled, "xin chao Chúc một ngày tốt lành!")
+        XCTAssertEqual(text.preview, "")
+        XCTAssertEqual(text.raw, "xin chao chuc mot ngay tot lanh")
+    }
+
+    @MainActor
+    func testFailureStillSettlesAQueuedPhrase() async {
+        let polisher = LiveSpeechPolisher()
+        var didSettle = false
+        XCTAssertTrue(polisher.submit("xin chao", operation: { _ in throw URLError(.timedOut) },
+                                      onSettled: { didSettle = true }) { _ in
+            XCTFail("An unsuccessful request must not replace raw speech")
+        })
+        await polisher.finish(grace: .seconds(1))
+        XCTAssertTrue(didSettle)
+    }
+
     func testOutOfOrderResultsPreserveFinalizedOrderAndRawText() throws {
         var text = FinalSpeechText()
         let first = try XCTUnwrap(text.update("ừm thứ sáu, à nhầm thứ năm"))

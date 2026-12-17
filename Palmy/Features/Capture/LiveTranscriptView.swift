@@ -90,12 +90,22 @@ extension LiveTranscriptView where Content == Text {
          minHeight: CGFloat = 0, maxHeight: CGFloat = 200) {
         self.init(minHeight: minHeight, maxHeight: maxHeight,
                   tick: final + partial) {
-            if final.isEmpty && partial.isEmpty {
-                return Text(placeholder).font(font).foregroundStyle(PalmyTheme.fgMuted)
-            }
-            return Text(final).font(font).foregroundStyle(PalmyTheme.fg)
-                + Text(partial.isEmpty ? "" : (final.isEmpty ? partial : " " + partial))
-                    .font(font).foregroundStyle(PalmyTheme.fgMuted)
+            transcriptText(settled: final, preview: partial, placeholder: placeholder)
+                .font(font)
         }
     }
+}
+
+func transcriptText(settled: String, preview: String, placeholder: String) -> Text {
+    guard !settled.isEmpty || !preview.isEmpty else {
+        return Text(placeholder).foregroundStyle(PalmyTheme.fgMuted)
+    }
+    var text = AttributedString(settled)
+    text.foregroundColor = PalmyTheme.fg
+    if !preview.isEmpty {
+        var muted = AttributedString(settled.isEmpty || settled.last?.isWhitespace == true ? preview : " " + preview)
+        muted.foregroundColor = PalmyTheme.fgMuted
+        text.append(muted)
+    }
+    return Text(text)
 }

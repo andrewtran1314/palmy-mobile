@@ -11,17 +11,21 @@ public final class LiveSpeechPolisher {
 
     public nonisolated init() {}
 
+    @discardableResult
     public func submit(_ raw: String, operation: Operation?,
-                       replace: @escaping @MainActor (String) -> Void) {
+                       onSettled: (@MainActor () -> Void)? = nil,
+                       replace: @escaping @MainActor (String) -> Void) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let operation, !text.isEmpty, text.utf16.count <= 1_200, jobs.count < 3 else { return }
+        guard let operation, !text.isEmpty, text.utf16.count <= 1_200, jobs.count < 3 else { return false }
         let id = UUID()
         jobs[id] = Task { [weak self] in
-            defer { self?.jobs[id] = nil }
-            guard !Task.isCancelled, let polished = try? await operation(text),
-                  !Task.isCancelled else { return }
-            replace(polished)
+            let polished = await Self.result(text, timeout: .seconds(3), operation: operation)
+            self?.jobs[id] = nil
+            guard !Task.isCancelled else { return }
+            if let polished { replace(polished) }
+            onSettled?()
         }
+        return true
     }
 
     public func finish(grace: Duration) async {
@@ -37,7 +41,15 @@ public final class LiveSpeechPolisher {
     public static func formatCapture(_ raw: String, timeout: Duration = .seconds(4),
                                      operation: @escaping Operation) async -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.utf16.count <= 4_000, !Task.isCancelled else { return nil }
+        guard !text.isEmpty, text.utf16.count <= 4_000,
+              let formatted = await result(text, timeout: timeout, operation: operation) else { return nil }
+        let result = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? nil : result
+    }
+
+    private static func result(_ text: String, timeout: Duration,
+                               operation: @escaping Operation) async -> String? {
+        guard !Task.isCancelled else { return nil }
         let (results, continuation) = AsyncStream<String?>.makeStream(bufferingPolicy: .bufferingOldest(1))
         let request = Task { _ = continuation.yield(try? await operation(text)) }
         let deadline = Task {
@@ -52,14 +64,27 @@ public final class LiveSpeechPolisher {
         var iterator = results.makeAsyncIterator()
         guard let value = await iterator.next(), let formatted = value,
               !Task.isCancelled else { return nil }
-        let result = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
-        return result.isEmpty ? nil : result
+        return formatted
     }
 
     public func cancel() {
         generation = UUID()
         jobs.values.forEach { $0.cancel() }
         jobs.removeAll()
+    }
+}
+
+public struct SpeechPause {
+    private var lastActivity: TimeInterval?
+
+    public init() {}
+
+    public mutating func markActivity(at time: TimeInterval) { lastActivity = time }
+
+    public mutating func consumeIfQuiet(at time: TimeInterval) -> Bool {
+        guard let lastActivity, time - lastActivity >= 1.1 else { return false }
+        self.lastActivity = nil
+        return true
     }
 }
 
@@ -71,6 +96,13 @@ public struct FinalSpeechText {
         let id = UUID()
         let raw: String
         var polished: String?
+        var pending = false
+
+        var display: String {
+            guard let polished else { return raw }
+            guard !polished.isEmpty else { return "" }
+            return String(raw.prefix(while: \.isWhitespace)) + polished
+        }
     }
 
     private var fragments: [Fragment] = []
@@ -95,11 +127,23 @@ public struct FinalSpeechText {
         fragments[index].polished = polished
     }
 
-    public var text: String {
-        fragments.map { fragment in
-            guard let polished = fragment.polished else { return fragment.raw }
-            guard !polished.isEmpty else { return "" }
-            return String(fragment.raw.prefix(while: \.isWhitespace)) + polished
-        }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    public mutating func setPending(_ pending: Bool, for id: UUID) {
+        guard let index = fragments.firstIndex(where: { $0.id == id }) else { return }
+        fragments[index].pending = pending
+    }
+
+    public mutating func settleAll() {
+        for index in fragments.indices { fragments[index].pending = false }
+    }
+
+    public var text: String { render(fragments[...]) }
+    public var settled: String { render(fragments.prefix(while: { !$0.pending })) }
+    public var preview: String {
+        guard let index = fragments.firstIndex(where: \.pending) else { return "" }
+        return render(fragments[index...])
+    }
+
+    private func render(_ fragments: ArraySlice<Fragment>) -> String {
+        fragments.map(\.display).joined().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

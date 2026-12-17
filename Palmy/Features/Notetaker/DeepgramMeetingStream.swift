@@ -39,6 +39,7 @@ final class DeepgramMeetingStream {
     /// Called on main for every non-empty transcript result.
     var onResult: (Parsed) -> Void = { _ in }
     var onSpeechStarted: () -> Void = {}
+    var onUtteranceEnded: () -> Void = {}
     /// Terminal socket failure — the recorder decides what to do.
     var onFailure: () -> Void = {}
     /// False while paused/muted: buffers are dropped (not sent, not counted)
@@ -146,11 +147,14 @@ final class DeepgramMeetingStream {
                         let isFinal = msg["is_final"] as? Bool == true
                         DispatchQueue.main.async {
                             if let parsed { self.onResult(parsed) }
+                            if DeepgramEngine.endsUtterance(msg) { self.onUtteranceEnded() }
                             if isFinal {
                                 self.finishContinuation?.resume()
                                 self.finishContinuation = nil
                             }
                         }
+                    } else if DeepgramEngine.endsUtterance(msg) {
+                        DispatchQueue.main.async { self.onUtteranceEnded() }
                     }
                 }
                 self.receive()

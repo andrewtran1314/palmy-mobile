@@ -22,6 +22,9 @@
     "Couldn't refine your notes. Your original is unchanged." : {
       "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không thể chỉnh sửa ghi chú. Bản gốc vẫn được giữ nguyên." } } }
     },
+    "Edit transcript" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chỉnh sửa bản chép lời" } } }
+    },
     "Fix grammar" : {
       "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sửa ngữ pháp" } } }
     },

@@ -56,6 +56,10 @@ final class SonioxEngine: TranscriptionEngine {
     /// Parse one server message: tokens → appended final / replaced non-final.
     static func applyTokens(_ tokens: [[String: Any]],
                             final: inout String, unfinal: inout String) {
+        let tokens = tokens.filter { token in
+            let text = token["text"] as? String
+            return text != "<end>" && text != "<fin>"
+        }
         let finalPart = tokens
             .filter { ($0["is_final"] as? Bool) == true }
             .compactMap { $0["text"] as? String }
@@ -68,6 +72,12 @@ final class SonioxEngine: TranscriptionEngine {
             final = TranscriptStitcher.append(existing: final, segment: finalPart)
         }
         unfinal = unfinalPart
+    }
+
+    static func endsUtterance(_ tokens: [[String: Any]]) -> Bool {
+        tokens.contains {
+            ($0["is_final"] as? Bool == true) && ($0["text"] as? String == "<end>" || $0["text"] as? String == "<fin>")
+        }
     }
 
     /// Response body of GET the proxy's stt token endpoint.
@@ -108,6 +118,7 @@ final class SonioxEngine: TranscriptionEngine {
                         SonioxEngine.applyTokens(tokens, final: &f, unfinal: &u)
                         self.finalText = f; self.unfinalText = u
                         self.onEvent?(.textChanged)
+                        if Self.endsUtterance(tokens) { self.onEvent?(.utteranceEnded) }
                     }
                 }
                 if let data = str.data(using: .utf8),

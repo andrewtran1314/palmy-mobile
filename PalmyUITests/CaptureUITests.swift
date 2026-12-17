@@ -3,13 +3,17 @@ import XCTest
 /// v7 capture: session entry (mic tap, or -PalmyOpenType for typing); Save → toast; Undo removes.
 final class CaptureUITests: XCTestCase {
 
-    private func launchApp(extra: [String] = [], formattedTranscript: String? = nil) -> XCUIApplication {
+    private func launchApp(extra: [String] = [], formattedTranscript: String? = nil,
+                           formattedPhrase: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-PalmyNoOnboarding", "-PalmyTempStore",
                                "-PalmyNoPasteChip"] + extra
         if let formattedTranscript {
             app.launchEnvironment["PALMY_CAPTURE_FORMAT_FIXTURE"] = formattedTranscript
+        }
+        if let formattedPhrase {
+            app.launchEnvironment["PALMY_CAPTURE_PHRASE_FIXTURE"] = formattedPhrase
         }
         app.launch()
         return app
@@ -117,6 +121,45 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Dictate"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["sessionComposer"].value as? String, raw)
         XCTAssertTrue(app.buttons["sessionSave"].isEnabled)
+    }
+
+    func testMicSettlesAPhraseOnPauseAndKeepsListening() {
+        let app = launchApp(extra: ["-PalmyFakeTranscript",
+                                    "xin chao moi nguoi | chuc mot ngay tot lanh va hen gap lai vao ngay mai",
+                                    "-PalmyForceDark"], formattedPhrase: "Xin chào mọi người!")
+        XCTAssertTrue(app.buttons["Capture"].waitForExistence(timeout: 10))
+        app.buttons["Capture"].tap()
+        let talk = app.buttons["Tap to talk"]
+        XCTAssertTrue(talk.waitForExistence(timeout: 8))
+        talk.tap()
+
+        let preview = app.buttons["captureLivePreview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let previewShot = XCTAttachment(screenshot: app.screenshot())
+        previewShot.name = "capture-muted-phrase"
+        previewShot.lifetime = .keepAlways
+        add(previewShot)
+
+        let settled = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "captureLiveSettled", "Xin chào mọi người!"
+        )).firstMatch
+        XCTAssertTrue(settled.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Stop listening"].isHittable)
+        let settledShot = XCTAttachment(screenshot: app.screenshot())
+        settledShot.name = "capture-settled-phrase"
+        settledShot.lifetime = .keepAlways
+        add(settledShot)
+
+        XCTAssertTrue(preview.waitForExistence(timeout: 8), "new speech should open a new preview")
+        XCTAssertTrue(preview.label.contains("Xin chào mọi người!"))
+        preview.tap()
+        let editor = app.textFields["sessionComposer"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue((editor.value as? String)?.contains("Xin chào mọi người!") == true)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Stop listening"].exists)
+        editor.typeText(" edited")
+        XCTAssertTrue((editor.value as? String)?.contains("edited") == true)
     }
 
     /// × on a session attachment removes only that tile; removal stays
