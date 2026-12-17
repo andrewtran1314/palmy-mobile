@@ -268,16 +268,18 @@ const POLISH_CAP = 1_200;
 const ANON_IP_DAILY_AI = 30;
 
 async function polish(request: Request, deps: HandlerDeps): Promise<Response> {
-  const body = await readJson(request, 8_192);
+  const body = await readJson(request, 26_000);
   if (body instanceof Response) return body;
   const text = typeof body.text === "string" ? body.text.trim() : "";
+  const capture = body.mode === "capture";
+  if (body.mode !== undefined && !capture) return jsonError(400, "invalid_polish_mode");
   if (!text) return jsonError(400, "missing_text");
-  if (text.length > POLISH_CAP) return jsonError(400, "text_too_long");
+  if (text.length > (capture ? FORMAT_CAP : POLISH_CAP)) return jsonError(400, "text_too_long");
   if (!deps.env.GEMINI_API_KEY) return jsonError(503, "polish_not_configured");
   if (/^(?:(?:um|uh|erm|ừm|ờm)[\s,.…-]*)+$/iu.test(text)) {
     return Response.json({ text: "" });
   }
-  return Response.json({ text: await polishSpeech(deps.fetch, deps.env.GEMINI_API_KEY, text) });
+  return Response.json({ text: await polishSpeech(deps.fetch, deps.env.GEMINI_API_KEY, text, capture) });
 }
 
 async function extractOutput(body: Record<string, unknown>,

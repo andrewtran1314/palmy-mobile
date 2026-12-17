@@ -718,9 +718,9 @@ public final class AppEnvironment {
     }
 
     @MainActor
-    func polishSpeech(_ text: String) async throws -> String? {
+    func polishSpeech(_ text: String, forCapture: Bool = false) async throws -> String? {
         guard isOnline, !meetingConnectionConstrained else { return nil }
-        return try await extraction.polishSpeech(text)
+        return try await extraction.polishSpeech(text, forCapture: forCapture)
     }
 
     /// Arm `com.palmy.app.transcribe` while pending markers exist — the

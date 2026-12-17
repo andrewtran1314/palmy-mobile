@@ -102,15 +102,30 @@ final class V11UITests: XCTestCase {
     }
 
     func testMeetingSetup() throws {
-        let app = launch(extra: demo + ["-PalmyOpenSection", "notetaker"])
-        let newMeeting = app.buttons["newMeeting"]
-        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
-        newMeeting.tap()
-        XCTAssertTrue(app.textFields["meetingTitleField"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["startRecording"].isHittable)
-        sleep(1)
-        shoot("notetaker-setup-light.png")
-        app.terminate()
+        for appearance in ["Light", "Dark"] {
+            XCTContext.runActivity(named: appearance) { activity in
+                let app = launch(style: appearance, extra: demo + ["-PalmyOpenSection", "notetaker"])
+                let newMeeting = app.buttons["newMeeting"]
+                XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+                newMeeting.tap()
+                XCTAssertTrue(app.textFields["meetingTitleField"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.buttons["meetingSpeechLanguage"].isHittable)
+                XCTAssertTrue(app.staticTexts["Microphone"].isHittable)
+                XCTAssertTrue(app.staticTexts["Ask everyone before you record."].isHittable)
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(
+                    format: "label CONTAINS[c] %@", "This phone's audio")).firstMatch.exists)
+                let start = app.buttons["startRecording"]
+                XCTAssertTrue(start.isHittable)
+                XCTAssertGreaterThanOrEqual(start.frame.height, 44)
+
+                let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                shot.name = "notetaker-setup-\(appearance.lowercased())"
+                shot.lifetime = .keepAlways
+                activity.add(shot)
+                if appearance == "Light" { shoot("notetaker-setup-light.png") }
+                app.terminate()
+            }
+        }
     }
 
     func testRecordingAndLiveActivity() throws {

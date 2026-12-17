@@ -55,6 +55,9 @@
     "Suggest reminders" : {
       "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Gợi ý lời nhắc" } } }
     },
+    "Tidying transcript…" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang chỉnh lại bản chép lời…" } } }
+    },
     "Translate to app language" : {
       "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dịch sang ngôn ngữ ứng dụng" } } }
     },
@@ -1917,23 +1920,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chi tiêu cà phê tháng 11"
-          }
-        }
-      }
-    },
-    "coming soon" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "coming soon"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sắp có"
           }
         }
       }
@@ -7097,23 +7083,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tháng này"
-          }
-        }
-      }
-    },
-    "This phone's audio" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This phone's audio"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Âm thanh của điện thoại này"
           }
         }
       }

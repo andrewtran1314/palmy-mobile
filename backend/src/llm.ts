@@ -1,4 +1,4 @@
-import { OCR_PROMPT, POLISH_SYSTEM } from "./prompts";
+import { CAPTURE_POLISH_SYSTEM, OCR_PROMPT, POLISH_SYSTEM } from "./prompts";
 
 export class LLMError extends Error {
   constructor(
@@ -32,9 +32,9 @@ function isTimeout(e: unknown): boolean {
 }
 
 export async function polishSpeech(
-  fetchImpl: typeof fetch, apiKey: string, transcript: string
+  fetchImpl: typeof fetch, apiKey: string, transcript: string, capture = false,
 ): Promise<string> {
-  const signal = AbortSignal.timeout(2_000);
+  const signal = AbortSignal.timeout(capture ? 3_000 : 2_000);
   let reply: { candidates?: {
     finishReason?: string;
     content?: { parts?: { text?: string; thought?: boolean }[] };
@@ -47,9 +47,9 @@ export async function polishSpeech(
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal,
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: POLISH_SYSTEM }] },
+          systemInstruction: { parts: [{ text: capture ? CAPTURE_POLISH_SYSTEM : POLISH_SYSTEM }] },
           contents: [{ role: "user", parts: [{ text: JSON.stringify({ transcript }) }] }],
-          generationConfig: { temperature: 0, maxOutputTokens: 1024 },
+          generationConfig: { temperature: 0, maxOutputTokens: capture ? 4096 : 1024 },
         }),
       }
     );
@@ -71,7 +71,7 @@ export async function polishSpeech(
     : "";
   if (candidate?.finishReason !== "STOP" || !text || text.startsWith("```") ||
       text.length > Math.ceil(transcript.length * 1.25) + 8 ||
-      text.split("\n").length > transcript.split("\n").length) {
+      (!capture && text.split("\n").length > transcript.split("\n").length)) {
     throw new LLMError("invalid_polish_response", "invalid_json");
   }
   return text;

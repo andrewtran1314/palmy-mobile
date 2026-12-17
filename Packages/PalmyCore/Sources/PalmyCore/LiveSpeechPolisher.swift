@@ -34,6 +34,28 @@ public final class LiveSpeechPolisher {
         if generation == current { cancel() }
     }
 
+    public static func formatCapture(_ raw: String, timeout: Duration = .seconds(4),
+                                     operation: @escaping Operation) async -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf16.count <= 4_000, !Task.isCancelled else { return nil }
+        let (results, continuation) = AsyncStream<String?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let request = Task { _ = continuation.yield(try? await operation(text)) }
+        let deadline = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            continuation.yield(nil)
+        }
+        defer {
+            continuation.finish()
+            request.cancel()
+            deadline.cancel()
+        }
+        var iterator = results.makeAsyncIterator()
+        guard let value = await iterator.next(), let formatted = value,
+              !Task.isCancelled else { return nil }
+        let result = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? nil : result
+    }
+
     public func cancel() {
         generation = UUID()
         jobs.values.forEach { $0.cancel() }

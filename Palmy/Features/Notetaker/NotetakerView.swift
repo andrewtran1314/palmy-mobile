@@ -107,7 +107,7 @@ struct NotetakerView: View {
                 guard session.recorder == nil else { return }
                 session.begin(title: title, language: language)
             }
-            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large])
+            .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(360), .large])
             .presentationDragIndicator(.visible)
         }
         // Closing the sheet ends the conversation — nothing kept in memory.

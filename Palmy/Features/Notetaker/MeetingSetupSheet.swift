@@ -2,7 +2,6 @@ import PalmyCore
 import SwiftUI
 import UIKit
 
-/// Pre-record sheet: editable title, audio source, the consent line, Start.
 struct MeetingSetupSheet: View {
     let defaultTitle: String
     let onStart: (String, MeetingSpeechLanguage) -> Void
@@ -54,13 +53,14 @@ struct MeetingSetupSheet: View {
                 }
                 .accessibilityIdentifier("meetingSpeechLanguage")
 
-                VStack(spacing: 0) {
-                    row(PalmyIcon(.mic, size: 20), title: "Microphone")
-                    Divider().padding(.leading, 44)
-                    row(PalmyIcon(.soundwave, size: 20, tint: PalmyTheme.fgMuted),
-                        title: "This phone's audio", subtitle: "coming soon")
-                        .foregroundStyle(PalmyTheme.fgMuted)
+                HStack(spacing: PalmyTheme.Spacing.md) {
+                    PalmyIcon(.mic, size: 20).accessibilityHidden(true)
+                    Text("Microphone").font(PalmyFont.body)
                 }
+                .foregroundStyle(PalmyTheme.fg)
+                .padding(.horizontal, PalmyTheme.Spacing.md)
+                .padding(.vertical, PalmyTheme.Spacing.sm)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
 
                 Text("Ask everyone before you record.")
@@ -88,23 +88,6 @@ struct MeetingSetupSheet: View {
         .background(PalmyTheme.bg)
         .dismissKeyboardOnTap()
         .onAppear { title = defaultTitle }
-    }
-
-    private func row(_ icon: PalmyIcon, title: LocalizedStringKey,
-                     subtitle: LocalizedStringKey? = nil) -> some View {
-        HStack(spacing: PalmyTheme.Spacing.md) {
-            icon
-            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
-                Text(title).font(PalmyFont.body)
-                if let subtitle {
-                    Text(subtitle).font(PalmyFont.footnote)
-                }
-            }
-        }
-        .padding(.horizontal, PalmyTheme.Spacing.md)
-        .padding(.vertical, PalmyTheme.Spacing.sm)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 

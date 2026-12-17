@@ -37,6 +37,7 @@ struct CaptureSessionView: View {
     @State private var vm: SessionVM?
     @State private var transcriber = SpeechTranscriber()
     @State private var settlingSpeech: Task<Void, Never>?
+    @State private var isSaving = false
     @State private var confirmDiscard = false
     @State private var showScanner = false
     @State private var showFileImporter = false
@@ -142,9 +143,8 @@ struct CaptureSessionView: View {
             }
         }
         .onChange(of: liveTranscriber.isRunning) { _, running in
-            // Stream finished (fake) or a hold released → tidy the take.
             if !running, vm?.listening == true, settlingSpeech == nil {
-                finishListening()
+                settleListening()
             }
         }
         .onAppear { start() }
@@ -429,12 +429,14 @@ struct CaptureSessionView: View {
     @ViewBuilder private var composer: some View {
         HStack(spacing: 10) {
             if vm?.listening == true {
-                waveform
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(timerText)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .tabular()
+                if settlingSpeech == nil {
+                    waveform
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(timerText)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
                 }
                 // The transcript lands right in the composer: pre-take text
                 // (vm.composer, untouched while listening) + the live take.
@@ -487,6 +489,7 @@ struct CaptureSessionView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(vm?.listening == true
                                 ? "Stop listening" : "Dictate")
+            .disabled(settlingSpeech != nil || isSaving)
         }
         .padding(.leading, 16)
         .padding(.trailing, 6)
@@ -495,7 +498,14 @@ struct CaptureSessionView: View {
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .padding(.bottom, micDenied || liveTranscriber.capWarning ? 4 : 8)
-        if liveTranscriber.capWarning {
+        if settlingSpeech != nil {
+            Text("Tidying transcript…")
+                .font(PalmyFont.footnote)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.bottom, PalmyTheme.Spacing.xs)
+                .accessibilityIdentifier("captureTranscriptFormatting")
+        } else if liveTranscriber.capWarning {
             Text("Wrapping up in 30 s — finishing this take.")
                 .font(.system(size: 13))
                 .foregroundStyle(PalmyTheme.fgMuted)
@@ -563,10 +573,16 @@ struct CaptureSessionView: View {
     }
 
     private var saveButton: some View {
-        Button {
+        let canSave = !isSaving && vm?.hasContent == true
+        return Button {
+            guard !isSaving, let vm else { return }
+            isSaving = true
             Task {
-                guard let vm else { return }
-                commitListeningNow()
+                defer { isSaving = false }
+                settleListening()
+                let pending = settlingSpeech
+                await pending?.value
+                guard pending?.isCancelled != true else { return }
                 if let result = await vm.save(using: coordinator
                                               ?? CaptureCoordinator(env: env)) {
                     dismiss()
@@ -581,8 +597,8 @@ struct CaptureSessionView: View {
                 .background(PalmyTheme.accent,
                             in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
         }
-        .disabled(!(vm?.hasContent ?? false))
-        .opacity((vm?.hasContent ?? false) ? 1 : 0.45)
+        .disabled(!canSave)
+        .opacity(canSave ? 1 : 0.45)
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .padding(.bottom, 12)
         .accessibilityIdentifier("sessionSave")
@@ -632,14 +648,7 @@ struct CaptureSessionView: View {
     private func micTapped() {
         guard let vm else { return }
         if vm.listening {
-            guard settlingSpeech == nil else { return }
-            settlingSpeech = Task { @MainActor in
-                liveTranscriber.stop(allowPolishCompletion: true)
-                await liveTranscriber.finishPolishing()
-                guard !Task.isCancelled else { return }
-                if vm.listening { finishListening() }
-                settlingSpeech = nil
-            }
+            settleListening()
             return
         }
         if env.speechPermissionsGranted || liveTranscriber.isFake {
@@ -702,6 +711,31 @@ struct CaptureSessionView: View {
         if vm?.listening == true { finishListening() }
     }
 
+    private func settleListening() {
+        guard vm?.listening == true, settlingSpeech == nil else { return }
+        liveTranscriber.stop(allowPolishCompletion: true)
+        let raw = liveTranscriber.rawTranscript
+        settlingSpeech = Task { @MainActor in
+            let formatted = await LiveSpeechPolisher.formatCapture(raw) { text in
+                #if DEBUG
+                if let fixture = ProcessInfo.processInfo.environment["PALMY_CAPTURE_FORMAT_FIXTURE"] {
+                    try await Task.sleep(for: .milliseconds(350))
+                    return fixture
+                }
+                if ProcessInfo.processInfo.arguments.contains("-PalmyFailCaptureFormat") {
+                    throw URLError(.timedOut)
+                }
+                #endif
+                guard !liveTranscriber.isFake else { return nil }
+                return try await env.polishSpeech(text, forCapture: true)
+            }
+            guard !Task.isCancelled else { return }
+            finishListening(formatted: formatted)
+            liveTranscriber.stop()
+            settlingSpeech = nil
+        }
+    }
+
     private func startListening() {
         vm?.listening = true
         vm?.entrySource = .voice
@@ -729,15 +763,14 @@ struct CaptureSessionView: View {
         if !t.isRunning { t.start() }
     }
 
-    /// Commit the current transcript to the composer without waiting for polish.
-    private func finishListening() {
+    private func finishListening(formatted: String? = nil) {
         guard let vm else { return }
         vm.listening = false
         listenStart = nil
         let raw = liveTranscriber.rawTranscript
         guard !raw.isEmpty else { return }
         vm.voiceSeconds += liveTranscriber.recordedSeconds
-        let cleaned = liveTranscriber.transcript
+        let cleaned = formatted ?? liveTranscriber.transcript
         if cleaned != raw { vm.rawVoiceText = raw }
         // The take replaces itself in place — typed text stays in front.
         let final = joinedComposerText(vm.composer, cleaned)
@@ -751,10 +784,15 @@ struct CaptureSessionView: View {
     }
 
     private func requestClose() {
-        if vm?.hasContent == true { confirmDiscard = true } else { close() }
+        if vm?.hasContent == true || (vm?.listening == true && !liveTakeText.isEmpty) {
+            confirmDiscard = true
+        } else {
+            close()
+        }
     }
 
     private func close() {
+        settlingSpeech?.cancel()
         liveTranscriber.stop()
         dismiss()
         onDismiss()
@@ -932,7 +970,7 @@ final class SessionVM {
                 return
             }
             if let d = try? await self.env.extraction.parseReminder(
-                text, now: self.env.now(), timeZone: .current) {
+                text, now: self.env.now(), timeZone: .current), !Task.isCancelled {
                 self.draft = d
                 if d.fireAt != nil { self.editedFire = d.fireAt }
             }

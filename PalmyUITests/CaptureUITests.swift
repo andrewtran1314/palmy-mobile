@@ -3,11 +3,14 @@ import XCTest
 /// v7 capture: session entry (mic tap, or -PalmyOpenType for typing); Save → toast; Undo removes.
 final class CaptureUITests: XCTestCase {
 
-    private func launchApp(extra: [String] = []) -> XCUIApplication {
+    private func launchApp(extra: [String] = [], formattedTranscript: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-PalmyNoOnboarding", "-PalmyTempStore",
                                "-PalmyNoPasteChip"] + extra
+        if let formattedTranscript {
+            app.launchEnvironment["PALMY_CAPTURE_FORMAT_FIXTURE"] = formattedTranscript
+        }
         app.launch()
         return app
     }
@@ -81,6 +84,39 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts
             .matching(NSPredicate(format: "label CONTAINS 'Saved'"))
             .firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testMicAutomaticallyFormatsVietnameseInComposer() {
+        let formatted = "Tôi sẽ gửi báo cáo sáng mai.\n\nReview sprint."
+        let app = launchApp(extra: ["-PalmyFakeTranscript", "toi se gui bao cao sang mai review sprint",
+                                    "-PalmyForceDark"], formattedTranscript: formatted)
+        XCTAssertTrue(app.buttons["Capture"].waitForExistence(timeout: 10))
+        app.buttons["Capture"].tap()
+        XCTAssertTrue(app.buttons["Tap to talk"].waitForExistence(timeout: 8))
+        app.buttons["Tap to talk"].tap()
+        let composer = app.textFields["sessionComposer"]
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", formatted),
+                                                 object: composer)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+        XCTAssertFalse(app.staticTexts["captureTranscriptFormatting"].exists)
+        XCTAssertFalse(app.buttons["Refine with AI"].exists)
+        XCTAssertTrue(app.buttons["sessionSave"].isEnabled)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "capture-mic-auto-format"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testMicKeepsRawTranscriptIfAutomaticFormattingFails() {
+        let raw = "toi se gui bao cao"
+        let app = launchApp(extra: ["-PalmyFakeTranscript", raw, "-PalmyFailCaptureFormat"])
+        XCTAssertTrue(app.buttons["Capture"].waitForExistence(timeout: 10))
+        app.buttons["Capture"].tap()
+        XCTAssertTrue(app.buttons["Tap to talk"].waitForExistence(timeout: 8))
+        app.buttons["Tap to talk"].tap()
+        XCTAssertTrue(app.buttons["Dictate"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["sessionComposer"].value as? String, raw)
+        XCTAssertTrue(app.buttons["sessionSave"].isEnabled)
     }
 
     /// × on a session attachment removes only that tile; removal stays

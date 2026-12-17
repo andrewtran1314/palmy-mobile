@@ -214,11 +214,13 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
     }
 
-    public func polishSpeech(_ text: String) async throws -> String {
+    public func polishSpeech(_ text: String, forCapture: Bool = false) async throws -> String {
         struct Reply: Decodable { let text: String }
+        let body = forCapture ? ["text": text, "mode": "capture"] : ["text": text]
         let data = try await requestData(
-            "/v1/polish", method: "POST", rawBody: JSONEncoder().encode(["text": text]),
-            headers: ["Content-Type": "application/json"], transport: Self.speechPolishSession)
+            "/v1/polish", method: "POST", rawBody: JSONEncoder().encode(body),
+            headers: ["Content-Type": "application/json"],
+            transport: forCapture ? Self.capturePolishSession : Self.speechPolishSession)
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
             throw ProviderError.invalidResponse
         }
@@ -606,13 +608,16 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         return URLSession(configuration: c)
     }()
 
-    private static let speechPolishSession: URLSession = {
+    private static let speechPolishSession = makePolishSession(timeout: 2.5)
+    private static let capturePolishSession = makePolishSession(timeout: 3.5)
+
+    private static func makePolishSession(timeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 2.5
-        config.timeoutIntervalForResource = 2.5
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
         config.allowsConstrainedNetworkAccess = false
         return URLSession(configuration: config)
-    }()
+    }
 
     private func makeRequest(_ path: String, method: String,
                              rawBody: Data?,

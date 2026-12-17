@@ -84,4 +84,46 @@ final class LiveSpeechPolisherTests: XCTestCase {
         await polisher.finish(grace: .milliseconds(250))
         XCTAssertEqual(Set(calls), ["one", "two", "three"])
     }
+
+    @MainActor
+    func testCaptureFormatsTheCompleteTakeAndPreservesParagraphBreaks() async {
+        let raw = "toi se gui bao cao sang mai review sprint"
+        let result = await LiveSpeechPolisher.formatCapture(" \(raw) ") { text in
+            XCTAssertEqual(text, raw)
+            return "  Tôi sẽ gửi báo cáo sáng mai.\n\nReview sprint.\n"
+        }
+        XCTAssertEqual(result, "Tôi sẽ gửi báo cáo sáng mai.\n\nReview sprint.")
+    }
+
+    @MainActor
+    func testCaptureReturnsNilOnFailureEmptyOutputOrCancellation() async {
+        let offline = await LiveSpeechPolisher.formatCapture("hello") { _ in nil }
+        let failed = await LiveSpeechPolisher.formatCapture("hello") { _ in
+            throw URLError(.networkConnectionLost)
+        }
+        let empty = await LiveSpeechPolisher.formatCapture("hello") { _ in " \n " }
+        let cancelled = Task {
+            await LiveSpeechPolisher.formatCapture("hello") { _ in
+                XCTFail("cancelled request should not run")
+                return "Hello."
+            }
+        }
+        cancelled.cancel()
+        let cancelledValue = await cancelled.value
+        XCTAssertNil(offline)
+        XCTAssertNil(failed)
+        XCTAssertNil(empty)
+        XCTAssertNil(cancelledValue)
+    }
+
+    @MainActor
+    func testCaptureDeadlineDoesNotWaitForAnUncooperativeFormatter() async {
+        var resume: CheckedContinuation<String, Never>?
+        let result = await LiveSpeechPolisher.formatCapture("hello", timeout: .milliseconds(80)) { _ in
+            await withCheckedContinuation { resume = $0 }
+        }
+        XCTAssertNil(result)
+        XCTAssertNotNil(resume)
+        resume?.resume(returning: "Hello.")
+    }
 }

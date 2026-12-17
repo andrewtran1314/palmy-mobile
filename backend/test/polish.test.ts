@@ -34,6 +34,7 @@ describe("POST /v1/polish", () => {
     const payload = JSON.parse(String(options?.body));
     expect(payload.generationConfig.temperature).toBe(0);
     expect(payload.systemInstruction.parts[0].text).toContain("spoken self-corrections");
+    expect(payload.systemInstruction.parts[0].text).toContain("Preserve language switches");
     expect(payload.systemInstruction.parts[0].text).not.toContain(text);
     expect(JSON.parse(payload.contents[0].parts[0].text)).toEqual({ transcript: text });
   });
@@ -51,9 +52,35 @@ describe("POST /v1/polish", () => {
     const h = handler(fetch);
     expect((await h.fetch(post({ text: " " }))).status).toBe(400);
     expect((await h.fetch(post({ text: "x".repeat(1201) }))).status).toBe(400);
-    expect((await h.fetch(post({ text: "x".repeat(8192) }))).status).toBe(413);
+    expect((await h.fetch(post({ text: "x".repeat(26_000) }))).status).toBe(413);
     expect(await (await h.fetch(post({ text: "ừm… uh" }))).json()).toEqual({ text: "" });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("uses language-aware whole-take editing and allows automatic formatting only in Capture mode", async () => {
+    const text = "toi se gui bao cao sang mai danh sach hai muc duyet ngan sach va review sprint";
+    const result = "Tôi sẽ gửi báo cáo sáng mai. Danh sách hai mục:\n- Duyệt ngân sách.\n- Review sprint.";
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(result));
+    const h = handler(fetch);
+    const response = await h.fetch(post({ text, mode: "capture", uiLocale: "en-US" }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ text: result });
+    const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(payload.systemInstruction.parts[0].text).toContain("phonetic approximations");
+    expect(payload.systemInstruction.parts[0].text).toContain("Restore Vietnamese diacritics");
+    expect(payload.systemInstruction.parts[0].text).toContain("readable sentences and paragraphs");
+    expect(JSON.parse(payload.contents[0].parts[0].text)).toEqual({ transcript: text });
+    expect((await h.fetch(post({ text }))).status).toBe(502);
+  });
+
+  it("keeps Capture formatting bounded and rejects unrecognized modes", async () => {
+    const text = "abc ".repeat(1_000).trimEnd();
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(text));
+    const h = handler(fetch);
+    expect((await h.fetch(post({ text, mode: "capture" }))).status).toBe(200);
+    expect((await h.fetch(post({ text: `${text}!!`, mode: "capture" }))).status).toBe(400);
+    expect((await h.fetch(post({ text: "hello", mode: "translate" }))).status).toBe(400);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed when unconfigured, Gemini fails, or output is unsafe to substitute", async () => {
