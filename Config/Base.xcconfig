@@ -5,11 +5,11 @@ PALMY_PROXY_URL = http:/$()/localhost:8787
 PALMY_CLIENT_KEY =
 PALMY_GOOGLE_CLIENT_ID = 199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n.apps.googleusercontent.com
 PALMY_GOOGLE_SCHEME = com.googleusercontent.apps.199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n
-// RevenueCat keys (not secrets). RELEASE key is the public appl_… key —
-// empty for now, purchases off. DEBUG key is the Test Store test_… key;
+// RevenueCat keys (not secrets). RELEASE key is the public appl_… key.
+// DEBUG key is the Test Store test_… key;
 // it must NEVER reach a Release build (the SDK hard-crashes on it) —
 // keep it in the Debug-only LocalDebug.xcconfig.
-PALMY_REVENUECAT_KEY =
+PALMY_REVENUECAT_KEY = appl_NvydjnMjoMnAQElfAHOibijUfhK
 PALMY_REVENUECAT_KEY_DEBUG =
 // Entitlement identifier in RevenueCat ("Pro" in the onboarding wizard).
 PALMY_RC_ENTITLEMENT = pro
