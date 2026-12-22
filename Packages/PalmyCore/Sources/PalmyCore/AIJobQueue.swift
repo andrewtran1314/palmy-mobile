@@ -74,7 +74,24 @@ public actor AIJobQueue {
         }
     }
 
+    /// A `.running` job this old is dead — the app was killed or its task
+    /// cancelled mid-extraction. Live jobs stay well under this.
+    public static let runningStaleAfter: TimeInterval = 600
+
     public func drain() async {
+        // Requeue stale `.running` rows — drain() only picks `.queued`, so
+        // without this a killed mid-run job stays "live" forever and the
+        // item shows "Reading…" permanently.
+        let staleBefore = now().addingTimeInterval(-Self.runningStaleAfter)
+        try? await repo.db.queue.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE aiJob SET state = ?, nextAttemptAt = ?, updatedAt = ?
+                    WHERE state = ? AND updatedAt < ? AND deletedAt IS NULL
+                    """,
+                arguments: [AIJobState.queued.rawValue, now(), now(),
+                            AIJobState.running.rawValue, staleBefore])
+        }
         let jobs: [AIJob]
         do {
             jobs = try await repo.db.queue.read { db in

@@ -192,6 +192,11 @@ final class TodayViewModel {
             }
             if job.lastError == "rateLimited" { return .rateLimited }
             if job.lastError == "offline" || !isOnline() { return .waitingConnection }
+            // Deferred well past now (daily cap / long backoff) — say when
+            // it resumes instead of pretending to read.
+            if job.nextAttemptAt.timeIntervalSince(now()) > 3600 {
+                return .waitingQuota(job.nextAttemptAt)
+            }
         }
         return .reading
     }
@@ -362,7 +367,13 @@ final class TodayViewModel {
         case .processing, .captured:
             let hasSummary = !item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let job = jobsByItem[item.id]
-            let jobLive = job?.state == .queued || job?.state == .running
+            // A `.running` job older than the stale threshold is dead — the
+            // queue requeues it on the next drain; don't keep "reading" meanwhile.
+            var runningLive = false
+            if let job, job.state == .running {
+                runningLive = job.updatedAt > now().addingTimeInterval(-AIJobQueue.runningStaleAfter)
+            }
+            let jobLive = job?.state == .queued || runningLive
             if hasSummary && !jobLive { return .ready }
             return .processing
         case .needsReview: return .needsReview
