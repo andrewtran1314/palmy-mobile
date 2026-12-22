@@ -17,7 +17,7 @@ struct AccountView: View {
             ScrollView {
                 VStack(spacing: PalmyTheme.Spacing.lg) {
                     header
-                    usageCard
+                    if !env.isPro { usageCard }
                     if !env.isPro { upgradeButton }
                     syncRow
                     bottomGroup

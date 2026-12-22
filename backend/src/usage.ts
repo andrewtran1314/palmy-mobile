@@ -1,10 +1,10 @@
 /// Weekly usage + plan enforcement. Limits live here, in one module:
-/// free is the real cap; pro is a hidden fair-use cap.
+/// free is the real cap; pro is a high fair-use backstop — effectively unlimited, meters hidden on Pro.
 import { jsonError } from "./auth";
 
 export const PLAN_LIMITS = {
   free: { ai: 50, voiceWords: 1500, voiceSeconds: 1800 },
-  pro: { ai: 1000, voiceWords: 200000, voiceSeconds: 72000 },
+  pro: { ai: 10000, voiceWords: 2000000, voiceSeconds: 720000 },
 } as const;
 
 /// Not-signed-in subjects get a small weekly AI allowance — device tokens
