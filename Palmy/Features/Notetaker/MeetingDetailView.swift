@@ -1219,6 +1219,13 @@ struct MeetingDetailView: View {
                     }
                     ForEach(filteredTranscript, id: \.offset) { row in
                         VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
+                            if let speaker = row.speaker,
+                               speaker != previousSpeaker(before: row.offset) {
+                                Text("Speaker \(speaker)")
+                                    .font(PalmyFont.caption.weight(.semibold))
+                                    .foregroundStyle(PalmyTheme.fgMuted)
+                                    .padding(.top, 4)
+                            }
                             if let seconds = row.seconds {
                                 Text(MeetingTranscript.stamp(seconds))
                                     .font(PalmyFont.caption.monospacedDigit())
@@ -1491,16 +1498,24 @@ struct MeetingDetailView: View {
     }
 
     /// Raw transcript lines with parsed [mm:ss] offsets so citations can
-    /// scroll to and highlight the right utterance.
-    private var transcriptLines: [(offset: Int, seconds: Int?, text: String)] {
+    /// scroll to and highlight the right utterance. `Speaker N:` markers
+    /// come back as `speaker` and are stripped from the displayed text.
+    private var transcriptLines: [(offset: Int, seconds: Int?, text: String, speaker: Int?)] {
         (item?.rawText ?? "").split(separator: "\n").enumerated().map { i, l in
             let s = String(l)
             let parsed = MeetingRetrieval.parseLine(s)
-            return (i, parsed?.seconds, parsed?.text ?? s)
+            let marked = parsed.flatMap { MeetingTranscript.speakerLabel(in: $0.text) }
+            return (i, parsed?.seconds, marked?.text ?? parsed?.text ?? s, marked?.ordinal)
         }
     }
 
-    private var filteredTranscript: [(offset: Int, seconds: Int?, text: String)] {
+    /// Speaker of the transcript row right before `offset` — used to tag
+    /// only the first line of each speaker run.
+    private func previousSpeaker(before offset: Int) -> Int? {
+        transcriptLines.last { $0.offset < offset }?.speaker
+    }
+
+    private var filteredTranscript: [(offset: Int, seconds: Int?, text: String, speaker: Int?)] {
         let lines = transcriptLines
         let q = transcriptSearch.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return lines }

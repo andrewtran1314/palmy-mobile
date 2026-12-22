@@ -14,6 +14,8 @@ final class RecorderViewState {
     var levels: [Float] = Array(repeating: 0, count: 24)
     var lines: [Line] = []
     var liveLine = ""
+    /// Speaker id of the current dimmed line (nil = undetermined).
+    var liveSpeaker: Int?
     var elapsed: TimeInterval = 0
 }
 
@@ -53,6 +55,8 @@ final class MeetingRecorder {
     /// Holds back radical interim rewrites (e.g. a provider briefly flipping
     /// languages) so the dimmed line never visibly erases good text.
     @ObservationIgnored private var lineStabilizer = LiveLineStabilizer()
+    /// Speaker of the current dimmed hypothesis (nil when not diarized yet).
+    @ObservationIgnored private var liveSpeaker: Int?
     @ObservationIgnored private var levels = Array(repeating: Float(0), count: 24)
     let viewState = RecorderViewState()
 
@@ -281,12 +285,15 @@ final class MeetingRecorder {
             if result.isFinal {
                 let seconds = Int(self.timeMap.meetingSeconds(for: result.start))
                 let range = self.timeMap.stitchRange(start: result.speechStart, end: result.speechEnd)
-                self.appendFinal(.init(segment: MeetingSegment(seconds: seconds, text: result.transcript),
+                self.appendFinal(.init(segment: MeetingSegment(seconds: seconds,
+                                                               text: result.transcript,
+                                                               speaker: result.speaker),
                                        start: range?.lowerBound, end: range?.upperBound,
                                        speaker: result.speaker, mixedSpeakers: result.mixedSpeakers),
                                  atBoundary: self.phase != .recording)
                 self.liveLine = ""
             } else if self.phase == .recording {
+                self.liveSpeaker = result.speaker
                 self.liveLine = self.lineStabilizer.update(result.transcript)
             }
             if self.visible { self.mirrorTranscript() }
@@ -349,6 +356,13 @@ final class MeetingRecorder {
     }
 
     private func appendFinal(_ utterance: LiveMeetingTranscript.Utterance, atBoundary: Bool = true) {
+        var utterance = utterance
+        if utterance.segment.speaker == nil, let speaker = utterance.speaker {
+            utterance = .init(segment: .init(seconds: utterance.segment.seconds,
+                                             text: utterance.segment.text, speaker: speaker),
+                              start: utterance.start, end: utterance.end,
+                              speaker: utterance.speaker, mixedSpeakers: utterance.mixedSpeakers)
+        }
         let id = appendTranscript(utterance)
         guard !networkMode.deferred else { return }
         if queuedPolish.count + readyPolish.count < 3 { queuedPolish.append(id) }
@@ -404,6 +418,7 @@ final class MeetingRecorder {
             .init(id: line.id, segment: line.segment, isTentative: tentative.contains(line.id))
         }
         viewState.liveLine = liveLine
+        viewState.liveSpeaker = liveLine.isEmpty ? nil : liveSpeaker
         viewState.elapsed = elapsed
     }
 

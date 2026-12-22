@@ -5,29 +5,65 @@ public struct MeetingSegment: Equatable, Sendable, Codable {
     /// Start offset inside the recording, seconds.
     public var seconds: Int
     public var text: String
+    /// Diarized speaker id from the STT stream (0-based, opaque). nil when
+    /// the transcript path has no diarization (offline, Apple fallback).
+    public var speaker: Int?
 
-    public init(seconds: Int, text: String) {
-        self.seconds = seconds; self.text = text
+    public init(seconds: Int, text: String, speaker: Int? = nil) {
+        self.seconds = seconds; self.text = text; self.speaker = speaker
     }
 }
 
-/// Transcript formatting: `[mm:ss] text` per segment.
+/// Transcript formatting: `[mm:ss] text` per segment, or
+/// `[mm:ss] Speaker N: text` once the meeting actually has 2+ speakers.
 public enum MeetingTranscript {
     public static func stamp(_ seconds: Int) -> String {
         String(format: "[%d:%02d]", max(0, seconds) / 60, max(0, seconds) % 60)
     }
 
+    /// Distinct speaker ids → stable 1-based ordinals by first appearance —
+    /// "Speaker 1" is whoever spoke first. Empty under 2 speakers: a solo
+    /// recording gets no labels at all.
+    public static func speakerOrdinals(_ speakers: [Int?]) -> [Int: Int] {
+        var order: [Int] = []
+        var seen = Set<Int>()
+        for s in speakers.compactMap({ $0 }) where !seen.contains(s) {
+            seen.insert(s); order.append(s)
+        }
+        guard order.count > 1 else { return [:] }
+        return Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0 + 1) })
+    }
+
+    /// Display ordinal for one stored marker (`Speaker N:` → N), plus the
+    /// line text with the marker stripped.
+    public static func speakerLabel(in text: String) -> (ordinal: Int, text: String)? {
+        guard text.hasPrefix("Speaker ") else { return nil }
+        let rest = text.dropFirst("Speaker ".count)
+        guard let colon = rest.firstIndex(of: ":") else { return nil }
+        let digits = rest[..<colon]
+        guard !digits.isEmpty, digits.allSatisfy(\.isNumber), let n = Int(digits) else { return nil }
+        return (n, String(text[text.index(after: colon)...])
+            .trimmingCharacters(in: .whitespaces))
+    }
+
     public static func render(_ segments: [MeetingSegment]) -> String {
-        segments
-            .map { "\(stamp($0.seconds)) \($0.text)" }
-            .joined(separator: "\n")
+        let ordinals = speakerOrdinals(segments.map(\.speaker))
+        return segments.map { seg in
+            let label = seg.speaker.flatMap { ordinals[$0] }
+                .map { " Speaker \($0):" } ?? ""
+            return "\(stamp(seg.seconds))\(label) \(seg.text)"
+        }.joined(separator: "\n")
     }
 
     /// `[mm:ss]` lines back into segments — the inverse of `render`.
+    /// `Speaker N:` markers come back out as `speaker` ids (dense, 1-based).
     public static func segments(from rawText: String) -> [MeetingSegment] {
         rawText.split(separator: "\n").compactMap {
-            MeetingRetrieval.parseLine(String($0))
-                .map { MeetingSegment(seconds: $0.seconds, text: $0.text) }
+            guard let parsed = MeetingRetrieval.parseLine(String($0)) else { return nil }
+            let marked = speakerLabel(in: parsed.text)
+            return MeetingSegment(seconds: parsed.seconds,
+                                  text: marked?.text ?? parsed.text,
+                                  speaker: marked?.ordinal)
         }
     }
 

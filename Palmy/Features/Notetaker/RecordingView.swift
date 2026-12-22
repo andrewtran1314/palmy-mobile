@@ -16,6 +16,23 @@ struct RecordingView: View {
     @State private var confirmStop = false
     @State private var liveAsk: MeetingAskViewModel?
 
+    /// "Speaker N" when line `i` starts a new speaker run — nil mid-run,
+    /// for unknown speakers, or when the meeting only ever had one speaker.
+    private func speakerLabel(at i: Int, in lines: [RecorderViewState.Line],
+                              ordinals: [Int: Int]) -> String? {
+        let s = lines[i].segment.speaker
+        guard s != (i > 0 ? lines[i - 1].segment.speaker : nil),
+              let s, let n = ordinals[s] else { return nil }
+        return "Speaker \(n)"
+    }
+
+    private func speakerTag(_ text: String) -> some View {
+        Text(text)
+            .font(PalmyFont.caption.weight(.semibold))
+            .foregroundStyle(PalmyTheme.fgMuted)
+            .padding(.top, 2)
+    }
+
     var body: some View {
         VStack(spacing: PalmyTheme.Spacing.lg) {
             Text(title)
@@ -54,7 +71,13 @@ struct RecordingView: View {
                 tick: (recorder.viewState.lines.map(\.segment.text) + [recorder.viewState.liveLine])
                     .joined(separator: "\n")
             ) {
-                ForEach(recorder.viewState.lines) { line in
+                let lines = recorder.viewState.lines
+                let ordinals = MeetingTranscript.speakerOrdinals(
+                    lines.map(\.segment.speaker) + [recorder.viewState.liveSpeaker])
+                ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
+                    if let label = speakerLabel(at: i, in: lines, ordinals: ordinals) {
+                        speakerTag(label)
+                    }
                     Text("\(MeetingTranscript.stamp(line.segment.seconds)) \(line.segment.text)")
                         .font(PalmyFont.body)
                         .foregroundStyle(line.isTentative ? PalmyTheme.fgMuted : PalmyTheme.fg)
@@ -63,6 +86,10 @@ struct RecordingView: View {
                         .transition(reduceMotion ? .identity : .opacity)
                 }
                 if !recorder.viewState.liveLine.isEmpty {
+                    if let s = recorder.viewState.liveSpeaker,
+                       let n = ordinals[s], s != lines.last?.segment.speaker {
+                        speakerTag("Speaker \(n)")
+                    }
                     Text(recorder.viewState.liveLine)
                         .font(PalmyFont.body)
                         .foregroundStyle(PalmyTheme.fgMuted)

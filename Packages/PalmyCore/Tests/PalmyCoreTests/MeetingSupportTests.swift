@@ -138,6 +138,39 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertEqual(vi.appleLocale(fallback: Locale(identifier: "en_US")).language.languageCode?.identifier, "vi")
     }
 
+    func testTranscriptRenderAddsSpeakerLabelsOnlyWithMultipleSpeakers() {
+        let solo = [MeetingSegment(seconds: 0, text: "hello", speaker: 0),
+                    MeetingSegment(seconds: 5, text: "world", speaker: 0)]
+        XCTAssertEqual(MeetingTranscript.render(solo),
+                       "[0:00] hello\n[0:05] world")
+
+        let duo = [MeetingSegment(seconds: 0, text: "hi", speaker: 1),
+                   MeetingSegment(seconds: 4, text: "hey", speaker: 0),
+                   MeetingSegment(seconds: 8, text: "yo", speaker: 1)]
+        XCTAssertEqual(MeetingTranscript.render(duo),
+                       "[0:00] Speaker 1: hi\n[0:04] Speaker 2: hey\n[0:08] Speaker 1: yo")
+    }
+
+    func testTranscriptSegmentsRoundTripsSpeakerMarkers() {
+        let segs = [MeetingSegment(seconds: 3, text: "Xin chào", speaker: 0),
+                    MeetingSegment(seconds: 9, text: "Chào bạn", speaker: 4)]
+        let text = MeetingTranscript.render(segs)
+        XCTAssertTrue(text.contains("Speaker 1: Xin chào"))
+        XCTAssertTrue(text.contains("Speaker 2: Chào bạn"))
+        let back = MeetingTranscript.segments(from: text)
+        XCTAssertEqual(back.map(\.text), ["Xin chào", "Chào bạn"])
+        XCTAssertEqual(back.map(\.speaker), [1, 2])
+        // Re-render is stable — parsed ordinals render the same markers.
+        XCTAssertEqual(MeetingTranscript.render(back), text)
+    }
+
+    func testTranscriptSegmentsKeepUnmarkedLinesSpeakerless() {
+        let back = MeetingTranscript.segments(from: "[0:02] plain line\n[0:05] Speaker 7: tagged")
+        XCTAssertNil(back[0].speaker)
+        XCTAssertEqual(back[1].speaker, 7)
+        XCTAssertEqual(back[1].text, "tagged")
+    }
+
     func testMeetingSpeechLanguageSonioxHintsRestrictToUserLanguages() {
         XCTAssertEqual(MeetingSpeechLanguage.automatic.sonioxLanguageHints, ["vi", "en"])
         XCTAssertEqual(MeetingSpeechLanguage.vietnamese.sonioxLanguageHints, ["vi"])
