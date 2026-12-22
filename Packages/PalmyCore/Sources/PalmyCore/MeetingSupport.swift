@@ -153,6 +153,17 @@ public enum MeetingSpeechLanguage: String, CaseIterable, Sendable {
             (self == .automatic ? ["vi", "en"].map { URLQueryItem(name: "language_hint", value: $0) } : [])
     }
 
+    /// Soniox realtime `language_hints` — sent with `language_hints_strict`
+    /// so recognition is restricted to these languages (unlike Deepgram's
+    /// bias-only hints, which can still flip to an unrelated language).
+    public var sonioxLanguageHints: [String] {
+        switch self {
+        case .automatic: ["vi", "en"]
+        case .vietnamese: ["vi"]
+        case .english: ["en"]
+        }
+    }
+
     public func appleLocale(fallback: Locale) -> Locale {
         switch self {
         case .automatic: fallback

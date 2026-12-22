@@ -47,7 +47,12 @@ final class MeetingRecorder {
     @ObservationIgnored private var readyPolish: [Int] = []
     @ObservationIgnored private var pendingPolish: Int?
     @ObservationIgnored private var speechPause = SpeechPause()
-    @ObservationIgnored private var liveLine = ""
+    @ObservationIgnored private var liveLine = "" {
+        didSet { if liveLine.isEmpty { lineStabilizer.reset() } }
+    }
+    /// Holds back radical interim rewrites (e.g. a provider briefly flipping
+    /// languages) so the dimmed line never visibly erases good text.
+    @ObservationIgnored private var lineStabilizer = LiveLineStabilizer()
     @ObservationIgnored private var levels = Array(repeating: Float(0), count: 24)
     let viewState = RecorderViewState()
 
@@ -59,7 +64,7 @@ final class MeetingRecorder {
     private let writer: PendingAudioWriter
     private var manifestSaved = false
     private var engine: AppleSpeechEngine?
-    private var dgStream: DeepgramMeetingStream?
+    private var stream: (any MeetingStream)?
     @ObservationIgnored private var cloudAudio: MeetingStartupAudio?
     @ObservationIgnored private var cloudReady = false
     @ObservationIgnored private var previousCloudSeconds: TimeInterval = 0
@@ -76,7 +81,7 @@ final class MeetingRecorder {
     private var fakeIndex = 0
 
     var unreliableConnection: (() -> Bool)?
-    var sttTokenFetcher: (() async -> String?)?
+    var sttTokenFetcher: (() async -> ProxyExtractionProvider.SttCredential?)?
     var polishOperation: LiveSpeechPolisher.Operation?
     var stitchOperation: LiveSpeechPolisher.StitchOperation?
     var onInactivityChange: ((Bool) -> Void)?
@@ -127,7 +132,7 @@ final class MeetingRecorder {
         liveLine.isEmpty ? liveTranscript.lastLine : liveLine
     }
     var storedDuration: Int { Int(ceil(elapsed)) }
-    var cloudVoiceSeconds: Int { Int(ceil(previousCloudSeconds + (dgStream?.sentSeconds ?? 0))) }
+    var cloudVoiceSeconds: Int { Int(ceil(previousCloudSeconds + (stream?.sentSeconds ?? 0))) }
     var hasPendingAudio: Bool {
         networkMode.deferred && manifestSaved
             && !PendingAudioWriter.segments(in: audioDirectory).isEmpty
@@ -205,7 +210,7 @@ final class MeetingRecorder {
     }
 
     private func startLiveRecognition() {
-        if dgStream != nil { return }
+        if stream != nil { return }
         guard tokenTask == nil else { return }
         guard let fetch = sttTokenFetcher else { return }
         let audio = MeetingStartupAudio()
@@ -219,11 +224,11 @@ final class MeetingRecorder {
             }
         }
         tokenTask = Task { @MainActor [weak self] in
-            let token = await fetch()
+            let credential = await fetch()
             guard let self, !Task.isCancelled else { return }
             self.tokenTask = nil
             guard self.phase == .recording || self.phase == .paused else { return }
-            if let token { self.adoptDeepgram(token) }
+            if let credential { self.adoptStream(credential) }
             else {
                 self.clearCloudAudio()
                 if self.engine == nil { self.deferTranscription() }
@@ -261,11 +266,14 @@ final class MeetingRecorder {
         liveLine = ""
     }
 
-    private func adoptDeepgram(_ token: String) {
+    private func adoptStream(_ credential: ProxyExtractionProvider.SttCredential) {
         guard !networkMode.deferred else { return }
-        let stream = DeepgramMeetingStream()
+        let stream: any MeetingStream = switch credential {
+        case .deepgram: DeepgramMeetingStream()
+        case .soniox: SonioxMeetingStream()
+        }
         stream.onResult = { [weak self, weak stream] result in
-            guard let self, self.dgStream === stream else { return }
+            guard let self, self.stream === stream else { return }
             self.speechPause.markActivity(at: ProcessInfo.processInfo.systemUptime)
             if self.phase == .recording, !self.muted, result.isFinal || result.transcript != self.liveLine {
                 self.noteSpeechActivity()
@@ -279,30 +287,38 @@ final class MeetingRecorder {
                                  atBoundary: self.phase != .recording)
                 self.liveLine = ""
             } else if self.phase == .recording {
-                self.liveLine = result.transcript
+                self.liveLine = self.lineStabilizer.update(result.transcript)
             }
             if self.visible { self.mirrorTranscript() }
         }
         stream.onSpeechStarted = { [weak self, weak stream] in
-            guard let self, self.dgStream === stream, self.phase == .recording, !self.muted else { return }
+            guard let self, self.stream === stream, self.phase == .recording, !self.muted else { return }
             self.speechPause.markActivity(at: ProcessInfo.processInfo.systemUptime)
             self.noteSpeechActivity()
         }
         stream.onUtteranceEnded = { [weak self, weak stream] in
-            guard let self, self.dgStream === stream else { return }
+            guard let self, self.stream === stream else { return }
             self.settleQueuedSegments()
         }
         stream.onFailure = { [weak self, weak stream] in
-            guard let self, self.dgStream === stream else { return }
+            guard let self, self.stream === stream else { return }
             self.deferTranscription()
         }
-        dgStream = stream
-        stream.start(accessToken: token, language: speechLanguage) { [weak self, weak stream] in
-            guard let self, self.dgStream === stream, let cloudAudio = self.cloudAudio else { return }
+        self.stream = stream
+        let onOpen: @MainActor () -> Void = { [weak self, weak stream] in
+            guard let self, self.stream === stream, let cloudAudio = self.cloudAudio else { return }
             self.stopApple(keepTranscript: false)
             self.liveTranscript.startNewGroup()
             self.cloudReady = true
             self.drainCloudAudio(cloudAudio, opened: true)
+        }
+        switch credential {
+        case .deepgram(let token):
+            (stream as? DeepgramMeetingStream)?.start(accessToken: token,
+                                                      language: speechLanguage, onOpen: onOpen)
+        case .soniox(let key):
+            (stream as? SonioxMeetingStream)?.start(apiKey: key,
+                                                    language: speechLanguage, onOpen: onOpen)
         }
     }
 
@@ -312,7 +328,7 @@ final class MeetingRecorder {
             deferTranscription()
             return
         }
-        for frame in frames { dgStream?.appendPCM16(frame) }
+        for frame in frames { stream?.appendPCM16(frame) }
     }
 
     private func clearCloudAudio() {
@@ -371,7 +387,10 @@ final class MeetingRecorder {
                     self.pendingPolish = nil
                     self.polishNextLine()
                 }) { [weak self] polished in
-                    self?.liveTranscript.replace(polished, at: id)
+                    guard let self,
+                          !polished.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    else { return }
+                    self.liveTranscript.replace(polished, at: id)
                 }
             }
             if accepted { pendingPolish = id }
@@ -492,11 +511,11 @@ final class MeetingRecorder {
         if let audio = cloudAudio {
             timeMap.anchor(sent: audio.seconds, meeting: elapsed)
         }
-        if dgStream == nil, !networkMode.deferred {
+        if stream == nil, !networkMode.deferred {
             startLiveRecognition()
         }
         writer.start(baseSeconds: elapsed, saveAudio: manifestSaved)
-        if dgStream == nil, engine == nil, visible, !networkMode.deferred { startApple() }
+        if stream == nil, engine == nil, visible, !networkMode.deferred { startApple() }
     }
 
     func toggleMute() {
@@ -551,7 +570,7 @@ final class MeetingRecorder {
 
     @MainActor
     func finishStream() async {
-        if let stream = dgStream, stream.sentSeconds > 0, !(await stream.finish()) {
+        if let stream, stream.sentSeconds > 0, !(await stream.finish(seconds: 2)) {
             deferTranscription()
         } else {
             closeCloudStream()
@@ -565,10 +584,10 @@ final class MeetingRecorder {
 
     private func closeCloudStream() {
         clearCloudAudio()
-        guard let stream = dgStream else { return }
+        guard let stream else { return }
         previousCloudSeconds += stream.sentSeconds
         stream.cancel()
-        dgStream = nil
+        self.stream = nil
     }
 
     func discardAudio() throws {

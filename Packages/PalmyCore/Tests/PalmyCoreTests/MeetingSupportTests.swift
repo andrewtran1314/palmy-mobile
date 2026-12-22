@@ -138,6 +138,12 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertEqual(vi.appleLocale(fallback: Locale(identifier: "en_US")).language.languageCode?.identifier, "vi")
     }
 
+    func testMeetingSpeechLanguageSonioxHintsRestrictToUserLanguages() {
+        XCTAssertEqual(MeetingSpeechLanguage.automatic.sonioxLanguageHints, ["vi", "en"])
+        XCTAssertEqual(MeetingSpeechLanguage.vietnamese.sonioxLanguageHints, ["vi"])
+        XCTAssertEqual(MeetingSpeechLanguage.english.sonioxLanguageHints, ["en"])
+    }
+
     // MARK: - UtteranceSplitter
 
     private func w(_ t: TimeInterval, _ d: TimeInterval = 0.4,

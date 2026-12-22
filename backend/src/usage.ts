@@ -4,7 +4,10 @@ import { jsonError } from "./auth";
 
 export const PLAN_LIMITS = {
   free: { ai: 50, voiceWords: 1500, voiceSeconds: 1800 },
-  pro: { ai: 10000, voiceWords: 2000000, voiceSeconds: 720000 },
+  // pro: "unlimited" marketed, backed by a high fair-use cap ≈ 30 h/week of
+  // recorded audio — unreachable for real users, bounds deliberate burn to
+  // roughly the subscription price itself (~$15/mo at Soniox rt pricing).
+  pro: { ai: 10000, voiceWords: 500000, voiceSeconds: 108000 },
 } as const;
 
 /// Not-signed-in subjects get a small weekly AI allowance — device tokens
@@ -141,7 +144,7 @@ export interface Plan {
 
 /// Per redeemed friend (referee AND referrer get the same bonus). Capped so
 /// the extra allowance stays a perk, not an exploit.
-export const REFERRAL_BONUS = { ai: 25, voiceWords: 1500, voiceSeconds: 1800 } as const;
+export const REFERRAL_BONUS = { ai: 25, voiceWords: 0, voiceSeconds: 0 } as const;
 export const REFERRAL_MAX_REFERRALS = 10;
 
 /// Bonus counters: capped count of friends the user referred + 1 if they

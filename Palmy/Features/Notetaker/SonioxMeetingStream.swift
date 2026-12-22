@@ -1,0 +1,286 @@
+import Foundation
+import PalmyCore
+
+/// Soniox realtime streaming for meetings over
+/// `wss://stt-rt.soniox.com/transcribe-websocket`: bearer-authenticated
+/// socket, JSON config first, then binary PCM16 mono 16 kHz frames.
+///
+/// Unlike Deepgram's bias-only `language_hint`, Soniox
+/// `language_hints` + `language_hints_strict` *restricts* recognition to
+/// the configured languages — this is the fix for multilingual meetings
+/// occasionally flipping into an unrelated language on short/noisy audio.
+///
+/// Mirrors `DeepgramMeetingStream`'s contract: results on main, sent-audio
+/// timestamps (tokens carry `start_ms`/`end_ms`), pauses drop buffers
+/// while silence keepalives hold the socket, `finish()` drains finals
+/// after the empty end-of-stream frame.
+final class SonioxMeetingStream: MeetingStream {
+    private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
+        let opened: @MainActor () -> Void
+
+        init(opened: @escaping @MainActor () -> Void) { self.opened = opened }
+
+        func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                        didOpenWithProtocol protocol: String?) {
+            DispatchQueue.main.async { self.opened() }
+        }
+
+        func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {}
+    }
+
+    typealias Parsed = MeetingStreamResult
+
+    /// Called on main for every non-empty transcript result.
+    var onResult: (Parsed) -> Void = { _ in }
+    var onSpeechStarted: () -> Void = {}
+    var onUtteranceEnded: () -> Void = {}
+    /// Terminal socket failure — the recorder decides what to do.
+    var onFailure: () -> Void = {}
+    /// False while paused/muted: buffers are dropped (not sent, not counted)
+    /// and silence keepalives hold the socket.
+    var sending = true
+
+    /// Seconds of audio actually sent on this connection — the time axis
+    /// token `start_ms`/`end_ms` fields refer to.
+    private let sentAudio = CloudAudioMeter()
+    var sentSeconds: TimeInterval { sentAudio.seconds }
+    private var task: URLSessionWebSocketTask?
+    private var handshakeSession: URLSession?
+    private var keepAliveTimer: Timer?
+    private var pingSentAt: Date?
+    private var lastAudioAt = Date()
+    /// Waits on the final finals after the end-of-stream frame
+    /// (nil → already cancelled).
+    private var finishContinuation: CheckedContinuation<Bool, Never>?
+    private var finishTimeout: Task<Void, Never>?
+    private var closing = false
+    private var finished = false
+
+    func start(apiKey: String, language: MeetingSpeechLanguage, diarize: Bool = true,
+               onOpen: (@MainActor () -> Void)? = nil) {
+        var req = URLRequest(url: URL(string: "wss://stt-rt.soniox.com/transcribe-websocket")!)
+        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        if let onOpen {
+            let delegate = SocketDelegate { [weak self] in
+                guard let self, !self.finished else { return }
+                onOpen()
+            }
+            handshakeSession = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        }
+        let t = (handshakeSession ?? .shared).webSocketTask(with: req)
+        task = t
+        t.resume()
+        sendConfig(language: language, diarize: diarize)
+        receive()
+        keepAliveTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.checkConnection()
+        }
+        PerfLog.mark("meeting soniox started")
+    }
+
+    /// The session config — first (and only) JSON message. Auth rides the
+    /// Authorization header; `api_key` here is deprecated upstream.
+    static func config(language: MeetingSpeechLanguage, diarize: Bool) -> [String: Any] {
+        [
+            "model": "stt-rt-v6",
+            "audio_format": "pcm_s16le",
+            "sample_rate": 16000,
+            "num_channels": 1,
+            "language_hints": language.sonioxLanguageHints,
+            "language_hints_strict": true,
+            "enable_language_identification": true,
+            "enable_endpoint_detection": true,
+            "enable_speaker_diarization": diarize,
+        ]
+    }
+
+    private func sendConfig(language: MeetingSpeechLanguage, diarize: Bool) {
+        guard let data = try? JSONSerialization.data(
+                withJSONObject: Self.config(language: language, diarize: diarize)),
+              let json = String(data: data, encoding: .utf8) else { return }
+        task?.send(.string(json)) { [weak self] error in
+            guard error != nil else { return }
+            DispatchQueue.main.async { self?.fail() }
+        }
+    }
+
+    private func checkConnection() {
+        guard let task, !finished else { return }
+        if Date().timeIntervalSince(lastAudioAt) > 4 {
+            // Soniox has no KeepAlive message — a 10 ms silence frame both
+            // holds the socket and keeps the sent-audio clock honest.
+            let silence = Data(count: 320)
+            sentAudio.recordPCM16(silence)
+            task.send(.data(silence)) { _ in }
+        }
+        if let pingSentAt {
+            if Date().timeIntervalSince(pingSentAt) >= 10 { onFailure() }
+            return
+        }
+        pingSentAt = Date()
+        task.sendPing { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self, !self.finished else { return }
+                self.pingSentAt = nil
+                if error != nil { self.onFailure() }
+            }
+        }
+    }
+
+    func appendPCM16(_ pcm: Data) {
+        guard sending, !finished, !pcm.isEmpty, let task else { return }
+        lastAudioAt = Date()
+        sentAudio.recordPCM16(pcm)
+        task.send(.data(pcm)) { [weak self] error in
+            guard error != nil else { return }
+            DispatchQueue.main.async { self?.fail() }
+        }
+    }
+
+    private func receive() {
+        task?.receive { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(.string(let str)):
+                if let data = str.data(using: .utf8),
+                   let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    self.handle(msg)
+                }
+                self.receive()
+            case .success:
+                self.receive()
+            case .failure(let error):
+                let reason = self.task?.closeReason.flatMap {
+                    String(data: $0, encoding: .utf8) } ?? ""
+                PerfLog.mark("meeting soniox socket failed "
+                             + "\((error as NSError).code) \(error.localizedDescription) "
+                             + "closeCode=\(self.task?.closeCode.rawValue ?? -1) \(reason)")
+                DispatchQueue.main.async { self.fail() }
+            }
+        }
+    }
+
+    private func handle(_ msg: [String: Any]) {
+        if msg["error_code"] != nil || msg["error_message"] != nil {
+            PerfLog.mark("meeting soniox error \(msg["error_message"] ?? msg["error_code"] ?? "?")")
+            DispatchQueue.main.async { self.fail() }
+            return
+        }
+        let tokens = (msg["tokens"] as? [[String: Any]]) ?? []
+        let speechTokens = tokens.filter {
+            let text = $0["text"] as? String
+            return text != "<end>" && text != "<fin>"
+        }
+        DispatchQueue.main.async {
+            for parsed in Self.parse(tokens: speechTokens) {
+                self.onSpeechStarted()
+                self.onResult(parsed)
+            }
+            if Self.endsUtterance(tokens) { self.onUtteranceEnded() }
+        }
+        if (msg["finished"] as? Bool) == true {
+            completeDrain(true)
+        }
+    }
+
+    /// Soniox tokens → up to two results: the just-finalized run and the
+    /// current non-final hypothesis. Timestamps are seconds of sent audio.
+    static func parse(tokens: [[String: Any]]) -> [Parsed] {
+        let finals = tokens.filter { ($0["is_final"] as? Bool) == true }
+        let nonFinals = tokens.filter { ($0["is_final"] as? Bool) != true }
+        var out: [Parsed] = []
+        if let p = makeResult(from: finals, isFinal: true) { out.append(p) }
+        if let p = makeResult(from: nonFinals, isFinal: false) { out.append(p) }
+        return out
+    }
+
+    private static func makeResult(from tokens: [[String: Any]],
+                                   isFinal: Bool) -> Parsed? {
+        let transcript = tokens.compactMap { $0["text"] as? String }
+            .joined().trimmingCharacters(in: .whitespaces)
+        guard !transcript.isEmpty else { return nil }
+        let labels = tokens.compactMap { speakerIndex($0["speaker"]) }
+        let speakers = Set(labels)
+        let start = ((tokens.first?["start_ms"] as? Double)
+                     ?? (tokens.first?["start_ms"] as? NSNumber)?.doubleValue
+                     ?? 0) / 1000
+        let end = tokens.last?["end_ms"] as? Double
+        return Parsed(transcript: transcript, isFinal: isFinal,
+                      start: start,
+                      speechStart: start,
+                      speechEnd: end.map { $0 / 1000 },
+                      speaker: labels.count == tokens.count && speakers.count == 1
+                        ? labels.first : nil,
+                      mixedSpeakers: speakers.count > 1)
+    }
+
+    /// Soniox `speaker` is a number or a numeric string depending on version.
+    private static func speakerIndex(_ value: Any?) -> Int? {
+        if let n = value as? Int { return n }
+        if let n = value as? NSNumber { return n.intValue }
+        if let s = value as? String {
+            let digits = s.filter(\.isNumber)
+            return digits.isEmpty ? nil : Int(digits)
+        }
+        return nil
+    }
+
+    static func endsUtterance(_ tokens: [[String: Any]]) -> Bool {
+        tokens.contains {
+            ($0["is_final"] as? Bool == true) && ($0["text"] as? String == "<end>")
+        }
+    }
+
+    private func completeDrain(_ complete: Bool) {
+        let waiting = finishContinuation
+        finishContinuation = nil
+        waiting?.resume(returning: complete)
+    }
+
+    private func fail() {
+        guard !finished else { return }
+        if closing { completeDrain(false) }
+        else { onFailure() }
+    }
+
+    /// End-of-stream is an empty binary frame; the server flushes its last
+    /// finals then replies with `finished: true` (or just closes).
+    @MainActor
+    func finish(seconds: TimeInterval = 2) async -> Bool {
+        guard !finished, let task else { return false }
+        closing = true
+        keepAliveTimer?.invalidate()
+        let complete = await withCheckedContinuation { continuation in
+            finishContinuation = continuation
+            finishTimeout = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                self?.completeDrain(false)
+            }
+            task.send(.data(Data())) { [weak self] error in
+                if error != nil { DispatchQueue.main.async { self?.fail() } }
+            }
+        }
+        tearDown()
+        return complete
+    }
+
+    /// Immediate teardown — used when failing over to the deferred writer.
+    func cancel() {
+        if finished { return }
+        finished = true
+        task?.cancel(with: .abnormalClosure, reason: nil)
+        tearDown()
+    }
+
+    private func tearDown() {
+        finished = true
+        completeDrain(false)
+        finishTimeout?.cancel(); finishTimeout = nil
+        keepAliveTimer?.invalidate(); keepAliveTimer = nil
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
+        handshakeSession?.invalidateAndCancel()
+        handshakeSession = nil
+    }
+}

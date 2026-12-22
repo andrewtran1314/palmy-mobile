@@ -119,7 +119,14 @@ export async function sttAsync(request: Request, deps: SttDeps,
   const requested = request.headers.get("x-language")?.trim();
   const language = requested && /^[a-z]{2,3}(?:[-_][a-z0-9]{2,8}){0,3}$/i.test(requested)
     ? requested.replace(/_/g, "-") : undefined;
-  // Deepgram first when configured — synchronous, no polling.
+  // Soniox async first — strict vi/en hints keep meetings from flipping to a
+  // wrong language mid-way and it's ~3x cheaper than Deepgram prerecorded.
+  // Deepgram stays as the synchronous fallback when Soniox is absent or its
+  // upload/create fails.
+  if (deps.env.SONIOX_API_KEY) {
+    const jobId = await sonioxCreate(bytes, language, deps);
+    if (jobId) return Response.json({ jobId });
+  }
   const dg = await deepgramAsync(bytes, language, deps);
   if (dg) {
     const seconds = Math.ceil(dg.duration);
@@ -129,22 +136,30 @@ export async function sttAsync(request: Request, deps: SttDeps,
     }
     return Response.json({ status: "done", segments: dg.segments });
   }
-  if (!deps.env.SONIOX_API_KEY) return jsonError(502, "stt_upstream_error");
+  return jsonError(502, "stt_upstream_error");
+}
 
+/// Upload + create a Soniox async transcription. Returns the packed job id,
+/// or null on any upstream failure so the caller can fall back to Deepgram.
+async function sonioxCreate(bytes: Uint8Array, language: string | undefined,
+                            deps: SttDeps): Promise<string | null> {
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: "audio/mp4" }), "segment.m4a");
   const up = await deps.fetch(`${SONIOX_BASE}/v1/files`, {
     method: "POST",
     headers: { authorization: `Bearer ${deps.env.SONIOX_API_KEY}` },
     body: form,
-  });
-  if (!up.ok) return jsonError(502, "stt_upstream_error");
+  }).catch(() => null);
+  if (!up?.ok) return null;
   const uploaded = (await up.json().catch(() => null)) as { id?: string } | null;
-  if (!uploaded?.id) return jsonError(502, "stt_upstream_error");
+  if (!uploaded?.id) return null;
 
-  const body: Record<string, unknown> = { model: SONIOX_MODEL, file_id: uploaded.id };
-  body.language_hints = language ? [language.toLowerCase().split("-")[0]] : ["vi", "en"];
-  if (language) body.language_hints_strict = true;
+  const body: Record<string, unknown> = {
+    model: SONIOX_MODEL,
+    file_id: uploaded.id,
+    language_hints: language ? [language.toLowerCase().split("-")[0]] : ["vi", "en"],
+    language_hints_strict: true,
+  };
   const created = await deps.fetch(`${SONIOX_BASE}/v1/transcriptions`, {
     method: "POST",
     headers: {
@@ -152,17 +167,15 @@ export async function sttAsync(request: Request, deps: SttDeps,
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
-  });
-  if (!created.ok) {
-    await sonioxDelete(deps, `/v1/files/${uploaded.id}`);
-    return jsonError(502, "stt_upstream_error");
-  }
-  const tr = (await created.json().catch(() => null)) as { id?: string } | null;
+  }).catch(() => null);
+  const tr = created?.ok
+    ? ((await created.json().catch(() => null)) as { id?: string } | null)
+    : null;
   if (!tr?.id) {
     await sonioxDelete(deps, `/v1/files/${uploaded.id}`);
-    return jsonError(502, "stt_upstream_error");
+    return null;
   }
-  return Response.json({ jobId: packJobId(tr.id, uploaded.id) });
+  return packJobId(tr.id, uploaded.id);
 }
 
 /// Soniox tokens → utterance lines: a new line on a >=1s pause or

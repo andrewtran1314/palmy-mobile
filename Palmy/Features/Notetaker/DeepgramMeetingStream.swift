@@ -33,7 +33,7 @@ struct DeepgramTimeMap {
 /// Not a `TranscriptionEngine`: meetings need the raw `start` timestamps
 /// and keep streaming in the background, so MeetingRecorder drives this
 /// directly. Message/signal handling is dispatched on the main queue.
-final class DeepgramMeetingStream {
+final class DeepgramMeetingStream: MeetingStream {
     private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
         let opened: @MainActor () -> Void
 
@@ -48,16 +48,7 @@ final class DeepgramMeetingStream {
                         didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {}
     }
 
-    struct Parsed {
-        let transcript: String
-        let isFinal: Bool
-        /// Seconds of sent audio where this result begins.
-        let start: TimeInterval
-        let speechStart: TimeInterval?
-        let speechEnd: TimeInterval?
-        let speaker: Int?
-        let mixedSpeakers: Bool
-    }
+    typealias Parsed = MeetingStreamResult
 
     /// Called on main for every non-empty transcript result.
     var onResult: (Parsed) -> Void = { _ in }

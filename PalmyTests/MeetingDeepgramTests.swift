@@ -247,6 +247,45 @@ final class MeetingDeepgramTests: XCTestCase {
         XCTAssertEqual(seg.seconds, 19)
         XCTAssertEqual(seg.text, "after pause")
     }
+
+    // MARK: SonioxMeetingStream
+
+    func testSonioxConfigRestrictsLanguageHintsAndDiarizes() {
+        let cfg = SonioxMeetingStream.config(language: .automatic, diarize: true)
+        XCTAssertEqual(cfg["language_hints"] as? [String], ["vi", "en"])
+        XCTAssertEqual(cfg["language_hints_strict"] as? Bool, true)
+        XCTAssertEqual(cfg["enable_speaker_diarization"] as? Bool, true)
+        XCTAssertEqual(cfg["enable_endpoint_detection"] as? Bool, true)
+        XCTAssertEqual(cfg["model"] as? String, "stt-rt-v6")
+    }
+
+    func testSonioxParseSplitsFinalsFromNonFinals() {
+        let out = SonioxMeetingStream.parse(tokens: [
+            ["text": "Xin", "is_final": true, "start_ms": 1200.0, "end_ms": 1400.0, "speaker": 1],
+            ["text": " chào.", "is_final": true, "start_ms": 1400.0, "end_ms": 1800.0, "speaker": 1],
+            ["text": " hôm", "is_final": false, "start_ms": 2000.0, "end_ms": 2200.0, "speaker": 1],
+            ["text": " nay", "is_final": false, "start_ms": 2200.0, "end_ms": 2500.0, "speaker": 1],
+        ])
+        XCTAssertEqual(out.count, 2)
+        XCTAssertEqual(out[0].transcript, "Xin chào.")
+        XCTAssertTrue(out[0].isFinal)
+        XCTAssertEqual(out[0].speechStart, 1.2)
+        XCTAssertEqual(out[0].speechEnd, 1.8)
+        XCTAssertEqual(out[0].speaker, 1)
+        XCTAssertEqual(out[1].transcript, "hôm nay")
+        XCTAssertFalse(out[1].isFinal)
+    }
+
+    func testSonioxEndsUtteranceOnEndToken() {
+        XCTAssertTrue(SonioxMeetingStream.endsUtterance([
+            ["text": "<end>", "is_final": true],
+        ]))
+        XCTAssertFalse(SonioxMeetingStream.endsUtterance([
+            ["text": "<end>", "is_final": false],
+            ["text": "hello", "is_final": true],
+        ]))
+        XCTAssertFalse(SonioxMeetingStream.endsUtterance([]))
+    }
 }
 
 private final class SilentCloudEngine: TranscriptionEngine {

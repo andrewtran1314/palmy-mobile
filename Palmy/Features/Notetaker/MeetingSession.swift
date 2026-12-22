@@ -68,10 +68,10 @@ final class MeetingSession {
             return !env.isOnline || env.meetingConnectionConstrained
         }
         rec.sttTokenFetcher = { [weak self] in
-            guard let cred = try? await self?.env?.extraction
-                .sttCredential(providers: ["deepgram"]),
-                  case .deepgram(let token) = cred else { return nil }
-            return token
+            // Soniox first: its strict language hints can't flip into an
+            // unrelated language like Deepgram's bias-only hints can.
+            try? await self?.env?.extraction
+                .sttCredential(providers: ["soniox", "deepgram"])
         }
         rec.polishOperation = { [weak self] text in try await self?.env?.polishSpeech(text) }
         rec.stitchOperation = { [weak self] window in try await self?.env?.stitchSpeech(window) }

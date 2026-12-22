@@ -174,10 +174,11 @@ describe("tokensToSegments", () => {
   });
 });
 
-describe("Deepgram async", () => {
-  it("completes a silent recording without falling through to Soniox", async () => {
+describe("Deepgram async fallback", () => {
+  it("completes a silent recording when Soniox is unavailable", async () => {
     const e = { ...env(), DEEPGRAM_API_KEY: "dg" };
     const f = soniox({
+      "/v1/files": new Response("down", { status: 500 }),
       "/v1/listen": { metadata: { duration: 5 }, results: {
         utterances: [], channels: [{ alternatives: [{ transcript: "" }] }],
       } },
@@ -185,8 +186,8 @@ describe("Deepgram async", () => {
     const res = await handler(e, f).fetch(upload());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "done", segments: [] });
-    expect(f).toHaveBeenCalledTimes(1);
-    const params = new URL(String(f.mock.calls[0][0])).searchParams;
+    const call = f.mock.calls.find((c) => String(c[0]).includes("api.deepgram.com"))!;
+    const params = new URL(String(call[0])).searchParams;
     expect(params.get("language")).toBe("multi");
     expect(params.getAll("language_hint")).toEqual(["vi", "en"]);
   });
@@ -195,6 +196,7 @@ describe("Deepgram async", () => {
     const e = env();
     (e as any).DEEPGRAM_API_KEY = "dg";
     const f = soniox({
+      "/v1/files": new Response("down", { status: 500 }),
       "/v1/listen": { metadata: { duration: 62.4 }, results: {
         utterances: [
           { start: 0.5, transcript: "Xin chào mọi người" },
@@ -209,7 +211,7 @@ describe("Deepgram async", () => {
       { start: 0, text: "Xin chào mọi người" },
       { start: 10, text: "Hôm nay họp sprint" },
     ]);
-    const call = f.mock.calls[0] as any;
+    const call = f.mock.calls.find((c) => String(c[0]).includes("api.deepgram.com"))!;
     const u = String(call[0]);
     expect(u).toContain("api.deepgram.com/v1/listen");
     expect(u).toContain("model=nova-3");
@@ -222,11 +224,11 @@ describe("Deepgram async", () => {
     expect(u1.voice_seconds).toBe(63);
   });
 
-  it("falls through to the Soniox job when Deepgram fails", async () => {
+  it("returns the Soniox job first even when Deepgram is configured", async () => {
     const e = env();
     (e as any).DEEPGRAM_API_KEY = "dg";
     const f = soniox({
-      "/v1/listen": new Response("down", { status: 500 }),
+      "/v1/listen": { metadata: { duration: 5 }, results: { utterances: [] } },
       "/v1/files": { id: "file-1" },
       "/v1/transcriptions": { id: "tr-1" },
     });
@@ -234,5 +236,6 @@ describe("Deepgram async", () => {
     expect(res.status).toBe(200);
     const json = await res.json() as any;
     expect(json.jobId).toBe("tr-1:file-1");
+    expect(f.mock.calls.some((c) => String(c[0]).includes("api.deepgram.com"))).toBe(false);
   });
 });
