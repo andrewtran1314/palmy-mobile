@@ -30,6 +30,7 @@ import { countAi, quotaError, usageGate, voiceExceeded } from "./usage";
 import { purgeCarriedUsage } from "./usageCarryover";
 import type { UsageGate } from "./usage";
 import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
+import { referralGet, referralRedeem } from "./referral";
 import { sttAsync, sttAsyncStatus } from "./sttAsync";
 
 export { UsageCounterDO };
@@ -103,6 +104,12 @@ export function createHandler(deps: HandlerDeps) {
       }
       if (path === "/v1/usage/voice" && request.method === "POST") {
         return usageVoice(request, deps.env, deps.now);
+      }
+      if (path === "/v1/referral" && request.method === "GET") {
+        return referralGet(request, deps.env);
+      }
+      if (path === "/v1/referral/redeem" && request.method === "POST") {
+        return referralRedeem(request, deps.env);
       }
       if (path === "/v1/auth/logout" && request.method === "POST") {
         return authLogout(request, userDeps);

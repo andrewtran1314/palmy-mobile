@@ -7,7 +7,7 @@ import PalmyCore
 /// App shell: tab bar (Home | Library | Notetaker) + floating mic + account drawer.
 struct RootView: View {
     /// Screens pushed from the bell or the account drawer.
-    enum PushedScreen: String, Hashable { case reminders, settings, account, subscriptions, paywall }
+    enum PushedScreen: String, Hashable { case reminders, settings, account, subscriptions, paywall, referral }
 
     @Environment(AppEnvironment.self) private var env
     @Environment(\.scenePhase) private var scenePhase
@@ -129,6 +129,8 @@ struct RootView: View {
                         SubscriptionsView(onBack: { pushedScreen = nil })
                     case .paywall:
                         PaywallView(onBack: { pushedScreen = nil })
+                    case .referral:
+                        ReferralView(onBack: { pushedScreen = nil })
                     }
                 }
             }
@@ -646,6 +648,7 @@ struct RootView: View {
             case "reminders": pushedScreen = .reminders
             case "settings": pushedScreen = .settings
             case "account": pushedScreen = .account
+            case "referral": pushedScreen = .referral
             case "subscriptions": pushedScreen = .subscriptions
             case "paywall": pushedScreen = .paywall
             default: tab = .home

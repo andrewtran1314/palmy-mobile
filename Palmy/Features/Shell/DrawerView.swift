@@ -50,11 +50,7 @@ struct DrawerView: View {
             Spacer(minLength: 0)
 
             VStack(spacing: 0) {
-                ShareLink(item: "I keep my bills, tickets and notes in Palmy.") {
-                    rowLabel(.share, title: "Refer a friend")
-                }
-                .buttonStyle(.plain)
-                .frame(minHeight: 52)
+                row(.referral, icon: .share, title: "Refer a friend")
             }
             .padding(.top, PalmyTheme.Spacing.sm)
             .overlay(alignment: .top) {

@@ -8527,7 +8527,23 @@
         }
       }
     },
-    "z" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "z" } } } }
+    "z" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "z" } } } },
+    "Your invite code" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Mã mời của bạn" } }} },
+    "Sign in to get your invite code." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Đăng nhập để lấy mã mời của bạn." } }} },
+    "Share invite" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Chia sẻ lời mời" } }} },
+    "Friends get +%lld AI reads when they join — you get +%lld too." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Bạn bè được +%lld lượt đọc AI khi tham gia — bạn cũng được +%lld." } }} },
+    "I keep my bills, tickets and voice notes in Palmy — join with my code %@ and we both get +%lld bonus AI reads each week." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Tôi lưu hóa đơn, vé và ghi chú thoại trong Palmy — tham gia bằng mã %@ của tôi và cả hai cùng được +%lld lượt đọc AI mỗi tuần." } }} },
+    "%lld friends joined" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "%lld bạn bè đã tham gia" } }} },
+    "+%lld bonus AI reads every week" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "+%lld lượt đọc AI thưởng mỗi tuần" } }} },
+    "No friends yet" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Chưa có bạn bè nào" } }} },
+    "Share your code — you both earn bonus reads. Up to %lld friends." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Chia sẻ mã của bạn — cả hai cùng được thưởng lượt đọc. Tối đa %lld người bạn." } }} },
+    "Have a friend's code?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Bạn có mã của bạn bè?" } }} },
+    "Apply" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Áp dụng" } }} },
+    "Bonus applied — +%lld AI reads every week." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Đã áp dụng thưởng — +%lld lượt đọc AI mỗi tuần." } }} },
+    "No connection — try again later." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Mất kết nối — thử lại sau." } }} },
+    "That code isn't recognized." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Mã này không được nhận diện." } }} },
+    "That code can't be used — it's your own or already redeemed." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Không dùng được mã này — đó là mã của bạn hoặc đã được dùng rồi." } }} },
+    "Couldn't apply the code — try again." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated","value" : "Không áp dụng được mã — thử lại." } }} }
   },
   "version" : "1.0"
 }

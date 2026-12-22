@@ -137,6 +137,47 @@ export interface Plan {
   expiresAt: number | null;
 }
 
+// ---------- referral bonus ----------
+
+/// Per redeemed friend (referee AND referrer get the same bonus). Capped so
+/// the extra allowance stays a perk, not an exploit.
+export const REFERRAL_BONUS = { ai: 25, voiceWords: 1500, voiceSeconds: 1800 } as const;
+export const REFERRAL_MAX_REFERRALS = 10;
+
+/// Bonus counters: capped count of friends the user referred + 1 if they
+/// were referred themselves. Signed-out/device subjects get none.
+export async function referralBonus(env: Env, userId: string | null) {
+  if (!userId) return { ai: 0, voiceWords: 0, voiceSeconds: 0, joined: 0 };
+  const row = await env.DB
+    .prepare(
+      "SELECT " +
+        "(SELECT COUNT(*) FROM referral_redemptions WHERE referrer_id = ?) AS refs, " +
+        "(SELECT COUNT(*) FROM referral_redemptions WHERE referee_id = ?) AS mine"
+    )
+    .bind(userId, userId)
+    .first<{ refs: number; mine: number }>();
+  const joined = row?.refs ?? 0;
+  const n = Math.min(joined, REFERRAL_MAX_REFERRALS) + (row?.mine ? 1 : 0);
+  return {
+    ai: n * REFERRAL_BONUS.ai,
+    voiceWords: n * REFERRAL_BONUS.voiceWords,
+    voiceSeconds: n * REFERRAL_BONUS.voiceSeconds,
+    joined,
+  };
+}
+
+/// Plan limits + referral bonus. Only verified signed-in users earn bonus —
+/// anonymous/device subjects keep the anonymous cap.
+export async function limitsFor(env: Env, plan: Plan, userId: string | null) {
+  const base = PLAN_LIMITS[plan.tier];
+  const b = await referralBonus(env, userId);
+  return {
+    ai: base.ai + b.ai,
+    voiceWords: base.voiceWords + b.voiceWords,
+    voiceSeconds: base.voiceSeconds + b.voiceSeconds,
+  };
+}
+
 /// Expired plans read as free. Devices have no plan row → free.
 export async function planFor(env: Env, userId: string | null): Promise<Plan> {
   if (!userId) return { tier: "free", expiresAt: null };
@@ -232,7 +273,7 @@ export async function usageGate(request: Request, env: Env, now: () => Date): Pr
 export async function countAi(gate: UsageGate): Promise<Response | null> {
   const row = await addUsage(gate.env, gate.subject.subject, gate.info.week, 1, 0, 0);
   const limit = gate.subject.userId && !gate.subject.unverified
-    ? PLAN_LIMITS[gate.plan.tier].ai : ANON_AI_LIMIT;
+    ? (await limitsFor(gate.env, gate.plan, gate.subject.userId)).ai : ANON_AI_LIMIT;
   if (effectiveAi(row) > limit) {
     // Rejected attempts must not count — the meter never passes the limit.
     await addUsage(gate.env, gate.subject.subject, gate.info.week, -1, 0, 0);
@@ -255,7 +296,8 @@ export async function refundAi(gate: UsageGate): Promise<void> {
 /// Read-only check used by /v1/stt-token: refuse at the voice limit.
 export async function voiceExceeded(gate: UsageGate): Promise<boolean> {
   const row = await readUsage(gate.env, gate.subject.subject, gate.info.week);
-  const limits = PLAN_LIMITS[gate.plan.tier];
+  const limits = await limitsFor(gate.env, gate.plan,
+    gate.subject.unverified ? null : gate.subject.userId);
   return row.voice_words >= limits.voiceWords || row.voice_seconds >= limits.voiceSeconds;
 }
 

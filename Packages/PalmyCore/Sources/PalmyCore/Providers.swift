@@ -655,6 +655,22 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                                    body: ["words": words, "seconds": seconds])
     }
 
+    /// `GET /v1/referral` — my share code + referral stats. Needs a session.
+    public func referral() async throws -> ReferralStatus {
+        let data = try await requestData("/v1/referral", method: "GET", body: nil)
+        guard let dto = try? JSONDecoder().decode(ReferralStatus.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return dto
+    }
+
+    /// `POST /v1/referral/redeem` — enter a friend's code once. 404 =
+    /// unknown code, 409 = own code or already redeemed.
+    public func redeemReferral(code: String) async throws {
+        _ = try await requestData("/v1/referral/redeem", method: "POST",
+                                  body: ["code": code])
+    }
+
     /// `POST /v1/plan/refresh` — the Worker pulls the RevenueCat
     /// subscriber and upserts the plan. Needs a session.
     public func refreshPlan() async throws -> String {
@@ -798,5 +814,39 @@ public struct UsageStatus: Codable, Sendable, Equatable {
     public var voiceFraction: Double {
         max(Double(voice.words) / Double(max(1, voice.wordLimit)),
             Double(voice.seconds) / Double(max(1, voice.secondLimit)))
+    }
+}
+
+/// `GET /v1/referral` reply — my share code, join count and the bonus the
+/// server already folds into my weekly limits.
+public struct ReferralStatus: Codable, Sendable, Equatable {
+    public struct Bonus: Codable, Sendable, Equatable {
+        public var ai: Int
+        public var voiceWords: Int
+        public var voiceSeconds: Int
+
+        public init(ai: Int, voiceWords: Int, voiceSeconds: Int) {
+            self.ai = ai
+            self.voiceWords = voiceWords
+            self.voiceSeconds = voiceSeconds
+        }
+    }
+    public var code: String
+    public var joined: Int
+    public var bonus: Bonus
+    public var perFriend: Bonus
+    public var maxFriends: Int
+
+    public init(code: String, joined: Int, bonus: Bonus, perFriend: Bonus, maxFriends: Int) {
+        self.code = code
+        self.joined = joined
+        self.bonus = bonus
+        self.perFriend = perFriend
+        self.maxFriends = maxFriends
+    }
+
+    /// `AB12CD34` → `AB12-CD34` — grouped for humans.
+    public var prettyCode: String {
+        code.count == 8 ? "\(code.prefix(4))-\(code.suffix(4))" : code
     }
 }

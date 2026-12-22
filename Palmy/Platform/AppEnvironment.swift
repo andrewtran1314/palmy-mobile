@@ -1001,6 +1001,35 @@ public final class AppEnvironment {
     private static let usageCacheKey = "palmy.usage.cache"
     private static let usageFetchedAtKey = "palmy.usage.fetchedAt"
 
+    /// Refer-a-friend state (`GET /v1/referral`) — needs a session.
+    public private(set) var referralStatus: ReferralStatus?
+
+    public func refreshReferral() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyDemoReferral") {
+            referralStatus = ReferralStatus(
+                code: "PALMY42X", joined: 3,
+                bonus: .init(ai: 75, voiceWords: 0, voiceSeconds: 0),
+                perFriend: .init(ai: 25, voiceWords: 0, voiceSeconds: 0),
+                maxFriends: 10)
+            return
+        }
+        #endif
+        guard isOnline, cloudUser != nil else {
+            referralStatus = nil
+            return
+        }
+        referralStatus = try? await extraction.referral()
+    }
+
+    /// Redeems a friend's code, then refreshes referral + usage so the new
+    /// bonus shows immediately. Throws ProviderError on failure.
+    public func redeemReferral(code: String) async throws {
+        try await extraction.redeemReferral(code: code)
+        await refreshReferral()
+        await refreshUsage()
+    }
+
     public func refreshUsage() async {
         guard isOnline else { return }
         guard let status = try? await extraction.usage() else { return }

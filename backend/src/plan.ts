@@ -5,7 +5,7 @@ import { jsonError } from "./auth";
 import { sha256Hex, isSessionLive } from "./userSync";
 import {
   ANON_AI_LIMIT, PLAN_LIMITS, VOICE_MAX_SECONDS_PER_CALL, VOICE_MAX_WORDS_PER_CALL,
-  addUsage, effectiveAi, planFor, quotaError, readUsage, resolveSubject,
+  addUsage, effectiveAi, limitsFor, planFor, quotaError, readUsage, resolveSubject,
   type Plan, type UsageRow,
   validTimeZone, weekInfo,
 } from "./usage";
@@ -23,7 +23,7 @@ async function optionalUserId(request: Request, env: Env): Promise<string | null
   return row && isSessionLive(row.expires_at, Date.now()) ? row.user_id : null;
 }
 
-async function requireUserId(request: Request, env: Env): Promise<string | Response> {
+export async function requireUserId(request: Request, env: Env): Promise<string | Response> {
   const uid = await optionalUserId(request, env);
   return uid ?? jsonError(401, "session_invalid");
 }
@@ -62,9 +62,11 @@ export async function usageGet(request: Request, env: Env, now: () => Date): Pro
     tier: planRow && planRow.tier === "pro" && planRow.expires_at > nowMs ? "pro" : "free",
     expiresAt: planRow ? planRow.expires_at : null,
   };
-  const limits = subject.unverified
-    ? { ...PLAN_LIMITS[plan.tier], ai: ANON_AI_LIMIT }
-    : PLAN_LIMITS[plan.tier];
+  const limits = subject.userId && !subject.unverified
+    ? await limitsFor(env, plan, subject.userId)
+    : subject.unverified
+      ? { ...PLAN_LIMITS[plan.tier], ai: ANON_AI_LIMIT }
+      : PLAN_LIMITS[plan.tier];
   const usage = (usageRows.results?.[0] as UsageRow | undefined)
     ?? { ai: 0, ai_half: 0, voice_words: 0, voice_seconds: 0 };
   return Response.json({
@@ -98,7 +100,8 @@ export async function usageVoice(request: Request, env: Env, now: () => Date): P
     Math.max(0, Math.floor(Number(body.seconds) || 0)));
   const info = weekInfo(now(), validTimeZone(request.headers.get("X-Time-Zone")));
   const plan = await planFor(env, subject.userId);
-  const limits = PLAN_LIMITS[plan.tier];
+  const limits = await limitsFor(env, plan,
+    subject.unverified ? null : subject.userId);
   const row = await addUsage(env, subject.subject, info.week, 0, words, seconds);
   if (row.voice_words > limits.voiceWords || row.voice_seconds > limits.voiceSeconds) {
     return quotaError("voice", info.resetsAt);
