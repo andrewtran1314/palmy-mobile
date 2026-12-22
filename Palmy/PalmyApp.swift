@@ -4,15 +4,16 @@ import PalmyCore
 
 @main
 struct PalmyApp: App {
-    @State private var env = AppEnvironment()
+    @State private var env: AppEnvironment
 
     init() {
+        let env = AppEnvironment()
+        _env = State(initialValue: env)
         NotificationDelegate.shared.register()
         NotificationDelegate.shared.env = env
         BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.palmy.app.refresh",
                                         using: nil) { task in
             Task {
-                let env = AppEnvironment()
                 await env.rescheduleNotifications()
                 task.setTaskCompleted(success: true)
             }
@@ -50,6 +51,7 @@ struct PalmyApp: App {
                     env.scheduleTranscriptionTaskIfPending()
                 }
                 .onAppear {
+                    NotificationDelegate.shared.env = env
                     ingestInbox()
                     env.configurePurchases()
                     Task { await env.startCloud() }
@@ -63,7 +65,7 @@ struct PalmyApp: App {
                 .onOpenURL { url in
                     // palmy://notetaker from the Live Activity.
                     if url.host == "notetaker" || url.path == "/notetaker" {
-                        NotificationCenter.default.post(name: .palmyOpenNotetaker, object: nil)
+                        NotificationCenter.default.post(name: .palmyOpenNotetaker, object: MeetingActivityRoute(url: url))
                     } else if url.host == "dictate" || url.path == "/dictate" {
                         NotificationCenter.default.post(name: .palmyOpenDictate, object: nil)
                     }

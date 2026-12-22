@@ -25,6 +25,73 @@ final class MeetingDetailUITests: XCTestCase {
         return app
     }
 
+    func testSummaryLoadingKeepsResumeVisibleInBothAppearances() {
+        for appearance in ["Light", "Dark"] {
+            let app = launch(appearance: appearance, extra: [
+                "-PalmyDemoSummaryLoading", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            ])
+            let meeting = app.staticTexts["Vietnamese Greetings and Introductions"].firstMatch
+            XCTAssertTrue(meeting.waitForExistence(timeout: 15))
+            meeting.tap()
+            let summary = app.buttons["meetingTab-summary"]
+            XCTAssertTrue(summary.waitForExistence(timeout: 8))
+            XCTAssertTrue(summary.isSelected)
+            shoot("meeting-summary-loading-\(appearance.lowercased())")
+            let status = app.staticTexts["Polishing your summary…"]
+            XCTAssertTrue(status.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertEqual(status.label, "Polishing your summary…")
+            let resume = app.buttons["meetingResume"]
+            XCTAssertTrue(resume.isHittable)
+            XCTAssertTrue(resume.isEnabled)
+            XCTAssertGreaterThanOrEqual(resume.frame.height, 44)
+            XCTAssertLessThan(status.frame.midX, resume.frame.midX)
+            app.buttons["meetingTab-transcript"].tap()
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(
+                format: "label CONTAINS %@", "Rất vui được gặp bạn")).firstMatch.waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    func testQuotaShowsSavedTranscriptUpgradeAndEditableTitle() {
+        for appearance in ["Light", "Dark"] {
+            let app = launch(appearance: appearance, extra: [
+                "-PalmyDemoSummaryQuota", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            ])
+            let title = "Vietnamese Greetings and Introductions"
+            let meeting = app.staticTexts[title].firstMatch
+            XCTAssertTrue(meeting.waitForExistence(timeout: 15))
+            meeting.tap()
+            XCTAssertTrue(app.staticTexts["meetingSummaryQuota"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.staticTexts["Polishing your summary…"].exists)
+            let upgrade = app.buttons["meetingQuotaUpgrade"]
+            XCTAssertTrue(upgrade.isHittable)
+            XCTAssertTrue(app.buttons["meetingResume"].isHittable)
+            shoot("meeting-quota-\(appearance.lowercased())")
+            upgrade.tap()
+            XCTAssertTrue(app.buttons["paywallAnnual"].waitForExistence(timeout: 8))
+            app.navigationBars.buttons.firstMatch.tap()
+
+            let editTitle = app.buttons["meetingEditTitle"]
+            XCTAssertTrue(editTitle.waitForExistence(timeout: 5))
+            editTitle.tap()
+            let field = app.textFields["meetingTitleInput"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertEqual(field.value as? String, title)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: title.count)
+                           + "Team check-in")
+            XCTAssertEqual(field.value as? String, "Team check-in")
+            app.buttons["meetingTitleSave"].tap()
+            let renamed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Team check-in"),
+                                                     object: editTitle)
+            XCTAssertEqual(XCTWaiter.wait(for: [renamed], timeout: 5), .completed)
+            app.buttons["meetingTab-transcript"].tap()
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(
+                format: "label CONTAINS %@", "Rất vui được gặp bạn")).firstMatch.waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
     func testTabsNotesAndResume() throws {
         let app = launch()
         XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
@@ -106,6 +173,48 @@ final class MeetingDetailUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[text].exists, "Missing utterance: \(text)")
         }
         shoot("meeting-saved-timestamps")
+    }
+
+    func testLiveTranscriptStitchesAContinuationButKeepsNewLinesAndTimestamps() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyForceDark",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-PalmyOpenSection", "notetaker", "-PalmyFakeMeetingStitch"]
+        app.launch()
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        newMeeting.tap()
+        let start = app.buttons["startRecording"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+
+        let lines = app.staticTexts.matching(identifier: "meetingLiveSegment")
+        let first = lines.matching(NSPredicate(format: "label == %@", "[0:01] We need the report")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let extended = lines.matching(NSPredicate(
+            format: "label == %@", "[0:01] We need the report by Friday.")).firstMatch
+        XCTAssertTrue(extended.waitForExistence(timeout: 7))
+        let speakerChange = lines.matching(NSPredicate(
+            format: "label == %@", "[0:06] Who will own the launch?")).firstMatch
+        XCTAssertTrue(speakerChange.waitForExistence(timeout: 7))
+        XCTAssertEqual(lines.allElementsBoundByIndex.map(\.label), [
+            "[0:01] We need the report by Friday.",
+            "[0:04] The budget is approved.",
+            "[0:06] Who will own the launch?",
+        ])
+        shoot("meeting-live-stitched")
+
+        app.buttons["stopRecording"].tap()
+        app.alerts.buttons.matching(NSPredicate(format: "label == %@", "Stop and save")).firstMatch.tap()
+        let savedTab = app.buttons["meetingTab-transcript"]
+        XCTAssertTrue(savedTab.waitForExistence(timeout: 15))
+        savedTab.tap()
+        XCTAssertTrue(app.staticTexts["We need the report by Friday."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["[0:01]"].exists)
+        XCTAssertTrue(app.staticTexts["[0:04]"].exists)
+        XCTAssertTrue(app.staticTexts["[0:06]"].exists)
+        XCTAssertFalse(app.staticTexts["[0:03]"].exists)
+        shoot("meeting-saved-stitched")
     }
 
     func testThoughtsKeyboardReleasesWhenSwitchingTabs() throws {

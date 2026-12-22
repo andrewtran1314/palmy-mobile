@@ -84,6 +84,51 @@ describe("POST /v1/polish", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { action: "merge", text: "We need the report by Friday." },
+    { action: "keep", text: "By Friday." },
+  ])("returns a structured $action without changing the legacy contract", async (result) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(JSON.stringify(result)));
+    const response = await handler(fetch).fetch(post({
+      mode: "stitch", previous: "We need the report", text: "by Friday.", gapMs: 300, sameSpeaker: true,
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(result);
+    const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(payload.generationConfig.responseMimeType).toBe("application/json");
+    expect(payload.systemInstruction.parts[0].text).toContain("changes speaker, or is ambiguous");
+    expect(payload.systemInstruction.parts[0].text).not.toContain("We need the report");
+    expect(JSON.parse(payload.contents[0].parts[0].text)).toEqual({
+      previous: "We need the report", transcript: "by Friday.", gapMs: 300, sameSpeaker: true,
+    });
+  });
+
+  it("rejects unbounded windows and speaker changes without calling the model", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const h = handler(fetch);
+    const window = { mode: "stitch", previous: "previous", text: "next", gapMs: 1200 };
+    for (const patch of [{ previous: "" }, { previous: "one\ntwo" }, { gapMs: 1501 },
+                         { gapMs: "300" }, { gapMs: -1 }, { sameSpeaker: false },
+                         { text: "x".repeat(480) }]) {
+      expect((await h.fetch(post({ ...window, ...patch }))).status).toBe(400);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on malformed stitch responses, dropped lines and timeouts", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const h = handler(fetch);
+    const request = () => post({ mode: "stitch", previous: "We need the report", text: "by Friday.", gapMs: 0 });
+    for (const raw of ["plain text", "null", '{"action":"delete","text":"Report"}',
+                       '{"action":"keep","text":""}', '{"action":"merge","text":"We need the report."}',
+                       '{"action":"merge","text":"By Friday!"}']) {
+      fetch.mockResolvedValueOnce(reply(raw));
+      expect((await h.fetch(request())).status).toBe(502);
+    }
+    fetch.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+    expect((await h.fetch(request())).status).toBe(504);
+  });
+
   it("fails closed when unconfigured, Gemini fails, or output is unsafe to substitute", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();
     expect((await handler(fetch, { GEMINI_API_KEY: undefined }).fetch(post({ text: "hello" }))).status).toBe(503);

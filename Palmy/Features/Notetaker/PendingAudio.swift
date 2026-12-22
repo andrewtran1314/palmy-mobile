@@ -18,6 +18,7 @@ final class PendingAudioWriter {
     private let inputLock = NSLock()
     private var muted = false
     private var consumer: ((AVAudioPCMBuffer) -> Void)?
+    private var cloudConsumer: ((AVAudioPCMBuffer) -> Void)?
     var isMuted: Bool {
         get { inputLock.withLock { muted } }
         set { inputLock.withLock { muted = newValue } }
@@ -25,6 +26,10 @@ final class PendingAudioWriter {
 
     func forwardAudio(to consumer: ((AVAudioPCMBuffer) -> Void)?) {
         inputLock.withLock { self.consumer = consumer }
+    }
+
+    func forwardCloudAudio(to consumer: ((AVAudioPCMBuffer) -> Void)?) {
+        inputLock.withLock { cloudConsumer = consumer }
     }
 
     private let engine = AVAudioEngine()
@@ -136,7 +141,10 @@ final class PendingAudioWriter {
         return { [weak self] buffer in
             guard let self else { return }
             let silent = self.inputLock.withLock {
-                if !self.muted { self.consumer?(buffer) }
+                if !self.muted {
+                    self.cloudConsumer?(buffer)
+                    self.consumer?(buffer)
+                }
                 return self.muted
             }
             let level = silent ? self.meter.silence() : self.meter.push(buffer)

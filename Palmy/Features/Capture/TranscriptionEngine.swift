@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A live dictation engine. Implementations: AppleSpeechEngine (on-device
 /// SFSpeechRecognizer) and SonioxEngine (WebSocket realtime).
@@ -8,9 +9,22 @@ protocol TranscriptionEngine: AnyObject {
     var level: Float { get }
     var isRunning: Bool { get }
     var recordedSeconds: Double { get }
+    var cloudAudioSeconds: Double { get }
     func start()
     func stop()
     var onEvent: (@Sendable (TranscriptionEvent) -> Void)? { get set }
+}
+
+extension TranscriptionEngine {
+    var cloudAudioSeconds: Double { 0 }
+}
+
+struct CloudAudioMeter {
+    private let bytes = OSAllocatedUnfairLock(initialState: 0)
+
+    var seconds: Double { bytes.withLock { Double($0) / 32_000 } }
+
+    func recordPCM16(_ data: Data) { bytes.withLock { $0 += data.count } }
 }
 
 enum TranscriptionEvent {

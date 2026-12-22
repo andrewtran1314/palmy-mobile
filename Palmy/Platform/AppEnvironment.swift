@@ -89,6 +89,65 @@ public final class AppEnvironment {
     public var speechPermissionsGranted = false
     /// NWPathMonitor reachability — pending rows show "waiting for a connection".
     public private(set) var isOnline = true
+    private(set) var appConfiguration: AppConfiguration?
+    private(set) var confirmedAppConfiguration: AppConfiguration?
+    let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        .flatMap(AppVersion.init)
+    private static let appConfigCacheKey = "palmy.publicAppConfig"
+    private static let appConfigSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 4
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+    private struct CachedAppConfiguration: Codable {
+        let savedAt: Date
+        let data: Data
+    }
+
+    @MainActor
+    func refreshAppConfiguration() async {
+        #if DEBUG
+        if let data = ProcessInfo.processInfo.environment["PALMY_APP_CONFIG_FIXTURE"]?.data(using: .utf8) {
+            let decoded = try? JSONDecoder().decode(AppConfiguration.self, from: data)
+            appConfiguration = decoded
+            confirmedAppConfiguration = decoded
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("-PalmyTempStore") { return }
+        #endif
+        let defaults = UserDefaults.standard
+        let decoder = JSONDecoder()
+        var cached: AppConfiguration?
+        if let blob = defaults.data(forKey: Self.appConfigCacheKey),
+           let snapshot = try? decoder.decode(CachedAppConfiguration.self, from: blob) {
+            let age = Date().timeIntervalSince(snapshot.savedAt)
+            if (0..<86_400).contains(age) { cached = try? decoder.decode(AppConfiguration.self, from: snapshot.data) }
+        }
+        if appConfiguration == nil { appConfiguration = cached }
+        guard isOnline else {
+            confirmedAppConfiguration = nil
+            appConfiguration = cached
+            return
+        }
+        var request = URLRequest(url: proxyBase.appendingPathComponent("/v1/app/config"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await Self.appConfigSession.data(for: request)
+            guard !Task.isCancelled else { return }
+            guard isOnline, (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let config = try decoder.decode(AppConfiguration.self, from: data)
+            appConfiguration = config
+            confirmedAppConfiguration = config
+            defaults.set(try? JSONEncoder().encode(CachedAppConfiguration(savedAt: Date(), data: data)),
+                         forKey: Self.appConfigCacheKey)
+        } catch {
+            guard !Task.isCancelled else { return }
+            confirmedAppConfiguration = nil
+            appConfiguration = cached
+        }
+    }
     private(set) var meetingConnectionConstrained = false
     private var pathMonitor: NWPathMonitor?
 
@@ -199,6 +258,12 @@ public final class AppEnvironment {
         // Bind to the cached user's store when a session exists, else the
         // unclaimed store — the signed-in user's data is never bound for
         // anyone else.
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmySignOut") {
+            Keychain.setSessionToken(nil)
+            Self.clearCachedUser()
+        }
+        #endif
         let initialAccountId: String
         if Keychain.sessionToken != nil, let cached = Self.cachedUser() {
             cloudUser = cached
@@ -250,11 +315,17 @@ public final class AppEnvironment {
         try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         filesDir = files
 
+        var geocode: (@Sendable (PhotoLocation) async -> String?)?
+        #if DEBUG
+        if let address = ProcessInfo.processInfo.environment["PALMY_GPS_ADDRESS_FIXTURE"] {
+            geocode = { _ in address }
+        }
+        #endif
         capture = CaptureService(repo: repo, ocr: ocr, queue: queue,
-                                 deviceId: deviceId, filesDir: files)
+                                 deviceId: deviceId, filesDir: files, geocode: geocode)
         let repoRef = repo
         notifications = NotificationAdapter(
-            center: SystemNotificationCenter(),
+            center: SystemNotificationCenter(), now: now,
             context: { r in
                 // Renewal reminders anchor on "sub:<uuid>"; bills/plain
                 // reminders may carry a linked item.
@@ -264,7 +335,7 @@ public final class AppEnvironment {
                        .first(where: { $0.id == subId }) {
                     return ReminderContext(subscription: sub)
                 }
-                if let itemId = r.itemId, let item = try? repoRef.item(id: itemId) {
+                if let itemId = r.itemId, let item = try? repoRef.item(id: itemId), item.deletedAt == nil {
                     let fields = (try? repoRef.fields(itemId: itemId)) ?? []
                     let thumb = (try? repoRef.attachments(itemId: itemId))?
                         .first { $0.deletedAt == nil && $0.mime.hasPrefix("image/") }
@@ -334,12 +405,46 @@ public final class AppEnvironment {
     /// All live reminders, for NotificationAdapter.apply.
     public func reminders() async -> [Reminder] {
         (try? await db.queue.read { d in
-            try Reminder.filter(Column("deletedAt") == nil).fetchAll(d)
+            let reminders = try Reminder.filter(Column("deletedAt") == nil).fetchAll(d)
+            return try reminders.compactMap { reminder in
+                guard let itemId = reminder.itemId, reminder.anchorFieldKey?.hasPrefix("sub:") != true else { return reminder }
+                guard let item = try Item.fetchOne(d, key: itemId), item.deletedAt == nil else { return nil }
+                let fields = try ExtractedField.filter(Column("itemId") == itemId && Column("deletedAt") == nil).fetchAll(d)
+                if reminder.anchorFieldKey == "dueDate", fields.contains(where: { $0.key == "paidAt" }) { return nil }
+                if reminder.origin == .suggested, let key = reminder.anchorFieldKey,
+                   !fields.contains(where: { $0.key == key && ($0.origin == .user
+                    || DocumentFieldPolicy.allowsAutomaticField($0.key, type: $0.valueType, kind: item.kind)) }) { return nil }
+                var resolved = reminder
+                resolved.fireAt = ReminderPlanner.resolveFireDate(reminder, fields: fields)
+                return resolved
+            }
         }) ?? []
     }
 
+    @ObservationIgnored private var notificationRefreshPending = false
+    @ObservationIgnored private var notificationRefreshRunning = false
+
+    @MainActor
     public func rescheduleNotifications() async {
-        await notifications.apply(reminders: await reminders())
+        notificationRefreshPending = true
+        guard !notificationRefreshRunning else { return }
+        notificationRefreshRunning = true
+        defer { notificationRefreshRunning = false }
+        while notificationRefreshPending {
+            notificationRefreshPending = false
+            let generation = storeGeneration
+            let snapshot = await reminders()
+            guard generation == storeGeneration else { notificationRefreshPending = true; continue }
+            await notifications.apply(reminders: snapshot)
+            let future = snapshot.filter { $0.state == .scheduled }.compactMap(\.fireAt).filter { $0 > now() }
+            if future.count > 63, let next = future.min() {
+                let request = BGAppRefreshTaskRequest(identifier: "com.palmy.app.refresh")
+                request.earliestBeginDate = next.addingTimeInterval(60)
+                try? BGTaskScheduler.shared.submit(request)
+            } else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "com.palmy.app.refresh")
+            }
+        }
     }
 
     // MARK: - Palmy Cloud sign-in + sync
@@ -403,13 +508,6 @@ public final class AppEnvironment {
     @MainActor
     public func startCloud() async {
         #if DEBUG
-        // -PalmySignOut: drop any cached session so the gate shows —
-        // a previous launch may have left a token + cached user behind.
-        if ProcessInfo.processInfo.arguments.contains("-PalmySignOut") {
-            Keychain.setSessionToken(nil)
-            Self.clearCachedUser()
-            cloudUser = nil
-        }
         // E2E hook: -PalmyTestSession <token> injects a minted session.
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyTestSession"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
@@ -426,7 +524,7 @@ public final class AppEnvironment {
             }
         }
         #endif
-        guard Keychain.sessionToken != nil else { return }
+        guard let token = Keychain.sessionToken else { return }
         // Refresh the profile first; offline keeps the cached user.
         struct MeReply: Decodable {
             struct User: Decodable { let id: String; let email: String; let name: String? }
@@ -437,23 +535,24 @@ public final class AppEnvironment {
             req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
         }
         req.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
-        if let token = Keychain.sessionToken {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        if let (data, res) = try? await URLSession.shared.data(for: req),
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let reply = try? await URLSession.shared.data(for: req)
+        guard Keychain.sessionToken == token else { return }
+        if let (data, res) = reply,
            (res as? HTTPURLResponse)?.statusCode == 200,
            let me = try? JSONDecoder().decode(MeReply.self, from: data) {
             let user = CloudUser(id: me.user.id, email: me.user.email,
                                  name: me.user.name)
-            cloudUser = user
+            guard bindCloudUser(user) else { return }
             Self.cacheUser(user)
             if revenueCatAvailable {
                 _ = try? await Purchases.shared.logIn(me.user.id)
             }
         }
-        if cloudUser == nil { cloudUser = Self.cachedUser() }
+        if cloudUser == nil, let cached = Self.cachedUser() {
+            guard bindCloudUser(cached) else { return }
+        }
         if let user = cloudUser {
-            activateStore(for: user.id)
             // Engine only runs on a store owned by the session user —
             // never on _unclaimed or a store owned by someone else.
             if AccountStore.owner(of: AccountStore.current) == user.id {
@@ -467,24 +566,40 @@ public final class AppEnvironment {
 
     @MainActor
     public func signInWithGoogle() async throws {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyStubSignIn") {
+            let user = CloudUser(id: "auth-ui-test", email: "auth@example.test", name: nil)
+            guard bindCloudUser(user) else { throw SignInError.server("store_unavailable") }
+            return
+        }
+        #endif
         let clientID = Bundle.main.object(forInfoDictionaryKey: "PalmyGoogleClientID") as? String ?? ""
         let result = try await GoogleSignIn.signIn(clientID: clientID,
                                                    proxyURL: proxyBase,
                                                    clientKey: clientKey,
                                                    deviceID: deviceId)
-        await acceptSession(token: result.sessionToken, userId: result.userId,
-                            email: result.email, name: result.name)
+        try await acceptSession(token: result.sessionToken, userId: result.userId,
+                                email: result.email, name: result.name)
+    }
+
+    @MainActor
+    private func bindCloudUser(_ user: CloudUser) -> Bool {
+        activateStore(for: user.id)
+        guard storeAccountId == user.id, AccountStore.owner(of: AccountStore.current) == user.id else {
+            return false
+        }
+        cloudUser = user
+        return true
     }
 
     /// Shared session finish for every provider.
     @MainActor
     private func acceptSession(token: String, userId: String,
-                               email: String, name: String?) async {
-        Keychain.setSessionToken(token)
+                               email: String, name: String?) async throws {
         let user = CloudUser(id: userId, email: email, name: name)
+        guard bindCloudUser(user) else { throw SignInError.server("store_unavailable") }
+        Keychain.setSessionToken(token)
         Self.cacheUser(user)
-        cloudUser = user
-        activateStore(for: userId)
         if revenueCatAvailable {
             _ = try? await Purchases.shared.logIn(userId)
         }
@@ -498,18 +613,19 @@ public final class AppEnvironment {
 
     public enum SignInError: LocalizedError {
         case appleCancelled
+        case rateLimited(Int?)
         case server(String)
         public var errorDescription: String? {
             switch self {
             case .appleCancelled: return nil
+            case .rateLimited: return String(localized: "Too many attempts — try again a bit later.")
             case .server(let code):
                 switch code {
                 case "invalid_credentials": return String(localized: "Wrong email or password.")
-                case "email_in_use": return String(localized: "An account already uses this email — sign in instead.")
                 case "invalid_email": return String(localized: "That doesn't look like an email address.")
-                case "password_too_short": return String(localized: "Password needs at least 8 characters.")
-                case "password_too_common": return String(localized: "That password is too common — pick something less guessable.")
-                case "rate_limited": return String(localized: "Too many attempts — try again a bit later.")
+                case "invalid_code": return String(localized: "That code doesn’t match. Try the latest code from your email.")
+                case "code_expired": return String(localized: "This code can’t be used anymore. Request a new one.")
+                case "email_unavailable": return String(localized: "We couldn’t send a code right now. Try again shortly.")
                 default: return String(localized: "Sign-in failed — try again.")
                 }
             }
@@ -521,20 +637,18 @@ public final class AppEnvironment {
         let (token, userId, email, name) = try await AppleSignIn.exchange(
             credential: credential, proxyURL: proxyBase, clientKey: clientKey,
             deviceID: deviceId, timeZone: TimeZone.current.identifier)
+        try await acceptSession(token: token, userId: userId, email: email, name: name)
         UserDefaults.standard.set(userId, forKey: "palmy.appleUserId")
-        await acceptSession(token: token, userId: userId, email: email, name: name)
     }
 
-    private struct PasswordReply: Decodable {
-        struct User: Decodable { let id: String; let email: String; let name: String? }
+    private struct SessionReply: Decodable {
+        struct User: Decodable { let id: String; let email: String?; let name: String? }
         let sessionToken: String
         let user: User
     }
 
-    /// POST /v1/auth/password/{signup,login} — same session shape as OAuth.
     @MainActor
-    private func passwordCall(_ path: String, email: String,
-                              password: String, name: String?) async throws {
+    private func authRequest<Reply: Decodable>(_ path: String, body: [String: String]) async throws -> Reply {
         var req = URLRequest(url: proxyBase.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -542,64 +656,59 @@ public final class AppEnvironment {
         if let key = clientKey, !key.isEmpty {
             req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
         }
-        var body: [String: String] = ["email": email, "password": password, "deviceId": deviceId]
-        if let name { body["name"] = name }
         req.httpBody = try JSONEncoder().encode(body)
         let (data, res) = try await URLSession.shared.data(for: req)
-        guard let http = res as? HTTPURLResponse, http.statusCode == 200,
-              let auth = try? JSONDecoder().decode(PasswordReply.self, from: data)
-        else {
+        guard let http = res as? HTTPURLResponse else { throw SignInError.server("bad_auth_response") }
+        if http.statusCode == 429 {
+            throw SignInError.rateLimited(http.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init))
+        }
+        guard http.statusCode == 200 else {
             let code = ((try? JSONDecoder().decode([String: String].self, from: data))?["error"]) ?? "bad_auth_response"
             throw SignInError.server(code)
         }
-        await acceptSession(token: auth.sessionToken, userId: auth.user.id,
-                      email: auth.user.email, name: auth.user.name)
+        return try JSONDecoder().decode(Reply.self, from: data)
     }
 
-    public struct EmailCheck: Sendable, Hashable {
-        public var exists: Bool
-        public var hasPassword: Bool
-        public var providers: [String]
+    struct EmailChallenge: Decodable, Hashable {
+        let challengeId: String
+        let resendAfter: Int
     }
 
-    /// POST /v1/auth/email/check — identifier-first step: does this email
-    /// already have an account, and how does it sign in.
     @MainActor
-    public func checkEmail(_ email: String) async throws -> EmailCheck {
-        var req = URLRequest(url: proxyBase.appendingPathComponent("/v1/auth/email/check"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let key = clientKey, !key.isEmpty {
-            req.setValue(key, forHTTPHeaderField: "X-Palmy-Key")
+    func requestEmailCode(email: String) async throws -> EmailChallenge {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyStubEmailCode") {
+            return EmailChallenge(challengeId: UUID().uuidString, resendAfter: 60)
         }
-        req.httpBody = try JSONEncoder().encode(["email": email])
-        let (data, res) = try await URLSession.shared.data(for: req)
-        struct Reply: Decodable {
-            let exists: Bool
-            let hasPassword: Bool
-            let providers: [String]
+        #endif
+        let language = Locale.current.language.languageCode?.identifier ?? "en"
+        return try await authRequest("/v1/auth/email/code", body: ["email": email, "language": language])
+    }
+
+    @MainActor
+    func verifyEmailCode(email: String, challenge: EmailChallenge, code: String) async throws {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyStubEmailCode") {
+            guard code == "012345" else { throw SignInError.server("invalid_code") }
+            let user = CloudUser(id: "email-code-ui-test", email: email, name: nil)
+            guard bindCloudUser(user) else { throw SignInError.server("store_unavailable") }
+            return
         }
-        guard let http = res as? HTTPURLResponse, http.statusCode == 200,
-              let r = try? JSONDecoder().decode(Reply.self, from: data)
-        else {
-            let code = ((try? JSONDecoder().decode([String: String].self, from: data))?["error"]) ?? "bad_auth_response"
-            throw SignInError.server(code)
-        }
-        return EmailCheck(exists: r.exists, hasPassword: r.hasPassword,
-                          providers: r.providers)
+        #endif
+        let auth: SessionReply = try await authRequest("/v1/auth/email/verify", body: [
+            "email": email, "challengeId": challenge.challengeId, "code": code, "deviceId": deviceId,
+        ])
+        try await acceptSession(token: auth.sessionToken, userId: auth.user.id,
+                                email: auth.user.email ?? email, name: auth.user.name)
     }
 
     @MainActor
     public func signInWithPassword(email: String, password: String) async throws {
-        try await passwordCall("/v1/auth/password/login", email: email,
-                               password: password, name: nil)
-    }
-
-    @MainActor
-    public func signUpWithPassword(email: String, password: String,
-                                   name: String?) async throws {
-        try await passwordCall("/v1/auth/password/signup", email: email,
-                               password: password, name: name)
+        let auth: SessionReply = try await authRequest("/v1/auth/password/login", body: [
+            "email": email, "password": password, "deviceId": deviceId,
+        ])
+        try await acceptSession(token: auth.sessionToken, userId: auth.user.id,
+                                email: auth.user.email ?? email, name: auth.user.name)
     }
 
     /// Apple credential revocation check — sign out if the user revoked Palmy
@@ -708,13 +817,49 @@ public final class AppEnvironment {
     /// Transcribes segments left in pending-audio/ (offline meetings),
     /// then re-arms the BG task while work remains. Called on launch after
     /// recovery, on connectivity restore, and on foreground.
+    var canRunDeferredTranscription: Bool {
+        !meetingsForcedOffline && (WhisperDecoder.modelURL != nil || (isOnline && !meetingConnectionConstrained))
+    }
+
     @MainActor
     public func runDeferredTranscription() {
-        guard isOnline, !meetingConnectionConstrained, !meetingsForcedOffline else { return }
+        guard canRunDeferredTranscription else { return }
         Task {
             await deferredTranscriber.run()
             scheduleTranscriptionTaskIfPending()
         }
+    }
+
+    @MainActor
+    var sampleEmailDraft: EmailDraft? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyFakeEmailDraft") {
+            return EmailDraft(subject: "Report update",
+                              body: "Hi team,\n\nThe report is ready for review.\n\nBest regards,")
+        }
+        #endif
+        return nil
+    }
+
+    @MainActor
+    func reviseEmail(_ draft: EmailDraft, instruction: String, tone: EmailTone) async throws -> EmailDraft {
+        #if DEBUG
+        if sampleEmailDraft != nil {
+            let amendment: String
+            switch instruction {
+            case "Add the appendix": amendment = "The appendix is also ready for review."
+            case "Make it more professional": amendment = "Please share any feedback at your convenience."
+            case "Confirm the Friday deadline": amendment = "Please confirm whether Friday still works."
+            case "Add the final review": amendment = "We’ll include a final review before sending."
+            default: amendment = instruction
+            }
+            let body = draft.body.hasSuffix("\n\nBest regards,")
+                ? String(draft.body.dropLast("\n\nBest regards,".count)) + "\n\n" + amendment + "\n\nBest regards,"
+                : draft.body + "\n\n" + amendment
+            return EmailDraft(subject: draft.subject, body: body)
+        }
+        #endif
+        return try await extraction.reviseEmail(draft, instruction: instruction, tone: tone.rawValue)
     }
 
     @MainActor
@@ -723,9 +868,13 @@ public final class AppEnvironment {
         return try await extraction.polishSpeech(text, forCapture: forCapture)
     }
 
-    /// Arm `com.palmy.app.transcribe` while pending markers exist — the
-    /// BG request needs the network, so offline meetings get finished
-    /// without burning battery on retries.
+    @MainActor
+    func stitchSpeech(_ window: LiveMeetingTranscript.Window) async throws -> SpeechStitchResult? {
+        guard isOnline, !meetingConnectionConstrained else { return nil }
+        return try await extraction.stitchSpeech(window)
+    }
+
+    /// Arm `com.palmy.app.transcribe` while pending markers exist.
     public func scheduleTranscriptionTaskIfPending() {
         let pending = (try? db.queue.read { d in
             try ExtractedField
@@ -735,7 +884,7 @@ public final class AppEnvironment {
         }) ?? 0
         guard pending > 0 else { return }
         let req = BGProcessingTaskRequest(identifier: "com.palmy.app.transcribe")
-        req.requiresNetworkConnectivity = true
+        req.requiresNetworkConnectivity = WhisperDecoder.modelURL == nil
         try? BGTaskScheduler.shared.submit(req)
     }
 
@@ -743,9 +892,9 @@ public final class AppEnvironment {
     /// called on launch and foreground.
     public func advanceSubscriptions() {
         Task {
-            let changed = (try? repo.advanceSubscriptions(now: now())) ?? false
+            _ = try? repo.advanceSubscriptions(now: now())
             try? repo.syncSubscriptionReminders(now: now(), deviceId: deviceId)
-            if changed { await rescheduleNotifications() }
+            await rescheduleNotifications()
         }
     }
 
@@ -895,8 +1044,17 @@ public final class AppEnvironment {
 
     /// Voice meters are reported by the app after each dictation take.
     public func reportVoiceUsage(words: Int, seconds: Int) {
+        let userID = cloudUser?.id
         Task {
-            await extraction.reportVoice(words: words, seconds: seconds)
+            var remaining = seconds
+            var first = true
+            repeat {
+                guard cloudUser?.id == userID else { return }
+                let batch = min(600, max(0, remaining))
+                await extraction.reportVoice(words: first ? words : 0, seconds: batch)
+                first = false
+                remaining -= batch
+            } while remaining > 0
             await refreshUsage()
         }
     }
@@ -920,7 +1078,12 @@ public final class AppEnvironment {
 
     /// Public RevenueCat iOS SDK key from Config/Base.xcconfig →
     /// Info.plist. Empty means purchases are off for this build.
-    public var revenueCatAvailable: Bool { !revenueCatKey.isEmpty }
+    public var revenueCatAvailable: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyDisablePurchases") { return false }
+        #endif
+        return !revenueCatKey.isEmpty
+    }
     /// RevenueCat entitlement id ("Pro" in the wizard — matched
     /// case-insensitively when reading customerInfo).
     @ObservationIgnored public var rcEntitlement: String {

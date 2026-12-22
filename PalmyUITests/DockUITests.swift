@@ -107,11 +107,10 @@ final class DockUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Account drawer: identity, usage bar, rows; Settings pushes.
+    /// Account drawer: weekly usage and actions; Settings pushes.
     func testAccountDrawer() throws {
         var app = launch(style: "Light", extra: ["-PalmyOpenDrawer"])
-        for label in ["You", "Stored on this iPhone", "AI reads today",
-                      "Refer a friend", "Settings", "Account"] {
+        for label in ["This week", "Renewals", "Refer a friend", "Settings", "Account"] {
             XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: 15)
                           || app.buttons[label].exists,
                           "drawer missing \(label)")
@@ -121,7 +120,7 @@ final class DockUITests: XCTestCase {
         app.terminate()
 
         app = launch(style: "Dark", extra: ["-PalmyOpenDrawer"])
-        XCTAssertTrue(app.staticTexts["AI reads today"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["This week"].waitForExistence(timeout: 15))
         sleep(1)
         shoot("drawer-dark.png")
         app.terminate()

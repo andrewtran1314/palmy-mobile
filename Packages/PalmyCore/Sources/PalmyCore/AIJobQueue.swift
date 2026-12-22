@@ -1,6 +1,17 @@
 import Foundation
 import GRDB
 
+public extension AIJob {
+    static var summaryJobs: QueryInterfaceRequest<AIJob> {
+        AIJob.filter(Column("type") == AIJobType.extract.rawValue && Column("deletedAt") == nil)
+            .order(Column("updatedAt").desc, Column("createdAt").desc)
+    }
+
+    var isAIQuotaPaused: Bool {
+        state == .queued && lastError == "quotaExceeded:ai"
+    }
+}
+
 public actor AIJobQueue {
     static let backoffs: [TimeInterval] = [30, 120, 600]
     static let maxAttempts = 3
@@ -24,13 +35,30 @@ public actor AIJobQueue {
     }
 
     public func enqueueExtract(itemId: UUID, backfill: Bool = false) async throws {
-        let now = self.now()
-        let job = AIJob(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                        deviceId: try await deviceId(for: itemId) ?? "", itemId: itemId,
-                        type: backfill ? .extractBackfill : .extract,
-                        state: .queued, attempts: 0,
-                        lastError: nil, nextAttemptAt: now)
-        try await repo.db.queue.write { db in try job.insert(db) }
+        let date = now()
+        try await repo.db.queue.write { db in
+            guard let item = try Item.fetchOne(db, key: itemId), item.deletedAt == nil else { return }
+            let isMeetingSummary = item.source == .meeting && !backfill
+            let pausedJob = isMeetingSummary ? try AIJob
+                .filter(Column("state") == AIJobState.queued.rawValue
+                        && Column("deletedAt") == nil
+                        && Column("lastError") == "quotaExceeded:ai"
+                        && Column("nextAttemptAt") > date)
+                .order(Column("nextAttemptAt")).fetchOne(db) : nil
+            if isMeetingSummary,
+               try AIJob.summaryJobs.filter(Column("itemId") == itemId
+                                            && Column("state") == AIJobState.queued.rawValue)
+                   .fetchCount(db) > 0 {
+                return
+            }
+            let job = AIJob(id: UUID(), createdAt: date, updatedAt: date, deletedAt: nil,
+                            deviceId: item.deviceId, itemId: itemId,
+                            type: backfill ? .extractBackfill : .extract,
+                            state: .queued, attempts: 0,
+                            lastError: pausedJob?.lastError,
+                            nextAttemptAt: pausedJob?.nextAttemptAt ?? date)
+            try job.insert(db)
+        }
     }
 
     /// Plan upgraded: quota-paused jobs become runnable immediately.
@@ -73,6 +101,17 @@ public actor AIJobQueue {
             try? await update(job)
             return
         }
+        let mayBePlainNote = item.source.isPlainNoteSource || item.source == .share
+        let attachments = mayBePlainNote ? ((try? repo.attachments(itemId: item.id)) ?? []) : []
+        let isPlainNote = item.isPlainNote(hasAttachments: !attachments.isEmpty)
+        let extractionSource: ItemSource
+        if isPlainNote {
+            extractionSource = item.source == .share ? .text : item.source
+        } else if item.source.isPlainNoteSource {
+            extractionSource = attachments.contains { $0.mime == "application/pdf" } ? .share : .photo
+        } else {
+            extractionSource = item.source
+        }
 
         // Daily cap: defer to next day without consuming an attempt
         if let count = try? await todayRunCount(), count >= dailyCap {
@@ -105,31 +144,58 @@ public actor AIJobQueue {
         }
 
         job.state = .running
+        job.lastError = nil
         try? await update(job)
-        item.status = .processing
-        item.updatedAt = now
-        try? await repo.update(item)
+        let isBackfillReady = job.type == .extractBackfill && item.status == .ready
+        if !isPlainNote && !isBackfillReady {
+            item.status = .processing
+            item.updatedAt = now
+            try? await repo.update(item)
+        }
 
         do {
             // locale is the UI language hint only — the Worker must never let
             // it influence the output language (meetings proved it can).
             let locale = Locale.current
             let knownTags = ((try? repo.allTags(limit: 40)) ?? []).map(\.name)
-            let result = try await provider.extract(
+            let candidate = try await provider.extract(
                 text: item.rawText, locale: locale,
-                source: item.source, knownTags: knownTags,
+                source: extractionSource, knownTags: knownTags,
                 purpose: job.type == .extractBackfill ? "backfill" : nil,
                 meetingDate: item.source == .meeting ? item.createdAt : nil)
-            if item.source == .meeting {
+            let result = DocumentFieldPolicy.checked(candidate, source: item.source, text: item.rawText)
+            if item.source == .meeting || isPlainNote {
+                let pending = item.source == .meeting
+                    ? try await hasTranscriptionPending(itemId: item.id) : false
                 guard let latest = try await repo.item(id: item.id),
-                      latest.rawText == item.rawText,
-                      (try await hasTranscriptionPending(itemId: item.id)) == false else {
+                      latest.rawText == item.rawText, !pending else {
                     job.state = .done
                     try? await update(job)
+                    if !pending, var latest = try? await repo.item(id: item.id),
+                       latest.status == .processing,
+                       !latest.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        let latestId = latest.id
+                        let currentJobId = job.id
+                        let otherLive = (try? await repo.db.queue.read { db in
+                            try AIJob
+                                .filter(Column("itemId") == latestId
+                                        && Column("id") != currentJobId
+                                        && Column("deletedAt") == nil
+                                        && [AIJobState.queued.rawValue, AIJobState.running.rawValue].contains(Column("state")))
+                                .fetchCount(db)
+                        }) ?? 0
+                        if otherLive == 0 {
+                            latest.status = .ready
+                            latest.updatedAt = now
+                            try? await repo.update(latest)
+                        }
+                    }
                     return
                 }
+                item = latest
             }
-            let (fields, status) = validator.validate(result, now: now)
+            let isNote = isPlainNote || (item.source != .meeting && result.kind == .note)
+            let (fields, status) = isNote ? ([], ItemStatus.ready) : validator.validate(result, now: now)
 
             let run = ExtractionRun(id: UUID(), createdAt: now, updatedAt: now,
                                     deletedAt: nil, deviceId: item.deviceId,
@@ -143,40 +209,18 @@ public actor AIJobQueue {
                                key: $0.key, value: $0.value, valueType: $0.valueType,
                                confidence: $0.confidence, origin: .ai)
             }
-            // setFields replaces all fields — keep user-origin ones
-            // (durationSeconds, originalText, userEdited) written at capture/edit.
-            var merged = extracted
             let prior = (try? repo.fields(itemId: item.id)) ?? []
-            let kept = prior
-                .filter { $0.origin == .user }
-                .filter { k in !extracted.contains { $0.key == k.key } }
-            merged.append(contentsOf: kept)
-            // A user-edited item keeps its title/summary/text; AI may still
-            // add fields and tags.
+            let kept = prior.filter { $0.origin == .user }
+            let userKeys = Set(kept.map(\.key))
+            var merged = extracted.filter { !userKeys.contains($0.key) } + kept
             let userEdited = prior.contains { $0.key == "userEdited" }
-            // Tidied text only applies to typed/dictated notes.
-            var cleaned: String?
-            if !userEdited,
-               let c = result.cleanedText?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !c.isEmpty, c != item.rawText,
-               item.source == .text || item.source == .voice {
-                cleaned = c
-                if !merged.contains(where: { $0.key == "originalText" }) {
-                    merged.append(ExtractedField(
-                        id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                        deviceId: item.deviceId, itemId: item.id, key: "originalText",
-                        value: item.rawText, valueType: .text,
-                        confidence: 1, origin: .user))
-                }
-            }
-            try await repo.setFields(itemId: item.id, merged)
             if let vectors = result.vectors, !vectors.isEmpty {
                 try? await repo.setItemVectors(itemId: item.id, vectors: vectors,
                                                model: "bge-m3", deviceId: item.deviceId,
                                                now: now)
             }
             // Recurring-charge hint → suggestion chip "Track as subscription".
-            if let rec = result.recurring,
+            if !isNote, DocumentFieldPolicy.isFinancial(result.kind), let rec = result.recurring,
                !merged.contains(where: { $0.key == "recurring" }) {
                 merged.append(ExtractedField(
                     id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
@@ -203,23 +247,35 @@ public actor AIJobQueue {
                     value: (try? String(data: JSONEncoder().encode(suggestions),
                                         encoding: .utf8)) ?? "[]",
                     valueType: .text, confidence: 1, origin: .ai))
-                try await repo.setFields(itemId: item.id, merged)
             }
+            try await repo.setFields(itemId: item.id, merged)
             try await repo.setAITags(itemId: item.id, names: tagNames,
                                      deviceId: item.deviceId, now: now)
-            item.kind = result.kind
+            item.kind = isNote ? .note : result.kind
             if !userEdited {
-                item.title = result.title
-                item.summary = cleaned ?? result.summary
+                item.title = isNote ? NoteFormatter.noteTitle(from: item.rawText) : result.title
+                item.summary = isNote ? "" : result.summary
             }
             item.language = result.language
             item.status = status
             item.updatedAt = now
             try await repo.update(item)
             let suggestions = ReminderPlanner.suggestions(
-                item: item, fields: extracted, now: now, timeZone: calendar.timeZone)
+                item: item, fields: extracted.filter { !userKeys.contains($0.key) }, now: now, timeZone: calendar.timeZone)
+            let itemId = item.id
             try await repo.db.queue.write { db in
-                for var suggestion in suggestions { try suggestion.insert(db) }
+                let prior = try Reminder.filter(Column("itemId") == itemId).fetchAll(db)
+                for var suggestion in suggestions {
+                    let matching = prior.filter { $0.anchorFieldKey == suggestion.anchorFieldKey && $0.offsetSeconds == suggestion.offsetSeconds }
+                    if var row = matching.first(where: { $0.state == .suggested && $0.deletedAt == nil }) {
+                        row.fireAt = suggestion.fireAt
+                        row.title = suggestion.title
+                        row.updatedAt = now
+                        try row.update(db)
+                    } else if matching.isEmpty {
+                        try suggestion.insert(db)
+                    }
+                }
             }
             job.state = .done
             try? await update(job)
@@ -230,14 +286,14 @@ public actor AIJobQueue {
                 job.lastError = "offline"
                 job.nextAttemptAt = now.addingTimeInterval(30)
                 try? await update(job)
-                try? await setItemStatus(&item, .captured)
+                if !isPlainNote { try? await setItemStatus(&item, .captured) }
             case .rateLimited(let retryAfter):
                 job.state = .queued
                 job.lastError = "rateLimited"
                 job.nextAttemptAt = retryAfter.map { now.addingTimeInterval($0) }
                     ?? nextLocalMidnight(after: now)
                 try? await update(job)
-                try? await setItemStatus(&item, .captured)
+                if !isPlainNote { try? await setItemStatus(&item, .captured) }
             case .quotaExceeded(let kind, let resetsAt):
                 // Weekly plan cap: stay queued until the quota resets (or the
                 // plan upgrades — the app re-drains the queue on that event).
@@ -245,28 +301,28 @@ public actor AIJobQueue {
                 job.lastError = "quotaExceeded:\(kind)"
                 job.nextAttemptAt = resetsAt ?? nextLocalMidnight(after: now)
                 try? await update(job)
-                try? await setItemStatus(&item, .captured)
+                if !isPlainNote { try? await setItemStatus(&item, .captured) }
             default:
-                await rescheduleOrFail(&job, item: &item, error: String(describing: e), now: now)
+                await rescheduleOrFail(&job, item: &item, error: String(describing: e), now: now, refreshStatus: !isPlainNote)
             }
         } catch {
-            await rescheduleOrFail(&job, item: &item, error: String(describing: error), now: now)
+            await rescheduleOrFail(&job, item: &item, error: String(describing: error), now: now, refreshStatus: !isPlainNote)
         }
     }
 
     private func rescheduleOrFail(_ job: inout AIJob, item: inout Item,
-                                  error: String, now: Date) async {
+                                  error: String, now: Date, refreshStatus: Bool) async {
         job.attempts += 1
         job.lastError = error
         if job.attempts >= Self.maxAttempts {
             job.state = .failed
             try? await update(job)
-            try? await setItemStatus(&item, .failed)
+            if refreshStatus { try? await setItemStatus(&item, .failed) }
         } else {
             job.state = .queued
             job.nextAttemptAt = now.addingTimeInterval(Self.backoffs[job.attempts - 1])
             try? await update(job)
-            try? await setItemStatus(&item, .captured)
+            if refreshStatus { try? await setItemStatus(&item, .captured) }
         }
     }
 
@@ -307,6 +363,31 @@ public actor AIJobQueue {
             } else {
                 try await enqueueExtract(itemId: item.id)
             }
+        }
+        let stuckSummarized: [Item] = try await repo.db.queue.read { db in
+            try Item
+                .filter(Column("deletedAt") == nil
+                        && Column("summary") != nil
+                        && Column("summary") != ""
+                        && [ItemStatus.processing.rawValue, ItemStatus.captured.rawValue].contains(Column("status")))
+                .fetchAll(db)
+                .filter { item in
+                    (try? AIJob
+                        .filter(Column("itemId") == item.id
+                                && Column("deletedAt") == nil
+                                && [AIJobState.queued.rawValue, AIJobState.running.rawValue].contains(Column("state")))
+                        .fetchCount(db)) == 0
+                        && (try? ExtractedField
+                            .filter(Column("itemId") == item.id
+                                    && Column("key") == MeetingItem.transcriptionPendingKey
+                                    && Column("deletedAt") == nil)
+                            .fetchCount(db)) == 0
+                }
+        }
+        for var stuck in stuckSummarized {
+            stuck.status = .ready
+            stuck.updatedAt = now
+            try await repo.update(stuck)
         }
         return orphans.count
     }
@@ -357,13 +438,6 @@ public actor AIJobQueue {
         item.status = status
         item.updatedAt = now()
         try await repo.update(item)
-    }
-
-    private func deviceId(for itemId: UUID) async throws -> String? {
-        try await repo.db.queue.read { db in
-            try String.fetchOne(db, sql: "SELECT deviceId FROM item WHERE id = ?",
-                                arguments: [itemId])
-        }
     }
 
     private func update(_ job: AIJob) async throws {

@@ -7,6 +7,58 @@ import XCTest
 /// transcriber appends utterances in that order, so ordering is what
 /// keeps the transcript gap/dup free across minimize/restore cycles.
 final class PendingAudioTests: XCTestCase {
+    @MainActor
+    func testDiscardRemovesUnfinishedAudioAndBillsCloudSecondsOnce() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let env = AppEnvironment(testBaseDirectory: base)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let session = MeetingSession()
+        session.env = env
+        var reports: [Int] = []
+        session.voiceReporter = { reports.append($0) }
+        session.begin(title: "Discarded call", language: .english)
+        let rec = try XCTUnwrap(session.recorder)
+        rec.start(captureAudio: false)
+        rec.setTestCloudSeconds(65.1)
+        try FileManager.default.createDirectory(at: rec.audioDirectory, withIntermediateDirectories: true)
+        try Data([0]).write(to: rec.audioDirectory.appendingPathComponent("0-1.m4a"))
+
+        session.discard(rec)
+        session.discard(rec)
+        XCTAssertEqual(reports, [66])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: rec.audioDirectory.path))
+        XCTAssertNil(session.recorder)
+        XCTAssertNil(session.lastSavedId)
+        XCTAssertFalse(session.presented)
+        XCTAssertTrue(try env.repo.meetingItems().isEmpty)
+    }
+
+    @MainActor
+    func testSaveBillsOnlyNewCloudAudioAndDiscardOfResumeKeepsTheMeeting() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let env = AppEnvironment(testBaseDirectory: base)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let session = MeetingSession()
+        session.env = env
+        var reports: [Int] = []
+        session.voiceReporter = { reports.append($0) }
+        session.begin(title: "Saved call", language: .english)
+        let first = try XCTUnwrap(session.recorder)
+        first.start(captureAudio: false)
+        first.setTestCloudSeconds(21.2)
+        await session.stopAndSave()
+        XCTAssertEqual(reports, [22])
+        XCTAssertEqual(try env.repo.meetingItems().first?.id, first.meetingId)
+
+        session.begin(title: "Saved call", language: .english, resuming: first.meetingId, baseSeconds: 300)
+        let second = try XCTUnwrap(session.recorder)
+        second.start(captureAudio: false)
+        second.setTestCloudSeconds(2.4)
+        session.discard(second)
+        XCTAssertEqual(reports, [22, 3])
+        XCTAssertEqual(try env.repo.meetingItems().map(\.id), [first.meetingId])
+    }
+
     func testNetworkFallbackStaysDeferredAfterReconnect() {
         var mode = MeetingNetworkMode()
         mode.update(unreliable: false)

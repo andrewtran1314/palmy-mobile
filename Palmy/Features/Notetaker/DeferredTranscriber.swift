@@ -5,8 +5,7 @@ import PalmyCore
 /// Finishes recordings that stopped with untranscribed pending-audio
 /// segments (offline meetings, interrupted deferred spans). For each item
 /// marked `transcription.pending` it transcribes the remaining files —
-/// cloud via /v1/stt/async first, Apple's batch recognizer as the
-/// fallback — merges utterances into rawText by meeting-time offset, and
+/// Whisper locally or via /v1/stt/async — merges utterances into rawText by meeting-time offset, and
 /// only then clears the marker, removes the dir and enqueues the extract.
 /// Files are deleted as they succeed so a killed run resumes mid-list.
 actor DeferredTranscriber {
@@ -72,11 +71,14 @@ actor DeferredTranscriber {
         let language = localeId()
         let apple = MeetingBatchTranscriber(locale: language.isEmpty
                                             ? .current : Locale(identifier: language))
+        let whisper = WhisperDecoder()
         for f in files {
             if Task.isCancelled { return }
-            var segments = try? await cloudTranscribe(f, language: language)
-            if segments == nil && !Task.isCancelled { segments = await apple.transcribe(f) }
-            guard !Task.isCancelled, let segments,
+            var segments = try? await transcribe(f, language: language, whisper: whisper, preferLocal: true)
+            if segments == nil && !Task.isCancelled && AccountStore.current == store {
+                segments = await apple.transcribe(f)
+            }
+            guard !Task.isCancelled, AccountStore.current == store, let segments,
                   var current = try? repo.item(id: item.id) else { return }
             let existing = MeetingTranscript.segments(from: current.rawText)
             current.rawText = MeetingTranscript.render(MeetingTranscript.merged(
@@ -114,6 +116,7 @@ actor DeferredTranscriber {
             throw ProviderError.invalidResponse
         }
         var transcript = item.rawText
+        let whisper = WhisperDecoder()
         for take in takes {
             let dir = take.directory(for: itemId, in: store)
             let files = PendingAudioWriter.segments(in: dir)
@@ -128,7 +131,9 @@ actor DeferredTranscriber {
                     segments += cached
                     continue
                 }
-                let result = try await cloudTranscribe(file, language: take.language)
+                let result = try await transcribe(file, language: take.language,
+                                                  whisper: whisper, preferLocal: automatic)
+                guard AccountStore.current == store else { throw CancellationError() }
                 if automatic { try JSONEncoder().encode(result).write(to: checkpoint, options: .atomic) }
                 segments += result
             }
@@ -155,6 +160,24 @@ actor DeferredTranscriber {
                     try? FileManager.default.removeItem(at: file.url.appendingPathExtension("json"))
                 }
             }
+        }
+    }
+
+    private func transcribe(_ file: PendingAudioWriter.SegmentFile, language: String,
+                            whisper: WhisperDecoder, preferLocal: Bool) async throws -> [MeetingSegment] {
+        guard AccountStore.current == store else { throw CancellationError() }
+        if preferLocal {
+            do { return try await whisper.transcribe(file, language: language) }
+            catch {
+                try Task.checkCancellation()
+                return try await cloudTranscribe(file, language: language)
+            }
+        }
+        do { return try await cloudTranscribe(file, language: language) }
+        catch {
+            try Task.checkCancellation()
+            guard AccountStore.current == store else { throw CancellationError() }
+            return try await whisper.transcribe(file, language: language)
         }
     }
 

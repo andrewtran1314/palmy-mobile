@@ -87,6 +87,24 @@ final class ProvidersTests: XCTestCase {
         } catch { XCTFail("wrong type \(error)") }
     }
 
+    func testQueryParsePreservesTheAIQuotaError() async throws {
+        let reset = "2026-12-13T17:00:00Z"
+        let session = stubSession { request in
+            XCTAssertEqual(request.url?.path, "/v1/parse")
+            let body = Data(#"{"error":"quota_exceeded","kind":"ai","resetsAt":"2026-12-13T17:00:00.000Z"}"#.utf8)
+            return (self.httpResponse(402), body)
+        }
+        let proxy = ProxyExtractionProvider(baseURL: URL(string: "https://proxy.test")!,
+                                            deviceToken: { "test" }, session: session)
+        do {
+            _ = try await proxy.parseQuery("coffee", now: Date(), timeZone: .current)
+            XCTFail("Quota response should throw")
+        } catch ProviderError.quotaExceeded(let kind, let resetsAt) {
+            XCTAssertEqual(kind, "ai")
+            XCTAssertEqual(resetsAt, ISO8601DateFormatter().date(from: reset))
+        }
+    }
+
     func testParseReminderAcceptsNoteOnlyDraft() async throws {
         let session = stubSession { _ in
             let json = """

@@ -5,6 +5,27 @@ import XCTest
 /// screenshots as XCTAttachments at each stage: foreground banner,
 /// lock-screen stack, long-press expanded bill, expanded plain reminder.
 final class NotifShotTests: XCTestCase {
+    func testStandaloneReminderDeliversAndOpensItsEditSheet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyAuditReminderDelivery"]
+        app.launch()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        let banner = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Call Linh after lunch")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 14))
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "reminder-system-notification"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        banner.tap()
+        XCTAssertTrue(app.navigationBars["Edit reminder"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["Reminder"].exists)
+    }
 
     private var shotDir: URL {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]

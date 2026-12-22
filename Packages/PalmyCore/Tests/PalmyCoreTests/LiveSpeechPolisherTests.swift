@@ -3,6 +3,75 @@ import XCTest
 @testable import PalmyCore
 
 final class LiveSpeechPolisherTests: XCTestCase {
+    private func utterance(_ text: String, start: Double, end: Double, speaker: Int? = nil,
+                           mixed: Bool = false) -> LiveMeetingTranscript.Utterance {
+        .init(segment: .init(seconds: Int(start), text: text), start: start, end: end,
+              speaker: speaker, mixedSpeakers: mixed)
+    }
+
+    func testStitchKeepsTheOriginalIdentityAndRollsTheTimingForward() throws {
+        var transcript = LiveMeetingTranscript()
+        let first = transcript.append(utterance("We need the report", start: 5, end: 12.2, speaker: 0))
+        let second = transcript.append(utterance("by Friday.", start: 12.5, end: 13, speaker: 0))
+        let window = try XCTUnwrap(transcript.window(for: second))
+        XCTAssertEqual(window.gapMs, 300, "compare speech end with speech start, not the row timestamps")
+        XCTAssertEqual(window.sameSpeaker, true)
+        XCTAssertTrue(transcript.apply(.init(action: .merge, text: "We need the report by Friday."), to: window))
+        XCTAssertEqual(transcript.visibleLines.map(\.id), [first])
+        XCTAssertEqual(transcript.visibleLines.map(\.segment.seconds), [5])
+
+        let third = transcript.append(utterance("The budget is ready", start: 13.7, end: 15, speaker: 0))
+        let following = try XCTUnwrap(transcript.window(for: third))
+        XCTAssertEqual(following.previous, "We need the report by Friday.")
+        XCTAssertEqual(following.gapMs, 700)
+        XCTAssertTrue(transcript.apply(.init(action: .keep, text: "The budget is ready."), to: following))
+        XCTAssertEqual(transcript.visibleLines.map(\.id), [first, third])
+        XCTAssertEqual(transcript.visibleLines.map(\.segment.seconds), [5, 13])
+    }
+
+    func testStitchExcludesSpeakersLongPausesMixedRowsAndExplicitBoundaries() {
+        for (gap, speaker, mixed, reset) in [(0.3, 1, false, false), (1.6, 0, false, false),
+                                             (0.3, 0, true, false), (0.3, 0, false, true),
+                                             (-0.2, 0, false, false)] {
+            var transcript = LiveMeetingTranscript()
+            transcript.append(utterance("First", start: 0, end: 5, speaker: 0))
+            if reset { transcript.startNewGroup() }
+            let id = transcript.append(utterance("Second", start: 5 + gap, end: 8, speaker: speaker, mixed: mixed))
+            XCTAssertNil(transcript.window(for: id))
+        }
+    }
+
+    func testStitchRejectsStaleOrEmptyEditsWithoutDroppingSpeech() throws {
+        var transcript = LiveMeetingTranscript()
+        let first = transcript.append(utterance("First", start: 1, end: 2))
+        let second = transcript.append(utterance("Second", start: 2.3, end: 4))
+        let window = try XCTUnwrap(transcript.window(for: second))
+        XCTAssertNil(window.sameSpeaker)
+        XCTAssertFalse(transcript.apply(.init(action: .merge, text: "First"), to: window))
+        XCTAssertFalse(transcript.apply(.init(action: .keep, text: ""), to: window))
+        transcript.replace("First, edited.", at: first)
+        XCTAssertFalse(transcript.apply(.init(action: .merge, text: "First and second."), to: window))
+        XCTAssertEqual(transcript.visibleLines.map(\.segment.text), ["First, edited.", "Second"])
+    }
+
+    @MainActor
+    func testStitchFailureUsesBothOriginalLines() async throws {
+        var transcript = LiveMeetingTranscript()
+        transcript.append(utterance("First", start: 0, end: 1))
+        let id = transcript.append(utterance("Second", start: 1.2, end: 2))
+        let window = try XCTUnwrap(transcript.window(for: id))
+        let polisher = LiveSpeechPolisher()
+        var settled = false
+        XCTAssertTrue(polisher.submit(window, operation: { _ in throw URLError(.timedOut) }) { result in
+            settled = true
+            XCTAssertNil(result)
+            if let result { transcript.apply(result, to: window) }
+        })
+        await polisher.finish(grace: .seconds(1))
+        XCTAssertTrue(settled)
+        XCTAssertEqual(transcript.visibleLines.map(\.segment.text), ["First", "Second"])
+    }
+
     func testPauseWaitsForSilenceAndOnlyFiresOnce() {
         var pause = SpeechPause()
         XCTAssertFalse(pause.consumeIfQuiet(at: 0))

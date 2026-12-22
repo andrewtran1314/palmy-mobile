@@ -11,6 +11,7 @@ struct PaywallView: View {
     @State private var manager = PlanManager()
     @State private var annual = true
     @State private var busy = false
+    @State private var loadingPrices = true
 
     private var selected: Package? { annual ? manager.yearly : manager.monthly }
 
@@ -20,6 +21,10 @@ struct PaywallView: View {
                 wordmark
                 toggle
                 comparison
+                Text("Pro AI and online voice are subject to fair-use limits.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 priceBlock
                 actions
             }
@@ -30,8 +35,15 @@ struct PaywallView: View {
         .background(PalmyTheme.bg)
         .task {
             manager.attach(env: env)
-            await manager.load()
+            await loadPrices()
         }
+        .onDisappear { manager.stopObserving() }
+    }
+
+    private func loadPrices() async {
+        loadingPrices = true
+        await manager.load()
+        loadingPrices = false
     }
 
     private var wordmark: some View {
@@ -56,17 +68,17 @@ struct PaywallView: View {
 
     private var toggle: some View {
         HStack(spacing: 8) {
-            periodButton(title: String(localized: "Monthly"), isOn: !annual, save: nil) {
+            periodButton(title: String(localized: "Monthly"), isOn: !annual, save: nil, id: "paywallMonthly") {
                 withAnimation(PalmyTheme.spring) { annual = false }
             }
             periodButton(title: String(localized: "Annual"), isOn: annual,
-                         save: manager.yearlySavingsPercent) {
+                         save: manager.yearlySavingsPercent, id: "paywallAnnual") {
                 withAnimation(PalmyTheme.spring) { annual = true }
             }
         }
     }
 
-    private func periodButton(title: String, isOn: Bool, save: Int?,
+    private func periodButton(title: String, isOn: Bool, save: Int?, id: String,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -89,7 +101,8 @@ struct PaywallView: View {
                               lineWidth: isOn ? 1.5 : 0.5))
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier(annual ? "paywallAnnual" : "paywallMonthly")
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private struct Row {
@@ -114,8 +127,8 @@ struct PaywallView: View {
                 subtitle: String(localized: "Find things by what they meant"),
                 free: "✕", pro: "✓"),
             Row(title: String(localized: "Notetaker"),
-                subtitle: String(localized: "Coming soon"),
-                free: "✕", pro: "✓"),
+                subtitle: String(localized: "Meeting transcripts and summaries"),
+                free: "✓", pro: "✓"),
             Row(title: String(localized: "Early access"),
                 subtitle: String(localized: "New features first"),
                 free: "✕", pro: "✓"),
@@ -124,15 +137,15 @@ struct PaywallView: View {
 
     private var comparison: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
+                Spacer(minLength: 4)
                 Text("Free")
                     .font(PalmyFont.caption.weight(.semibold))
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .frame(width: 60)
-                Spacer()
                 Text("Pro")
                     .font(PalmyFont.caption.weight(.bold))
-                    .foregroundStyle(PalmyTheme.accent)
+                    .foregroundStyle(PalmyTheme.fg)
                     .frame(width: 64)
             }
             .padding(.horizontal, 14)
@@ -150,7 +163,7 @@ struct PaywallView: View {
                         Text(row.subtitle)
                             .font(PalmyFont.caption)
                             .foregroundStyle(PalmyTheme.fgMuted)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
                     Text(row.free)
@@ -159,7 +172,7 @@ struct PaywallView: View {
                         .frame(width: 60, alignment: .center)
                     Text(row.pro)
                         .font(PalmyFont.body.weight(.bold))
-                        .foregroundStyle(PalmyTheme.accent)
+                        .foregroundStyle(PalmyTheme.fg)
                         .frame(width: 64, alignment: .center)
                 }
                 .padding(.horizontal, 14)
@@ -188,8 +201,18 @@ struct PaywallView: View {
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .multilineTextAlignment(.center)
-            } else {
+            } else if loadingPrices {
                 ProgressView()
+            } else if manager.available {
+                Text("Price unavailable")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Button("Retry") {
+                    Task { await loadPrices() }
+                }
+                .font(PalmyFont.body.weight(.semibold))
+                .foregroundStyle(PalmyTheme.fg)
+                .frame(minHeight: 44)
             }
         }
         .frame(maxWidth: .infinity)
@@ -223,7 +246,8 @@ struct PaywallView: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 8) {
+        let canPurchase = !busy && selected != nil && manager.available
+        return VStack(spacing: 8) {
             Button {
                 guard let selected else { return }
                 busy = true
@@ -234,14 +258,14 @@ struct PaywallView: View {
             } label: {
                 Text(buttonTitle)
                     .font(PalmyFont.body.weight(.semibold))
-                    .foregroundStyle(PalmyTheme.onAccent)
+                    .foregroundStyle(canPurchase ? PalmyTheme.onAccent : PalmyTheme.fgMuted)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(
-                        manager.available ? PalmyTheme.accent : PalmyTheme.border,
+                        canPurchase ? PalmyTheme.accent : PalmyTheme.surfaceRaised,
                         in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
-            .disabled(busy || selected == nil || !manager.available)
+            .disabled(!canPurchase)
             .accessibilityIdentifier("paywallContinue")
 
             Button {
@@ -250,18 +274,18 @@ struct PaywallView: View {
             } label: {
                 Text("Restore purchase")
                     .font(PalmyFont.footnote.weight(.medium))
-                    .foregroundStyle(PalmyTheme.accent)
+                    .foregroundStyle(PalmyTheme.fg)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
-            .disabled(busy)
+            .disabled(busy || !manager.available)
             .accessibilityIdentifier("paywallRestore")
 
             // App Store subscription rules: Terms (EULA) + Privacy links.
             Text("[Terms of Use](\(env.legalURL("terms"))) · [Privacy Policy](\(env.legalURL("privacy")))")
                 .font(PalmyFont.caption)
                 .foregroundStyle(PalmyTheme.fgMuted)
-                .tint(PalmyTheme.accent)
+                .tint(PalmyTheme.fg)
         }
     }
 }

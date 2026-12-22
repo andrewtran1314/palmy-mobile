@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 public final class LiveSpeechPolisher {
     public typealias Operation = @MainActor (String) async throws -> String?
+    public typealias StitchOperation = @MainActor (LiveMeetingTranscript.Window) async throws -> SpeechStitchResult?
 
     private var jobs: [UUID: Task<Void, Never>] = [:]
     private var generation = UUID()
@@ -16,14 +17,28 @@ public final class LiveSpeechPolisher {
                        onSettled: (@MainActor () -> Void)? = nil,
                        replace: @escaping @MainActor (String) -> Void) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let operation, !text.isEmpty, text.utf16.count <= 1_200, jobs.count < 3 else { return false }
-        let id = UUID()
-        jobs[id] = Task { [weak self] in
-            let polished = await Self.result(text, timeout: .seconds(3), operation: operation)
-            self?.jobs[id] = nil
-            guard !Task.isCancelled else { return }
+        guard let operation, !text.isEmpty, text.utf16.count <= 1_200 else { return false }
+        return enqueue(operation: { try await operation(text) }) { polished in
             if let polished { replace(polished) }
             onSettled?()
+        }
+    }
+
+    @discardableResult
+    public func submit(_ window: LiveMeetingTranscript.Window, operation: @escaping StitchOperation,
+                       onSettled: @escaping @MainActor (SpeechStitchResult?) -> Void) -> Bool {
+        enqueue(operation: { try await operation(window) }, onSettled: onSettled)
+    }
+
+    private func enqueue<Value: Sendable>(operation: @escaping @MainActor () async throws -> Value?,
+                                           onSettled: @escaping @MainActor (Value?) -> Void) -> Bool {
+        guard jobs.count < 3 else { return false }
+        let id = UUID()
+        jobs[id] = Task { [weak self] in
+            let polished = await Self.result(timeout: .seconds(3), operation: operation)
+            self?.jobs[id] = nil
+            guard !Task.isCancelled else { return }
+            onSettled(polished)
         }
         return true
     }
@@ -42,16 +57,16 @@ public final class LiveSpeechPolisher {
                                      operation: @escaping Operation) async -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf16.count <= 4_000,
-              let formatted = await result(text, timeout: timeout, operation: operation) else { return nil }
+              let formatted = await result(timeout: timeout, operation: { try await operation(text) }) else { return nil }
         let result = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
         return result.isEmpty ? nil : result
     }
 
-    private static func result(_ text: String, timeout: Duration,
-                               operation: @escaping Operation) async -> String? {
+    private static func result<Value: Sendable>(timeout: Duration,
+                                                 operation: @escaping @MainActor () async throws -> Value?) async -> Value? {
         guard !Task.isCancelled else { return nil }
-        let (results, continuation) = AsyncStream<String?>.makeStream(bufferingPolicy: .bufferingOldest(1))
-        let request = Task { _ = continuation.yield(try? await operation(text)) }
+        let (results, continuation) = AsyncStream<Value?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let request = Task { _ = continuation.yield(try? await operation()) }
         let deadline = Task {
             do { try await Task.sleep(for: timeout) } catch { return }
             continuation.yield(nil)

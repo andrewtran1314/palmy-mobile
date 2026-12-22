@@ -14,7 +14,7 @@ struct NotetakerView: View {
 
     @State private var meetings: [Item] = []
     @State private var fieldsByItem: [UUID: [ExtractedField]] = [:]
-    @State private var jobErrors: [UUID: String] = [:]
+    @State private var quotaPausedItems: Set<UUID> = []
     @State private var setup = false
     @State private var detailItemId: UUID?
     /// Citation → detail: deep-scroll to this transcript offset on open.
@@ -22,7 +22,6 @@ struct NotetakerView: View {
     @State private var askVM: MeetingAskViewModel?
     /// Non-nil presents the answer sheet (.sheet(item:) — never a blank).
     @State private var presentedAskVM: MeetingAskViewModel?
-    @State private var askMail: AskMailDraft?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,6 +77,16 @@ struct NotetakerView: View {
         .onAppear {
             reload()
         }
+        .task {
+            let observation = ValueObservation.tracking { db in
+                let jobs = try AIJob.summaryJobs.fetchAll(db)
+                let latest = Dictionary(jobs.map { ($0.itemId, $0) }, uniquingKeysWith: { first, _ in first })
+                return Set(latest.values.filter(\.isAIQuotaPaused).map(\.itemId))
+            }
+            do {
+                for try await paused in observation.values(in: env.db.queue) { quotaPausedItems = paused }
+            } catch {}
+        }
         // Refresh when the session saved a meeting (stop from the screen,
         // the pill, or auto-stop).
         .onChange(of: session.active) { _, active in
@@ -116,15 +125,10 @@ struct NotetakerView: View {
                             onCitation: openCitation,
                             onSave: saveAnswer,
                             onRemind: remindAbout,
-                            onEmail: { askMail = AskMailDraft(subject: $0.subject, body: $0.body) },
                             onUpgrade: {
                                 NotificationCenter.default.post(
                                     name: .palmyOpenPaywall, object: nil)
                             })
-        }
-        .sheet(item: $askMail) { mail in
-            MailComposer(subject: mail.subject, body: mail.body) { askMail = nil }
-                .ignoresSafeArea()
         }
         .navigationDestination(item: $detailItemId) { id in
             MeetingDetailView(itemId: id,
@@ -302,15 +306,15 @@ struct NotetakerView: View {
         let s = item.summary.split(separator: "\n").first.map(String.init) ?? ""
         if !s.isEmpty { return s }
         if MeetingItem.hasTranscriptionPending(fieldsByItem[item.id] ?? []) {
-            return env.isOnline && !env.meetingsForcedOffline
+            return env.canRunDeferredTranscription
                 ? String(localized: "Transcribing…")
                 : String(localized: "Transcribing when you're back online…")
         }
+        if quotaPausedItems.contains(item.id) {
+            return String(localized: "Summary paused")
+        }
         if item.status == .failed {
             return String(localized: "Couldn't summarize")
-        }
-        if jobErrors[item.id]?.hasPrefix("quotaExceeded") == true {
-            return String(localized: "Waiting for your weekly AI quota")
         }
         return String(localized: "Palmy is reading this…")
     }
@@ -327,18 +331,5 @@ struct NotetakerView: View {
         for m in meetings {
             fieldsByItem[m.id] = (try? env.repo.fields(itemId: m.id)) ?? []
         }
-        // Latest extract job error per meeting still waiting on a summary —
-        // drives the "waiting for quota" row copy.
-        let pendingIds = Set(meetings.filter { $0.summary.isEmpty }.map(\.id))
-        jobErrors = (try? env.db.queue.read { d in
-            var map: [UUID: String] = [:]
-            for job in try AIJob
-                .filter(Column("type") == AIJobType.extract.rawValue)
-                .order(Column("updatedAt").desc).fetchAll(d)
-            where pendingIds.contains(job.itemId) && map[job.itemId] == nil {
-                map[job.itemId] = job.lastError ?? ""
-            }
-            return map
-        }) ?? [:]
     }
 }

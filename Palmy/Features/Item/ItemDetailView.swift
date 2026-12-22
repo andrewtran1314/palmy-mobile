@@ -27,6 +27,7 @@ struct ItemDetailView: View {
     /// Free-plan cloud expiry for the files section caption (nil = kept).
     @State private var cloudExpiry: Date?
     @State private var tagPendingRemove: Tag?
+    @State private var removeLocation = false
 
     var body: some View {
         ScrollView {
@@ -37,10 +38,19 @@ struct ItemDetailView: View {
                     .padding(.top, 16)
                 palmyPeek
                     .padding(.top, viewModel.suggestedReminder != nil ? 8 : 0)
-                detailsSection
-                contentSection
+                if viewModel.usesNoteLayout {
+                    noteSection
+                    detailsSection
+                } else if DocumentFieldPolicy.isFinancial(viewModel.displayKind) {
+                    detailsSection
+                    contentSection
+                } else {
+                    contentSection
+                    detailsSection
+                }
                 tidiedBlock
                     .padding(.top, 8)
+                photoLocationSection
                 filesSection
             }
             .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -71,6 +81,9 @@ struct ItemDetailView: View {
                         Button("Retry reading") {
                             Task { try? await env.queue.enqueueExtract(itemId: viewModel.item.id); await env.queue.drain() }
                         }
+                        if !viewModel.photoLocations.isEmpty {
+                            Button("Remove photo location", role: .destructive) { removeLocation = true }
+                        }
                         Divider()
                         Button("Delete", role: .destructive) { confirmDelete = true }
                     } label: {
@@ -90,6 +103,16 @@ struct ItemDetailView: View {
         .task {
             cloudExpiry = await env.cloudExpiryDate(for: viewModel.attachments)
         }
+        .task(id: env.isOnline) {
+            if env.isOnline { await env.capture.resolvePhotoAddresses(itemId: viewModel.item.id) }
+        }
+        .confirmationDialog("Remove saved photo location?", isPresented: $removeLocation, titleVisibility: .visible) {
+            Button("Remove photo location", role: .destructive) {
+                try? env.repo.removePhotoLocations(itemId: viewModel.item.id, now: env.now())
+            }
+        } message: {
+            Text("The photo stays in Palmy. Its saved location will no longer appear in search.")
+        }
         .fullScreenCover(item: $viewer) { v in
             AttachmentViewer(pages: viewModel.pageAttachments,
                              pdf: viewModel.pdfAttachment,
@@ -102,7 +125,7 @@ struct ItemDetailView: View {
         .sheet(isPresented: $remindSheet) {
             RemindMeSheet(
                 initial: viewModel.scheduledReminder?.fireAt
-                    ?? viewModel.suggestedReminder?.fireAt ?? env.now(),
+                    ?? viewModel.suggestedFireDate ?? env.now(),
                 now: env.now,
                 onPick: { date in
                     Task {
@@ -128,9 +151,10 @@ struct ItemDetailView: View {
         }
         .sheet(isPresented: $showEdit) {
             NoteEditSheet(
-                title: viewModel.item.title,
-                body: viewModel.bodyText ?? viewModel.item.rawText) { title, body in
-                    Task { try? await viewModel.saveEditedContent(title: title, body: body) }
+                title: viewModel.displayTitle,
+                body: viewModel.bodyText ?? viewModel.item.rawText,
+                summary: viewModel.usesNoteLayout ? (viewModel.noteSummary ?? "") : nil) { title, body, summary in
+                    Task { try? await viewModel.saveEditedContent(title: title, body: body, noteSummary: summary) }
                 }
         }
         .sheet(isPresented: $showAddTag) {
@@ -180,20 +204,21 @@ struct ItemDetailView: View {
     /// "✨ Palmy tidied this · Show original" — expands the raw text when the
     /// item carries an `originalText` field. Sits in the card under the body.
     @ViewBuilder private var tidiedBlock: some View {
-        if let original = viewModel.fields.value("originalText")?.value {
+        if let original = viewModel.fields.value("originalText")?.value, original != viewModel.item.rawText {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
                     withAnimation(PalmyTheme.spring) { showOriginal.toggle() }
                 } label: {
                     HStack(spacing: 6) {
-                        Text("✨")
+                        PalmyIcon(.info, size: 14)
+                            .foregroundStyle(PalmyTheme.fgMuted)
                         Text(showOriginal
                              ? String(localized: "Palmy tidied this · Hide original")
                              : String(localized: "Palmy tidied this · Show original"))
                             .font(PalmyFont.caption)
                             .foregroundStyle(PalmyTheme.fgMuted)
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -218,17 +243,18 @@ struct ItemDetailView: View {
     private var headerBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                PalmyIcon(LibraryView.kindIcon(viewModel.item.kind), size: 14)
+                PalmyIcon(LibraryView.kindIcon(viewModel.displayKind), size: 14)
                     .foregroundStyle(PalmyTheme.fgMuted)
                 Text(kindTitle)
                     .font(PalmyFont.caption)
                     .foregroundStyle(PalmyTheme.fgMuted)
             }
-            Text(NoteFormatter.title(viewModel.item.title))
+            Text(viewModel.displayTitle.isEmpty ? String(localized: "Untitled") : viewModel.displayTitle)
                 .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 27, relativeTo: .title))
                 .foregroundStyle(PalmyTheme.fg)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
                 PalmyIcon(sourceIcon, size: 14)
                     .foregroundStyle(PalmyTheme.fgMuted)
@@ -255,10 +281,13 @@ struct ItemDetailView: View {
                 .accessibilityLabel(viewModel.scheduledReminder == nil
                                     ? "Remind me"
                                     : "Reminder \(reminderActionLabel)")
-            if viewModel.item.kind == .bill,
+            if viewModel.displayKind == .bill,
                viewModel.fields.value("paidAt") == nil {
                 actionButton(icon: .receipt, label: "Mark paid") {
-                    Task { try? await viewModel.markPaid() }
+                    Task {
+                        try? await viewModel.markPaid()
+                        await env.rescheduleNotifications()
+                    }
                 }
             }
         }
@@ -298,7 +327,7 @@ struct ItemDetailView: View {
     /// look; the amount leads in bold when present.
     @ViewBuilder private var detailsSection: some View {
         let rows = viewModel.displayRows
-        let isBillish = viewModel.item.kind == .bill || viewModel.item.kind == .receipt
+        let isBillish = viewModel.displayKind == .bill || viewModel.displayKind == .receipt
         if !rows.isEmpty || viewModel.amount != nil || (isBillish && !viewModel.hasDueDate) {
             sectionLabel("Details")
             VStack(alignment: .leading, spacing: 0) {
@@ -367,7 +396,28 @@ struct ItemDetailView: View {
         }
     }
 
-    /// "Content" — the note body on a hairlined card, collapsed to 8 lines.
+    private var noteSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let body = viewModel.noteReadingText {
+                FormattedBody(text: body, maxLines: nil, verbatim: true)
+            }
+            if let summary = viewModel.noteSummary {
+                Divider().overlay(PalmyTheme.border)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Summary")
+                        .font(PalmyFont.headline)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .accessibilityAddTraits(.isHeader)
+                    FormattedBody(text: summary, maxLines: nil, verbatim: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(PalmyTheme.Spacing.lg)
+        .palmyCard()
+        .padding(.top, 16)
+    }
+
     @ViewBuilder private var contentSection: some View {
         if viewModel.bodyText != nil || viewModel.displayRows.isEmpty {
         sectionLabel("Content")
@@ -483,6 +533,40 @@ struct ItemDetailView: View {
         }
     }
 
+    @ViewBuilder private var photoLocationSection: some View {
+        let locations = viewModel.photoLocations
+        if !locations.isEmpty {
+            sectionLabel("Photo location")
+            VStack(spacing: 0) {
+                ForEach(Array(locations.enumerated()), id: \.offset) { index, location in
+                    if index > 0 { Divider().padding(.leading, 44) }
+                    if let url = location.mapsURL {
+                        Link(destination: url) {
+                            HStack(spacing: 12) {
+                                PalmyIcon(.globe, size: 22).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(location.displayText).font(PalmyFont.body.weight(.medium))
+                                    Text("Open in Maps").font(PalmyFont.caption).foregroundStyle(PalmyTheme.fgMuted)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                                    .foregroundStyle(PalmyTheme.fgMuted).accessibilityHidden(true)
+                            }
+                            .foregroundStyle(PalmyTheme.fg)
+                            .padding(12)
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("photoLocationMaps")
+                    }
+                }
+            }
+            .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card).strokeBorder(PalmyTheme.border))
+        }
+    }
+
     private func sectionLabel(_ key: LocalizedStringKey) -> some View {
         Text(key)
             .font(PalmyFont.caption)
@@ -515,6 +599,7 @@ struct ItemDetailView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("openOriginalPhoto")
         } else if let pdf {
             pdfTile(pdf, labelled: true)
         }
@@ -573,7 +658,7 @@ struct ItemDetailView: View {
     }
 
     private var kindTitle: String {
-        switch viewModel.item.kind {
+        switch viewModel.displayKind {
         case .bill: return String(localized: "Bill")
         case .receipt: return String(localized: "Receipt")
         case .travel: return String(localized: "Travel")
@@ -609,10 +694,11 @@ struct ItemDetailView: View {
                             Text("Add tag")
                                 .font(.system(size: 12))
                         }
-                        .foregroundStyle(PalmyTheme.accent)
+                        .foregroundStyle(PalmyTheme.fg)
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .overlay(Capsule().strokeBorder(PalmyTheme.accent.opacity(0.5),
-                                                        lineWidth: 1))
+                        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add tag")
@@ -658,15 +744,14 @@ struct ItemDetailView: View {
     }
 
     @ViewBuilder private var palmyPeek: some View {
-        if let r = viewModel.suggestedReminder {
+        if let fire = viewModel.suggestedFireDate {
             HStack(alignment: .bottom, spacing: 8) {
                 PalmyMascot(state: .idle, size: 28)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Remind you \(remindWeekday(r)) at 9?")
+                    Text("Remind you \(fire.formatted(.dateTime.weekday(.wide).hour().minute()))?")
                         .font(PalmyFont.speech)
                     HStack(spacing: 8) {
                         Button { Task {
-                            let fire = r.fireAt ?? Date()
                             try? await viewModel.confirmSuggestedReminder(fireAt: fire)
                             await env.rescheduleNotifications()
                         }} label: {
@@ -705,10 +790,6 @@ struct ItemDetailView: View {
     private func reminderLine(_ d: Date) -> String {
         d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
             + " · " + d.formatted(.dateTime.hour().minute())
-    }
-
-    private func remindWeekday(_ r: Reminder) -> String {
-        (r.fireAt ?? Date()).formatted(.dateTime.weekday(.wide))
     }
 
 }

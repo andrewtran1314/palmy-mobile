@@ -8,7 +8,9 @@ import { retryAfterSeconds, utcDay } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
 import type { SyncStore, PushRecord } from "./syncStore";
 import { mergeDeviceUsage, planFor } from "./usage";
+import { carryUsageBeforeDeletion, restoreCarriedUsage } from "./usageCarryover";
 import { expiresAtFor } from "./retention";
+import { welcomeNewUser } from "./emailDelivery";
 
 export const SESSION_TTL_MS = 365 * 24 * 3600 * 1000;
 /// Sliding expiry: an authenticated request pushes expires_at back to a
@@ -30,6 +32,7 @@ export interface UserDeps {
   counter: UsageCounter;
   now: () => Date;
   fetchFn: typeof fetch;
+  waitUntil?: (task: Promise<unknown>) => void;
 }
 
 // ---------- helpers ----------
@@ -134,18 +137,23 @@ export async function authGoogle(request: Request, deps: UserDeps): Promise<Resp
     throw e;
   }
 
-  const now = Date.now();
-  let userId = await linkOrCreateUser(deps.env, "google", claims.sub,
-                                      claims.email ?? null, claims.name ?? null, now);
+  return verifiedOAuthSession(request, deps, "google", claims.sub, claims.email ?? null,
+                              claims.name ?? null, deviceId);
+}
 
+export async function mintSession(request: Request, deps: UserDeps, userId: string,
+                                  deviceId: string | null, passwordHash?: string): Promise<Response> {
   const token = newSessionToken();
   const hash = await sha256Hex(token);
-  await deps.env.DB
-    .prepare(
-      "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
-    )
-    .bind(hash, userId, deviceId, now, now + SESSION_TTL_MS)
-    .run();
+  const now = deps.now().getTime();
+  const session = deps.env.DB.prepare(`
+    INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at)
+    SELECT ?, id, ?, ?, ? FROM users WHERE id = ?
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM credentials WHERE user_id = users.id AND password_hash = ?))
+    RETURNING token_hash
+  `).bind(hash, deviceId, now, now + SESSION_TTL_MS, userId, passwordHash ?? null, passwordHash ?? null);
+  if (!await session.first()) return jsonError(401, "invalid_credentials");
+  await restoreCarriedUsage(deps.env, userId, new Date(now));
   // Fold the device subject's current-week usage into the user subject.
   await mergeDeviceUsage(
     deps.env, deviceId ?? request.headers.get("X-Device-Token"), userId,
@@ -157,41 +165,48 @@ export async function authGoogle(request: Request, deps: UserDeps): Promise<Resp
   return Response.json({ sessionToken: token, user });
 }
 
-/// Identity → user for Google/Apple. Provider+subject hit returns the user;
-/// a verified email matching an existing identity links to that user
-/// (e.g. a password account upgrading to OAuth); otherwise a new user.
-async function linkOrCreateUser(env: Env, provider: string, subject: string,
-                                email: string | null, name: string | null,
-                                now: number): Promise<string> {
-  const identity = await env.DB
-    .prepare("SELECT user_id FROM identities WHERE provider = ? AND subject = ?")
-    .bind(provider, subject)
-    .first<{ user_id: string }>();
-  if (identity) return identity.user_id;
+export async function linkVerifiedIdentity(env: Env, provider: string, subject: string,
+                                           email: string | null, name: string | null,
+                                           now: number): Promise<{ userId: string; created: boolean }> {
+  const normalized = email?.trim().toLowerCase() || null;
+  const candidate = crypto.randomUUID();
+  const identity = "SELECT user_id FROM identities WHERE provider = ? AND subject = ?";
+  const byEmail = `SELECT i.user_id FROM identities i JOIN users u ON i.user_id = u.id
+    WHERE lower(i.email) = ? ORDER BY u.email_verified DESC, u.created_at, u.id LIMIT 1`;
+  const unverified = `SELECT id FROM users WHERE id = (${identity}) AND email_verified = 0`;
+  const result = await env.DB.batch<{ user_id: string }>([
+    env.DB.prepare(`
+      INSERT INTO users (id, email, name, created_at, email_verified)
+      SELECT ?, ?, ?, ?, 1 WHERE NOT EXISTS (${identity}) AND NOT EXISTS (${byEmail})
+    `).bind(candidate, email ?? "", name, now, provider, subject, normalized),
+    env.DB.prepare(`
+      INSERT OR IGNORE INTO identities (provider, subject, user_id, email, created_at)
+      VALUES (?, ?, COALESCE((${byEmail}), ?), ?, ?)
+    `).bind(provider, subject, normalized, candidate, normalized, now),
+    // First proof of ownership must not grant an old, unverified password
+    // or pre-existing session access to the now verified mailbox account.
+    env.DB.prepare(`DELETE FROM sessions WHERE user_id IN (${unverified}) AND ? IS NOT NULL`)
+      .bind(provider, subject, normalized),
+    env.DB.prepare(`DELETE FROM credentials WHERE user_id IN (${unverified}) AND ? IS NOT NULL`)
+      .bind(provider, subject, normalized),
+    env.DB.prepare(`DELETE FROM identities WHERE provider = 'password' AND user_id IN (${unverified}) AND ? IS NOT NULL`)
+      .bind(provider, subject, normalized),
+    env.DB.prepare(`UPDATE users SET email_verified = 1, name = COALESCE(NULLIF(name, ''), ?)
+      WHERE id = (${identity}) AND ? IS NOT NULL`).bind(name, provider, subject, normalized),
+    env.DB.prepare(identity).bind(provider, subject),
+  ]);
+  const userId = result.at(-1)?.results[0]?.user_id;
+  if (!userId) throw new Error("Verified identity did not return a user");
+  return { userId, created: userId === candidate };
+}
 
-  const emailLower = email?.trim().toLowerCase() || null;
-  let userId: string | undefined;
-  if (emailLower) {
-    const byEmail = await env.DB
-      .prepare("SELECT user_id FROM identities WHERE lower(email) = ? LIMIT 1")
-      .bind(emailLower)
-      .first<{ user_id: string }>();
-    userId = byEmail?.user_id;
-  }
-  if (!userId) {
-    userId = crypto.randomUUID();
-    // OAuth emails are provider-verified → the user row is verified.
-    await env.DB.prepare(
-      "INSERT INTO users (id, email, name, created_at, email_verified) VALUES (?, ?, ?, ?, 1)"
-    ).bind(userId, email, name, now).run();
-  } else if (email && name) {
-    await env.DB.prepare("UPDATE users SET name = ? WHERE id = ? AND (name IS NULL OR name = '')")
-      .bind(name, userId).run();
-  }
-  await env.DB.prepare(
-    "INSERT INTO identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).bind(provider, subject, userId, email, now).run();
-  return userId;
+async function verifiedOAuthSession(request: Request, deps: UserDeps, provider: string,
+                                    subject: string, email: string | null, name: string | null,
+                                    deviceId: string | null): Promise<Response> {
+  const { userId, created } = await linkVerifiedIdentity(deps.env, provider, subject, email, name, deps.now().getTime());
+  const response = await mintSession(request, deps, userId, deviceId);
+  if (created && response.ok) welcomeNewUser(deps, email, userId);
+  return response;
 }
 
 /// POST /v1/auth/apple {identityToken, nonce, name?}
@@ -220,27 +235,9 @@ export async function authApple(request: Request, deps: UserDeps): Promise<Respo
 
   const name = typeof body.name === "string" && body.name.trim()
     ? body.name.trim().slice(0, 120) : null;
-  const email = typeof claims.email === "string" ? claims.email : null;
-  const now = Date.now();
-  const userId = await linkOrCreateUser(deps.env, "apple", claims.sub,
-                                        email, name, now);
-
-  const token = newSessionToken();
-  const hash = await sha256Hex(token);
-  await deps.env.DB
-    .prepare(
-      "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
-    )
-    .bind(hash, userId, deviceId, now, now + SESSION_TTL_MS)
-    .run();
-  await mergeDeviceUsage(
-    deps.env, deviceId ?? request.headers.get("X-Device-Token"), userId,
-    request.headers.get("X-Time-Zone"), deps.now);
-  const user = await deps.env.DB
-    .prepare("SELECT id, email, name FROM users WHERE id = ?")
-    .bind(userId)
-    .first<{ id: string; email: string | null; name: string | null }>();
-  return Response.json({ sessionToken: token, user });
+  const verified = claims.email_verified === true || claims.email_verified === "true";
+  const email = verified && typeof claims.email === "string" ? claims.email : null;
+  return verifiedOAuthSession(request, deps, "apple", claims.sub, email, name, deviceId);
 }
 
 export async function authLogout(request: Request, deps: UserDeps): Promise<Response> {
@@ -287,6 +284,7 @@ export async function deleteAccount(request: Request, deps: UserDeps): Promise<R
   // rc_events has no user column (webhook idempotency by event id) — nothing
   // per-user to remove there.
   await deps.env.DB.batch([
+    ...await carryUsageBeforeDeletion(deps.env, uid, deps.now()),
     deps.env.DB.prepare("DELETE FROM records WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM files WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid),
@@ -294,6 +292,7 @@ export async function deleteAccount(request: Request, deps: UserDeps): Promise<R
     deps.env.DB.prepare("DELETE FROM credentials WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM plans WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM usage WHERE subject = ?").bind(`user:${uid}`),
+    deps.env.DB.prepare("DELETE FROM usage_carry_claims WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM user_sync_state WHERE user_id = ?").bind(uid),
     deps.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(uid),
   ]);

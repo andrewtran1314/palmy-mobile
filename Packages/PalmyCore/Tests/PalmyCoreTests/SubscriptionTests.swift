@@ -1,4 +1,5 @@
 import XCTest
+import GRDB
 @testable import PalmyCore
 
 final class SubscriptionTests: XCTestCase {
@@ -69,6 +70,7 @@ final class SubscriptionTests: XCTestCase {
         // cancelled never advances
         var c = sub(next: d(2026, 1, 15)); c.status = .cancelled
         XCTAssertNil(SubscriptionLogic.advancePast(c, now: now, calendar: cal))
+        XCTAssertNil(SubscriptionLogic.advancePast(sub(next: now), now: now.addingTimeInterval(8 * 3600), calendar: cal))
     }
 
     func testTotalsPerCurrency() {
@@ -115,5 +117,27 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(SubscriptionLogic.parseAmount("1.250.000"), 1250000)
         XCTAssertEqual(SubscriptionLogic.parseAmount("1,250.50"), Decimal(string: "1250.5")!)
         XCTAssertEqual(SubscriptionLogic.parseAmount("9.99"), Decimal(string: "9.99")!)
+    }
+
+    func testRenewalRemindersKeepSnoozedTimeAcrossRefreshAndClearOnCancellation() throws {
+        let db = try PalmyDatabase(path: nil)
+        let repo = ItemRepository(db: db)
+        var subscription = sub(next: d(2026, 5, 10))
+        let now = d(2026, 5, 1)
+        try repo.save(subscription)
+        try repo.syncSubscriptionReminders(now: now, deviceId: "d", calendar: cal)
+        var reminders = try db.queue.read { try Reminder.filter(Column("deletedAt") == nil).fetchAll($0) }
+        let original = try XCTUnwrap(reminders.first)
+        var reminder = original
+        reminder.fireAt = d(2026, 5, 11)
+        try repo.saveReminder(reminder)
+        try repo.syncSubscriptionReminders(now: now, deviceId: "d", calendar: cal)
+        XCTAssertEqual(try repo.reminder(id: original.id)?.fireAt, reminder.fireAt)
+        XCTAssertEqual(try repo.reminder(id: original.id)?.notificationId, original.notificationId)
+        subscription.status = .cancelled
+        try repo.save(subscription)
+        try repo.syncSubscriptionReminders(now: now, deviceId: "d", calendar: cal)
+        reminders = try db.queue.read { try Reminder.filter(Column("deletedAt") == nil).fetchAll($0) }
+        XCTAssertTrue(reminders.isEmpty)
     }
 }

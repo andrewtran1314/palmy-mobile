@@ -227,6 +227,25 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         return reply.text
     }
 
+    public func stitchSpeech(_ window: LiveMeetingTranscript.Window) async throws -> SpeechStitchResult {
+        struct Body: Encodable {
+            let mode = "stitch"
+            let text: String
+            let previous: String
+            let gapMs: Int
+            let sameSpeaker: Bool?
+        }
+        let body = Body(text: window.text, previous: window.previous, gapMs: window.gapMs,
+                        sameSpeaker: window.sameSpeaker)
+        let data = try await requestData(
+            "/v1/polish", method: "POST", rawBody: JSONEncoder().encode(body),
+            headers: ["Content-Type": "application/json"], transport: Self.speechPolishSession)
+        guard let reply = try? JSONDecoder().decode(SpeechStitchResult.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return reply
+    }
+
     /// `POST /v1/embed` — bge-m3 vectors. `purpose` "query" counts against
     /// the weekly quota, "index" (item vectors) is free.
     public func embed(_ texts: [String], purpose: String = "query") async throws -> [[Float]] {
@@ -240,12 +259,18 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     }
 
     public func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery {
-        let data = try await post("/v1/parse", body: [
+        try await parseQuery(text, now: now, timeZone: timeZone, photoLocations: [])
+    }
+
+    public func parseQuery(_ text: String, now: Date, timeZone: TimeZone, photoLocations: [String]) async throws -> SearchQuery {
+        var body: [String: Any] = [
             "mode": "query",
             "text": text,
             "now": ISO8601DateFormatter().string(from: now),
             "timeZone": timeZone.identifier,
-        ])
+        ]
+        if !photoLocations.isEmpty { body["photoLocations"] = photoLocations }
+        let data = try await post("/v1/parse", body: body)
         struct QueryDTO: Decodable {
             let keywords: String?
             let kind: ItemKind?
@@ -253,6 +278,7 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             let dateTo: String?
             let fieldEquals: [String: String]?
             let offTopic: Bool?
+            let photoLocation: String?
         }
         let dto: QueryDTO
         do {
@@ -262,7 +288,7 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
         var q = SearchQuery(keywords: dto.keywords ?? "", kind: dto.kind,
                             fieldEquals: dto.fieldEquals ?? [:],
-                            offTopic: dto.offTopic == true)
+                            offTopic: dto.offTopic == true, photoLocation: dto.photoLocation)
         if let from = dto.dateFrom, let to = dto.dateTo {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = timeZone
@@ -314,45 +340,71 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     public func summarizeMeeting(transcript: String, style: String, tone: String,
                                  length: String, meetingDate: Date?,
                                  uiLocale: Locale,
-                                 language: String? = nil) async throws -> MeetingSummaryResult {
+                                 language: String? = nil,
+                                 customFormat: String? = nil) async throws -> MeetingSummaryResult {
+        let body = summaryBody(transcript: transcript, style: style, tone: tone, length: length,
+                               meetingDate: meetingDate, uiLocale: uiLocale, language: language,
+                               customFormat: customFormat)
+        let data = try await post("/v1/meeting/summarize", body: body)
+        guard let dto = try? JSONDecoder().decode(MeetingSummaryDTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return dto.result
+    }
+
+    public func summarizeMeetingStream(
+        transcript: String, style: String, tone: String, length: String, meetingDate: Date?,
+        uiLocale: Locale, language: String? = nil, customFormat: String? = nil
+    ) -> AsyncThrowingStream<MeetingSummaryEvent, Error> {
+        var body = summaryBody(transcript: transcript, style: style, tone: tone, length: length,
+                               meetingDate: meetingDate, uiLocale: uiLocale, language: language,
+                               customFormat: customFormat)
+        body["stream"] = true
+        return streamEvents("/v1/meeting/summarize", body: body, session: Self.meetingSummarySession,
+                            decode: Self.summaryEvent)
+    }
+
+    static func summaryEvent(_ frame: SSEFrame) -> MeetingSummaryEvent? {
+        switch frame.event {
+        case "delta": return (try? JSONDecoder().decode(TextDelta.self, from: Data(frame.data.utf8))).map { .delta($0.t) }
+        case "done": return (try? JSONDecoder().decode(MeetingSummaryDTO.self, from: Data(frame.data.utf8))).map { .done($0.result) }
+        case "error": return .error(code: streamErrorCode(frame))
+        default: return nil
+        }
+    }
+
+    private func summaryBody(transcript: String, style: String, tone: String, length: String,
+                             meetingDate: Date?, uiLocale: Locale, language: String?,
+                             customFormat: String?) -> [String: Any] {
         var body: [String: Any] = ["transcript": transcript, "style": style,
                                    "tone": tone, "length": length,
                                    "uiLocale": uiLocale.identifier]
         if let language, !language.isEmpty { body["language"] = language }
+        if style == "custom", let customFormat { body["customFormat"] = customFormat }
         if let meetingDate {
             body["meetingDate"] = meetingDate.formatted(.iso8601.year().month().day()
                 .dateSeparator(.dash))
         }
-        let data = try await post("/v1/meeting/summarize", body: body)
-        struct DTO: Decodable {
-            struct Section: Decodable {
-                let heading: String?
-                let paragraph: String?
-                let bullets: [String]?
-            }
-            struct Action: Decodable {
-                let text: String
-                let owner: String?
-                let due: String?
-            }
-            let title: String?
-            let emailSubject: String?
-            let sections: [Section]
-            let actionItems: [Action]
-            let decisions: [String]
+        return body
+    }
+
+    private struct MeetingSummaryDTO: Decodable {
+        struct Action: Decodable {
+            let text: String
+            let owner: String?
+            let due: String?
         }
-        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
-            throw ProviderError.invalidResponse
+        let title: String?
+        let emailSubject: String?
+        let sections: [MeetingSummaryResult.Section]
+        let actionItems: [Action]
+        let decisions: [String]
+
+        var result: MeetingSummaryResult {
+            .init(title: title, emailSubject: emailSubject, sections: sections,
+                  actionItems: actionItems.map { .init(title: $0.text, owner: $0.owner, dueDate: $0.due) },
+                  decisions: decisions)
         }
-        return MeetingSummaryResult(
-            title: dto.title, emailSubject: dto.emailSubject,
-            sections: dto.sections.map {
-                .init(heading: $0.heading, paragraph: $0.paragraph, bullets: $0.bullets)
-            },
-            actionItems: dto.actionItems.map {
-                MeetingActionItem(title: $0.text, owner: $0.owner, dueDate: $0.due)
-            },
-            decisions: dto.decisions)
     }
 
     /// `POST /v1/meeting/ask` — Q&A over client-retrieved transcript
@@ -441,18 +493,41 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         let body = askBody(question: question, context: context,
                            meetings: meetings, history: history,
                            language: language, uiLocale: uiLocale)
+        return streamEvents("/v1/meeting/ask", body: body, session: Self.aiSession) { frame in
+            switch frame.event {
+            case "delta": return (try? JSONDecoder().decode(TextDelta.self, from: Data(frame.data.utf8))).map { .delta($0.t) }
+            case "done": return (try? JSONDecoder().decode(MeetingAskDTO.self, from: Data(frame.data.utf8))).map { .done($0.result) }
+            case "error": return .error(code: Self.streamErrorCode(frame))
+            default: return nil
+            }
+        }
+    }
+
+    private struct TextDelta: Decodable { let t: String }
+
+    private static func streamErrorCode(_ frame: SSEFrame) -> String {
+        struct StreamError: Decodable { let code: String }
+        return (try? JSONDecoder().decode(StreamError.self, from: Data(frame.data.utf8)))?.code ?? "unknown"
+    }
+
+    private func streamEvents<Event: Sendable>(
+        _ path: String, body: [String: Any], session: URLSession, decode: @escaping @Sendable (SSEFrame) -> Event?
+    ) -> AsyncThrowingStream<Event, Error> {
         let raw = try? JSONSerialization.data(withJSONObject: body)
         return AsyncThrowingStream { continuation in
-            Task {
+            func yield(_ frame: SSEFrame) {
+                if let event = decode(frame) { continuation.yield(event) }
+            }
+            let task = Task {
                 defer { continuation.finish() }
                 let request = await makeRequest(
-                    "/v1/meeting/ask", method: "POST", rawBody: raw,
+                    path, method: "POST", rawBody: raw,
                     headers: ["Content-Type": "application/json",
                               "Accept": "text/event-stream"])
                 let bytes: URLSession.AsyncBytes
                 let response: URLResponse
                 do {
-                    (bytes, response) = try await Self.aiSession.bytes(for: request)
+                    (bytes, response) = try await session.bytes(for: request)
                 } catch let e as URLError {
                     switch e.code {
                     case .notConnectedToInternet, .timedOut, .networkConnectionLost,
@@ -473,6 +548,16 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                     continuation.finish(throwing: Self.httpError(http, data: data))
                     return
                 }
+                if http.mimeType == "application/json" {
+                    do {
+                        var data = Data()
+                        for try await b in bytes { data.append(b) }
+                        yield(SSEFrame(event: "done", data: String(decoding: data, as: UTF8.self)))
+                    } catch {
+                        continuation.finish(throwing: error)
+                    }
+                    return
+                }
                 var parser = SSEParser()
                 do {
                     // Not `bytes.lines`: it drops empty lines, and SSE frames
@@ -484,12 +569,12 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                         let l = String(decoding: line, as: UTF8.self)
                         line.removeAll(keepingCapacity: true)
                         for frame in parser.feed(l + "\n") {
-                            yield(frame, to: continuation)
+                            yield(frame)
                         }
                     }
                     if !line.isEmpty {
                         for frame in parser.feed(String(decoding: line, as: UTF8.self) + "\n") {
-                            yield(frame, to: continuation)
+                            yield(frame)
                         }
                     }
                 } catch {
@@ -497,31 +582,10 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                     return
                 }
                 if let frame = parser.finish() {
-                    yield(frame, to: continuation)
+                    yield(frame)
                 }
             }
-
-            func yield(_ frame: SSEFrame,
-                       to continuation: AsyncThrowingStream<MeetingAskEvent, Error>.Continuation) {
-                switch frame.event {
-                case "delta":
-                    struct D: Decodable { let t: String? }
-                    if let t = (try? JSONDecoder().decode(D.self, from: Data(frame.data.utf8)))?.t {
-                        continuation.yield(.delta(t))
-                    }
-                case "done":
-                    if let dto = try? JSONDecoder().decode(MeetingAskDTO.self,
-                                                           from: Data(frame.data.utf8)) {
-                        continuation.yield(.done(dto.result))
-                    }
-                case "error":
-                    struct E: Decodable { let code: String? }
-                    let code = (try? JSONDecoder().decode(E.self, from: Data(frame.data.utf8)))?.code
-                    continuation.yield(.error(code: code ?? "unknown"))
-                default:
-                    break
-                }
-            }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -558,6 +622,20 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             throw ProviderError.invalidResponse
         }
         return (dto.text, dto.subject)
+    }
+
+    public func reviseEmail(_ draft: EmailDraft, instruction: String, tone: String) async throws -> EmailDraft {
+        let data = try await post("/v1/format", body: [
+            "style": "email", "tone": tone, "instruction": instruction,
+            "subject": draft.subject, "text": draft.body,
+        ])
+        struct DTO: Decodable { let text: String; let subject: String }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        let revised = EmailDraft(subject: dto.subject, body: dto.text)
+        guard !revised.subject.isEmpty, !revised.body.isEmpty else { throw ProviderError.invalidResponse }
+        return revised
     }
 
     /// `GET /v1/usage` — plan + weekly meters for the requester's subject.
@@ -605,6 +683,13 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 30
         c.timeoutIntervalForResource = 45
+        return URLSession(configuration: c)
+    }()
+
+    private static let meetingSummarySession: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 120
+        c.timeoutIntervalForResource = 240
         return URLSession(configuration: c)
     }()
 
@@ -672,7 +757,9 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
             struct Quota: Decodable { let kind: String?; let resetsAt: String? }
             let q = try? JSONDecoder().decode(Quota.self, from: data)
             let resetsAt = q?.resetsAt.flatMap {
-                ISO8601DateFormatter().date(from: $0)
+                let formatter = ISO8601DateFormatter()
+                formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                return formatter.date(from: $0) ?? ISO8601DateFormatter().date(from: $0)
             }
             return ProviderError.quotaExceeded(kind: q?.kind ?? "ai", resetsAt: resetsAt)
         case 429:

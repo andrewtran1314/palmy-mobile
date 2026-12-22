@@ -241,13 +241,18 @@ final class SyncEngineTests: XCTestCase {
     /// pruned, and no tombstone is ever pushed.
     func testUndoWithinWindowPushesNoTombstone() async throws {
         let clock = Clock()
+        clock.now += 0.123456
         let now = clock.now
         let (_, db, repo, t, filesDir) = try await makeStack()
         let clocked = SyncEngine(db: db, repo: repo, transport: t,
                                  filesDir: filesDir, deviceId: "dev",
                                  now: { clock.now })
         let i = Self.item()
-        try await db.queue.write { d in try i.insert(d) }
+        let attachment = Attachment(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                    deviceId: "dev", itemId: i.id, localPath: "local.pdf",
+                                    mime: "application/pdf", byteSize: 3, sha256: "x",
+                                    pageIndex: 0, thumbnailPath: nil, remoteKey: nil)
+        try repo.insert(i, attachments: [attachment])
         _ = try await clocked.sync()
 
         let since = try repo.softDeleteCascade(id: i.id, now: now)
@@ -260,6 +265,7 @@ final class SyncEngineTests: XCTestCase {
         let row = try await db.queue.read { d in try Item.fetchOne(d, key: i.id) }
         XCTAssertNotNil(row?.updatedAt)
         XCTAssertNil(row?.deletedAt)
+        XCTAssertEqual(try repo.attachments(itemId: i.id).map(\.id), [attachment.id])
     }
 
     /// A stale cursor gets {resync:true}: the engine re-pulls from 0 and

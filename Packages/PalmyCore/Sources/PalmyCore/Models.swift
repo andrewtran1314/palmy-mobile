@@ -3,6 +3,8 @@ import GRDB
 
 public enum ItemSource: String, Codable, Sendable {
     case camera, photo, paste, text, share, email, voice, meeting
+
+    public var isPlainNoteSource: Bool { self == .text || self == .voice || self == .paste }
 }
 
 public enum ItemKind: String, Codable, Sendable {
@@ -56,6 +58,14 @@ public struct Item: Codable, FetchableRecord, PersistableRecord, Equatable, Send
     public var status: ItemStatus
     public var contentHash: String?
     public var duplicateOf: UUID?
+
+    public func isPlainNote(hasAttachments: Bool) -> Bool {
+        !hasAttachments && (source.isPlainNoteSource || source == .share)
+    }
+
+    public func usesNoteLayout(hasAttachments: Bool) -> Bool {
+        kind == .note || isPlainNote(hasAttachments: hasAttachments)
+    }
 
     public init(id: UUID, createdAt: Date, updatedAt: Date, deletedAt: Date?, deviceId: String,
                 source: ItemSource, kind: ItemKind, title: String, summary: String,

@@ -9,6 +9,43 @@ public enum NoteFormatter {
         case numbered(Int, String)
     }
 
+    public static func noteTitle(from text: String) -> String {
+        let first = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        let value = listMarker(first)?.text ?? first
+        return value.count > 80 ? String(value.prefix(79)) + "…" : value
+    }
+
+    public static func verbatimBlocks(from text: String) -> [Block] {
+        var blocks: [Block] = []
+        var lines: [String] = []
+        func flush() {
+            guard !lines.isEmpty else { return }
+            blocks.append(.paragraph(lines.joined(separator: "\n")))
+            lines.removeAll()
+        }
+        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                flush()
+            } else if let marker = listMarker(String(line), includeChecklists: false) {
+                flush()
+                switch marker.kind {
+                case .bullet: blocks.append(.bullet(marker.text))
+                case .numbered(let number): blocks.append(.numbered(number, marker.text))
+                }
+            } else {
+                lines.append(String(line))
+            }
+        }
+        flush()
+        return blocks
+    }
+
+    public static func notePreview(from text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// Normalize + split into paragraphs/bullets/numbered items.
     public static func blocks(from text: String) -> [Block] {
         var t = text.replacingOccurrences(of: "\r\n", with: "\n")
@@ -85,8 +122,9 @@ public enum NoteFormatter {
 
     private enum MarkerKind { case bullet; case numbered(Int) }
 
-    private static func listMarker(_ line: String) -> (kind: MarkerKind, text: String)? {
-        for prefix in ["- [ ] ", "- [x] ", "- ", "• ", "* ", "+ ", "· "] {
+    private static func listMarker(_ line: String, includeChecklists: Bool = true) -> (kind: MarkerKind, text: String)? {
+        let prefixes = (includeChecklists ? ["- [ ] ", "- [x] "] : []) + ["- ", "• ", "* ", "+ ", "· "]
+        for prefix in prefixes {
             if line.hasPrefix(prefix) {
                 let rest = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
                 if !rest.isEmpty { return (.bullet, rest) }
@@ -96,7 +134,7 @@ public enum NoteFormatter {
         if let dot = line.firstIndex(where: { $0 == "." || $0 == ")" }),
            dot > line.startIndex,
            line.distance(from: line.startIndex, to: dot) <= 3,
-           let n = Int(line[line.startIndex..<dot]),
+           let n = Int(line[line.startIndex..<dot]), String(n) == line[line.startIndex..<dot],
            line.index(after: dot) < line.endIndex,
            line[line.index(after: dot)] == " " {
             let rest = String(line[line.index(after: dot)...]).trimmingCharacters(in: .whitespaces)

@@ -1,6 +1,8 @@
 interface Env {
   APP_ATTEST_MODE?: string;
   CLIENT_KEY?: string;
+  ADMIN_SECRET?: string;
+  USAGE_CARRYOVER_PEPPER?: string;
   LLM_PROVIDER?: string;
   LLM_API_KEY?: string;
   LLM_MODEL?: string;
@@ -27,4 +29,6 @@ interface Env {
   FILES?: R2Bucket;
   /// Optional contact shown on the public /terms and /privacy pages.
   SUPPORT_EMAIL?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
 }

@@ -89,10 +89,13 @@ struct SemanticSearch: Sendable {
 @Observable
 final class LibraryViewModel {
     private(set) var items: [Item] = []
+    private(set) var quotaPausedItems: Set<UUID> = []
     private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
     private(set) var tagsByItem: [UUID: [Tag]] = [:]
     private(set) var thumbnails: [UUID: Data] = [:]
+    private(set) var attachmentItemIds: Set<UUID> = []
     private(set) var pdfItemIds: Set<UUID> = []
+    private(set) var pdfURLs: [UUID: URL] = [:]
     private(set) var topTags: [String] = []
     /// Every tag with its use count, for the "All tags" sheet.
     private(set) var allTagCounts: [(name: String, count: Int)] = []
@@ -191,7 +194,7 @@ final class LibraryViewModel {
     }
 
     func start() {
-        let observation = ValueObservation.tracking { d -> ([Item], [ExtractedField], [Attachment], [ItemTag], [Tag]) in
+        let observation = ValueObservation.tracking { d in
             let items = try Item
                 .filter(Column("deletedAt") == nil && Column("duplicateOf") == nil)
                 .order(Column("createdAt").desc).fetchAll(d)
@@ -201,7 +204,10 @@ final class LibraryViewModel {
                 .fetchAll(d)
             let itemTags = try ItemTag.filter(Column("deletedAt") == nil).fetchAll(d)
             let tags = try Tag.filter(Column("deletedAt") == nil).fetchAll(d)
-            return (items, fields, attachments, itemTags, tags)
+            let jobs = try AIJob.summaryJobs.fetchAll(d)
+            let latestJobs = Dictionary(jobs.map { ($0.itemId, $0) }, uniquingKeysWith: { first, _ in first })
+            let pausedItems = Set(latestJobs.values.filter(\.isAIQuotaPaused).map(\.itemId))
+            return (items, fields, attachments, itemTags, tags, pausedItems)
         }
         cancellable = observation.start(
             in: db.queue,
@@ -209,8 +215,10 @@ final class LibraryViewModel {
             onError: { _ in },
             onChange: { [weak self] snapshot in
                 guard let self else { return }
-                let (items, fields, attachments, itemTags, tags) = snapshot
+                let (items, fields, attachments, itemTags, tags, pausedItems) = snapshot
                 self.allItemsCount = items.count
+                self.quotaPausedItems = pausedItems
+                self.attachmentItemIds = Set(attachments.map(\.itemId))
                 var fMap: [UUID: [ExtractedField]] = [:]
                 for f in fields { fMap[f.itemId, default: []].append(f) }
                 self.fieldsByItem = fMap
@@ -234,14 +242,20 @@ final class LibraryViewModel {
                 for item in items { kc[item.kind, default: 0] += 1 }
                 self.kindCounts = kc
                 var pdfs = Set<UUID>()
+                var pdfURLs: [UUID: URL] = [:]
                 var needThumbs: [Attachment] = []
                 for a in attachments {
-                    if a.mime == "application/pdf" { pdfs.insert(a.itemId); continue }
+                    if a.mime == "application/pdf" {
+                        pdfs.insert(a.itemId)
+                        if let filesDir { pdfURLs[a.itemId] = a.fileURL(filesDir: filesDir) }
+                        continue
+                    }
                     if a.pageIndex == 0, thumbnails[a.itemId] == nil {
                         needThumbs.append(a)
                     }
                 }
                 self.pdfItemIds = pdfs
+                self.pdfURLs = pdfURLs
                 // Thumbnail bytes decode off main (disk + ImageIO) and merge
                 // into the cache — DB writes during recording never stall UI.
                 if !needThumbs.isEmpty, let filesDir {
@@ -402,7 +416,7 @@ final class LibraryViewModel {
 
     /// Effective date = first present of dueDate/issuedAt/flightAt, else createdAt.
     func effectiveDate(_ item: Item) -> Date {
-        let fields = fieldsByItem[item.id] ?? []
+        let fields = displayFields(item)
         for key in ["dueDate", "issuedAt", "flightAt"] {
             if let d = fields.value(key)?.parsedDate { return d }
         }
@@ -413,10 +427,23 @@ final class LibraryViewModel {
     /// while searching.
     func preview(_ item: Item) -> String? {
         if let s = snippet(item) { return s }
+        if usesNoteLayout(item) {
+            let text = NoteFormatter.notePreview(from: item.rawText)
+            return text.isEmpty ? nil : text
+        }
         let text = item.summary.isEmpty ? item.rawText : item.summary
         guard !text.isEmpty else { return nil }
         let p = NoteFormatter.previewWithMarkers(from: text)
         return p.isEmpty ? nil : p
+    }
+
+    func usesNoteLayout(_ item: Item) -> Bool {
+        item.usesNoteLayout(hasAttachments: attachmentItemIds.contains(item.id))
+    }
+
+    func displayFields(_ item: Item) -> [ExtractedField] {
+        let fields = fieldsByItem[item.id] ?? []
+        return usesNoteLayout(item) ? fields.filter { $0.origin == .user } : fields
     }
 
     /// Snippet from rawText around the first query-term match.
@@ -447,7 +474,7 @@ final class LibraryViewModel {
 
     /// Bill status line: "Paid", "Overdue · N days", "Due Mon, 7 Dec", or nil.
     func billStatus(_ item: Item) -> (text: String, overdue: Bool)? {
-        guard item.kind == .bill else { return nil }
+        guard item.kind == .bill, !usesNoteLayout(item) else { return nil }
         let fields = fieldsByItem[item.id] ?? []
         if fields.has("paidAt") { return (String(localized: "Paid"), false) }
         guard let due = fields.value("dueDate")?.parsedDate else { return nil }
@@ -467,7 +494,7 @@ final class LibraryViewModel {
 
     /// Date line: travel → "Tue, 8 Dec at 07:30", else "2 Dec".
     func dateLine(_ item: Item) -> String {
-        if item.kind == .travel,
+        if item.kind == .travel, !usesNoteLayout(item),
            let at = fieldsByItem[item.id]?.value("flightAt")?.parsedDate {
             return at.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
                 .hour().minute())

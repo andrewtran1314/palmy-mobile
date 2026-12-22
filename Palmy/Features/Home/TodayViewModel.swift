@@ -11,6 +11,7 @@ final class TodayViewModel {
     private(set) var reminders: [Reminder] = []
     private(set) var tagsByItem: [UUID: [Tag]] = [:]
     private(set) var thumbnails: [UUID: Data] = [:]
+    private var attachmentItemIds: Set<UUID> = []
     private(set) var failedItemIds: Set<UUID> = []
     /// Latest extract job per item — drives the honest pending-state copy.
     private(set) var jobsByItem: [UUID: AIJob] = [:]
@@ -30,6 +31,7 @@ final class TodayViewModel {
     var currentDate: Date { now() }
     private let calendar: Calendar
     private var cancellable: DatabaseCancellable?
+    private(set) var hasLoadedSnapshot = false
 
     init(db: PalmyDatabase, repo: ItemRepository, queue: AIJobQueue,
          now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
@@ -61,11 +63,12 @@ final class TodayViewModel {
         cancellable = observation.start(
             in: db.queue,
             scheduling: .async(onQueue: .main),
-            onError: { _ in },
+            onError: { [weak self] _ in self?.hasLoadedSnapshot = true },
             onChange: { [weak self] snapshot in
                 guard let self else { return }
                 let (items, fields, reminders, jobs, itemTags, tags, attachments) = snapshot
                 self.items = items
+                self.attachmentItemIds = Set(attachments.map(\.itemId))
                 self.reminders = reminders
                 let tagById = Dictionary(uniqueKeysWithValues: tags.map { ($0.id, $0) })
                 var tMap: [UUID: [Tag]] = [:]
@@ -97,6 +100,7 @@ final class TodayViewModel {
                 }
                 self.failedItemIds = failed
                 self.jobsByItem = byItem
+                if !self.hasLoadedSnapshot { self.hasLoadedSnapshot = true }
             })
     }
 
@@ -111,7 +115,7 @@ final class TodayViewModel {
             return reminder.itemId
         })
         var out: [PalmySay] = []
-        for item in items where item.kind == .bill {
+        for item in items where item.kind == .bill && !usesNoteLayout(item) {
             let fields = fieldsByItem[item.id] ?? []
             guard !snoozedBills.contains(item.id), !fields.has("paidAt"),
                   let due = fields.value("dueDate")?.parsedDate,
@@ -119,17 +123,18 @@ final class TodayViewModel {
             out.append(.overdue(item: item, dueDate: due))
         }
         for r in reminders where r.state == .suggested {
-            let title = r.itemId.flatMap { id in items.first { $0.id == id } }?.title ?? r.title
+            let item = items.first { $0.id == r.itemId }
+            let fields = item.map { effectiveFields($0) } ?? []
+            guard ReminderPlanner.canOffer(r, item: item, fields: fields, now: now),
+                  let fire = ReminderPlanner.resolveFireDate(r, fields: fields) else { continue }
+            let title = item?.title ?? r.title
             var dueWd = String(localized: "soon")
             if let itemId = r.itemId,
                let fields = fieldsByItem[itemId],
                let key = r.anchorFieldKey, let due = fields.value(key)?.parsedDate {
                 dueWd = PalmySay.weekday(due)
             }
-            let fire = r.fireAt ?? (r.itemId.flatMap { fieldsByItem[$0] }.flatMap {
-                ReminderPlanner.resolveFireDate(r, fields: $0)
-            })
-            let remindWd = fire.map { PalmySay.weekday($0) } ?? String(localized: "Saturday")
+            let remindWd = PalmySay.weekday(fire)
             out.append(.suggested(reminder: r, itemTitle: title, dueWeekday: dueWd, remindWeekday: remindWd))
         }
         return out
@@ -140,10 +145,13 @@ final class TodayViewModel {
         var overdue: [WeekEntry] = []
         var upcoming: [WeekEntry] = []
         for item in items {
-            let fields = fieldsByItem[item.id] ?? []
+            let fields = effectiveFields(item)
             var date: Date? = nil
             var isBillDue = false
-            if let due = fields.value("dueDate")?.parsedDate { date = due; isBillDue = item.kind == .bill }
+            if let due = fields.value("dueDate")?.parsedDate {
+                date = due
+                isBillDue = item.kind == .bill && !usesNoteLayout(item)
+            }
             if date == nil, let flight = fields.value("flightAt")?.parsedDate { date = flight }
             guard let date else { continue }
             let dayDiff = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day ?? 0
@@ -205,6 +213,8 @@ final class TodayViewModel {
             switch item.source {
             case .camera, .photo, .share:
                 return String(localized: "Reading your scan…")
+            case .meeting:
+                return String(localized: "Reading the transcript…")
             default:
                 return String(localized: "Reading your note…")
             }
@@ -301,10 +311,23 @@ final class TodayViewModel {
 
     /// 2-line plain preview for Recent rows.
     func preview(_ item: Item) -> String? {
+        if usesNoteLayout(item) {
+            let text = NoteFormatter.notePreview(from: item.rawText)
+            return text.isEmpty ? nil : text
+        }
         let text = item.summary.isEmpty ? item.rawText : item.summary
         guard !text.isEmpty else { return nil }
         let p = NoteFormatter.previewWithMarkers(from: text)
         return p.isEmpty ? nil : p
+    }
+
+    private func usesNoteLayout(_ item: Item) -> Bool {
+        item.usesNoteLayout(hasAttachments: attachmentItemIds.contains(item.id))
+    }
+
+    private func effectiveFields(_ item: Item) -> [ExtractedField] {
+        let fields = fieldsByItem[item.id] ?? []
+        return usesNoteLayout(item) ? fields.filter { $0.origin == .user } : fields
     }
 
     /// Voice take length, "0:18".
@@ -333,9 +356,15 @@ final class TodayViewModel {
     var isEmpty: Bool { items.isEmpty }
 
     func dropState(_ item: Item) -> DropInState {
+        if usesNoteLayout(item), !item.rawText.isEmpty { return .ready }
         if failedItemIds.contains(item.id) || item.status == .failed { return .failed }
         switch item.status {
-        case .processing, .captured: return .processing
+        case .processing, .captured:
+            let hasSummary = !item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let job = jobsByItem[item.id]
+            let jobLive = job?.state == .queued || job?.state == .running
+            if hasSummary && !jobLive { return .ready }
+            return .processing
         case .needsReview: return .needsReview
         case .ready, .failed: return .ready
         }
@@ -344,15 +373,7 @@ final class TodayViewModel {
     // MARK: actions
 
     func markPaid(_ item: Item) async throws {
-        let iso = DateFormatter()
-        iso.locale = Locale(identifier: "en_US_POSIX")
-        iso.dateFormat = "yyyy-MM-dd"
-        var fields = fieldsByItem[item.id] ?? []
-        fields.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(),
-                                     deletedAt: nil, deviceId: item.deviceId, itemId: item.id,
-                                     key: "paidAt", value: iso.string(from: now()),
-                                     valueType: .date, confidence: 1, origin: .user))
-        try repo.setFields(itemId: item.id, fields)
+        try repo.markBillPaid(id: item.id, now: now(), timeZone: calendar.timeZone)
     }
 
     var canRemindTonight: Bool { tonight(after: now()) != nil }
@@ -376,7 +397,7 @@ final class TodayViewModel {
         }
         let reminder = Reminder(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                                 deviceId: item.deviceId, itemId: item.id,
-                                title: item.title, anchorFieldKey: nil, offsetSeconds: nil,
+                                title: item.title, anchorFieldKey: "dueDate", offsetSeconds: nil,
                                 fireAt: fire, timeZoneId: calendar.timeZone.identifier,
                                 origin: .user, state: .scheduled, notificationId: nil)
         try await db.queue.write { d in try reminder.insert(d) }
@@ -384,18 +405,16 @@ final class TodayViewModel {
     }
 
     func acceptSuggested(_ reminder: Reminder) async throws {
-        try await db.queue.write { d in
-            var r = reminder
-            r.state = .scheduled
-            r.updatedAt = self.now()
-            try r.update(d)
-        }
+        let fields = reminder.itemId.flatMap { fieldsByItem[$0] } ?? []
+        guard let date = ReminderPlanner.resolveFireDate(reminder, fields: fields) else { return }
+        try await scheduleSuggested(reminder, fireAt: date)
     }
 
     /// "Change" chip: user picks a new fire time, then the suggestion is scheduled.
     func scheduleSuggested(_ reminder: Reminder, fireAt: Date) async throws {
+        guard fireAt > now() else { throw ReminderEditError.invalid }
         try await db.queue.write { d in
-            var r = reminder
+            guard var r = try Reminder.fetchOne(d, key: reminder.id), r.deletedAt == nil, r.state == .suggested else { return }
             r.state = .scheduled
             r.fireAt = fireAt
             r.updatedAt = self.now()

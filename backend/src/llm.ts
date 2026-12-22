@@ -1,4 +1,4 @@
-import { CAPTURE_POLISH_SYSTEM, OCR_PROMPT, POLISH_SYSTEM } from "./prompts";
+import { CAPTURE_POLISH_SYSTEM, OCR_PROMPT, POLISH_SYSTEM, STITCH_POLISH_SYSTEM } from "./prompts";
 
 export class LLMError extends Error {
   constructor(
@@ -34,7 +34,41 @@ function isTimeout(e: unknown): boolean {
 export async function polishSpeech(
   fetchImpl: typeof fetch, apiKey: string, transcript: string, capture = false,
 ): Promise<string> {
-  const signal = AbortSignal.timeout(capture ? 3_000 : 2_000);
+  const text = await geminiPolish(fetchImpl, apiKey, capture ? CAPTURE_POLISH_SYSTEM : POLISH_SYSTEM,
+    { transcript }, capture ? 3_000 : 2_000, { maxOutputTokens: capture ? 4096 : 1024 });
+  if (text.startsWith("```") || text.length > Math.ceil(transcript.length * 1.25) + 8 ||
+      (!capture && text.split("\n").length > transcript.split("\n").length)) {
+    throw new LLMError("invalid_polish_response", "invalid_json");
+  }
+  return text;
+}
+
+export async function stitchSpeech(fetchImpl: typeof fetch, apiKey: string, input: {
+  previous: string; transcript: string; gapMs: number; sameSpeaker?: boolean;
+}): Promise<{ action: "merge" | "keep"; text: string }> {
+  const raw = await geminiPolish(fetchImpl, apiKey, STITCH_POLISH_SYSTEM, input, 2_000,
+    { maxOutputTokens: 1024, responseMimeType: "application/json" });
+  let output: { action?: unknown; text?: unknown } | null;
+  try { output = JSON.parse(raw); }
+  catch { throw new LLMError("invalid_stitch_response", "invalid_json"); }
+  const action = output?.action;
+  const text = typeof output?.text === "string" ? output.text.trim() : "";
+  const bound = (action === "merge" ? input.previous.length + 1 : 0) + input.transcript.length;
+  const normalize = (line: string) => line.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if ((action !== "keep" && action !== "merge") || !text || /[\r\n]/u.test(text) ||
+      text.length > Math.ceil(bound * 1.25) + 8 ||
+      (action === "merge" && (normalize(text) === normalize(input.previous) ||
+        normalize(text) === normalize(input.transcript)))) {
+    throw new LLMError("invalid_stitch_response", "invalid_json");
+  }
+  return { action, text };
+}
+
+async function geminiPolish(
+  fetchImpl: typeof fetch, apiKey: string, system: string, input: object, timeout: number,
+  generation: { maxOutputTokens: number; responseMimeType?: string },
+): Promise<string> {
+  const signal = AbortSignal.timeout(timeout);
   let reply: { candidates?: {
     finishReason?: string;
     content?: { parts?: { text?: string; thought?: boolean }[] };
@@ -47,9 +81,9 @@ export async function polishSpeech(
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         signal,
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: capture ? CAPTURE_POLISH_SYSTEM : POLISH_SYSTEM }] },
-          contents: [{ role: "user", parts: [{ text: JSON.stringify({ transcript }) }] }],
-          generationConfig: { temperature: 0, maxOutputTokens: capture ? 4096 : 1024 },
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+          generationConfig: { temperature: 0, ...generation },
         }),
       }
     );
@@ -69,9 +103,7 @@ export async function polishSpeech(
   const text = Array.isArray(parts)
     ? parts.filter((p) => !p?.thought && typeof p?.text === "string").map((p) => p.text).join("").trim()
     : "";
-  if (candidate?.finishReason !== "STOP" || !text || text.startsWith("```") ||
-      text.length > Math.ceil(transcript.length * 1.25) + 8 ||
-      (!capture && text.split("\n").length > transcript.split("\n").length)) {
+  if (candidate?.finishReason !== "STOP" || !text) {
     throw new LLMError("invalid_polish_response", "invalid_json");
   }
   return text;

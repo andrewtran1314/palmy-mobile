@@ -30,7 +30,145 @@ final class LibraryUITests: XCTestCase {
         return app
     }
 
-    /// Typing "coffee" surfaces the five demo coffee receipts in under 1s.
+    func testPausedMeetingAndDocumentDoNotShowReading() {
+        let app = launch(["-PalmyOpenSection", "library", "-PalmyDemoMeeting", "-PalmyDemoSummaryQuota",
+                          "-AppleLanguages", "(en)"])
+        for title in ["Vietnamese Greetings and Introductions", "Project handout"] {
+            let row = app.collectionViews.buttons.matching(
+                NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            XCTAssertTrue(row.label.contains("AI limit reached"))
+            XCTAssertFalse(row.label.contains("Reading…"))
+        }
+    }
+
+    func testBulkDeleteAndUndoInGridAndList() {
+        let app = launch(["-PalmyOpenSection", "library", "-PalmyDemoFilePreviews", "-AppleLanguages", "(en)"])
+        let toggle = app.buttons["libraryViewToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15))
+        let selection = app.buttons["librarySelectToggle"]
+        XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(selection.frame.height, 44)
+        let header = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        header.name = "mobile-audit-library-header-light"
+        header.lifetime = .keepAlways
+        add(header)
+        toggle.tap()
+        for grid in [true, false] {
+            selection.tap()
+            let delete = app.buttons["libraryBulkDelete"]
+            let tag = app.buttons["libraryBulkTag"]
+            XCTAssertTrue(delete.waitForExistence(timeout: 5))
+            XCTAssertFalse(delete.isEnabled)
+            let cloudTitle = "Travel itinerary"
+            let scanTitle = grid ? "Electricity bill" : "Highlands Coffee"
+            let first = app.staticTexts[cloudTitle].firstMatch
+            let second = app.staticTexts[scanTitle].firstMatch
+            if grid {
+                app.buttons[cloudTitle].tap()
+                app.buttons[scanTitle].tap()
+                let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                shot.name = "library-files-bulk"
+                shot.lifetime = .keepAlways
+                add(shot)
+            } else {
+                first.tap()
+                second.tap()
+            }
+            XCTAssertTrue(app.staticTexts["2 selected"].exists)
+            XCTAssertTrue(delete.isHittable)
+            XCTAssertTrue(delete.isEnabled)
+            XCTAssertTrue(tag.isHittable)
+            delete.tap()
+            let undo = app.buttons["Undo delete"]
+            XCTAssertTrue(undo.waitForExistence(timeout: 5))
+            XCTAssertFalse(first.exists)
+            XCTAssertFalse(second.exists)
+            undo.tap()
+            XCTAssertTrue(first.waitForExistence(timeout: 5) || app.buttons[cloudTitle].exists)
+            XCTAssertTrue(second.waitForExistence(timeout: 5) || app.buttons[scanTitle].exists)
+            if grid { toggle.tap() }
+        }
+    }
+
+    func testReminderMicRecordsAndFillsTheComposer() {
+        let app = launch(["-PalmyOpenSection", "reminders", "-AppleLanguages", "(en)",
+                          "-PalmyFakeTranscript", "Take medicine after dinner"])
+        let newReminder = app.buttons["New reminder"].firstMatch
+        XCTAssertTrue(newReminder.waitForExistence(timeout: 15))
+        newReminder.tap()
+        let mic = app.buttons["reminderMic"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        mic.tap()
+        XCTAssertTrue(app.staticTexts["reminderListening"].waitForExistence(timeout: 5)
+                      || (app.textFields["reminderText"].value as? String)?
+                            .localizedCaseInsensitiveContains("Take medicine") == true)
+        let field = app.textFields["reminderText"]
+        let filled = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "value CONTAINS[c] %@", "Take medicine after dinner"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 8), .completed)
+    }
+
+    func testNewNoteOpensTheKeyboardAndSavesFromLibrary() {
+        for appearance in ["Light", "Dark"] {
+            let app = launch(["-PalmyOpenSection", "library", "-AppleLanguages", "(en)",
+                              "-AppleLocale", "en_US"], style: appearance)
+            let newNote = app.buttons["libraryNewNote"]
+            XCTAssertTrue(newNote.waitForExistence(timeout: 15))
+            XCTAssertGreaterThanOrEqual(newNote.frame.height, 44)
+            newNote.tap()
+            let composer = app.textFields["sessionComposer"]
+            XCTAssertTrue(composer.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts["Tap to talk or type"].exists)
+            let note = "Bring the picnic blanket for the family reunion."
+            composer.typeText(note)
+            let save = app.buttons["sessionSave"]
+            XCTAssertTrue(save.isEnabled)
+            save.tap()
+            XCTAssertTrue(app.buttons["saveToast"].waitForExistence(timeout: 8))
+            XCTAssertTrue(newNote.isHittable)
+            let search = app.textFields["Search"]
+            search.tap()
+            search.typeText("picnic blanket")
+            XCTAssertTrue(app.collectionViews.staticTexts.containing(NSPredicate(
+                format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
+                "picnic blanket", "family reunion")).firstMatch.waitForExistence(timeout: 8))
+            app.terminate()
+        }
+    }
+
+    func testSearchOffersAskAboveResultsAndSendsTheCurrentQuery() {
+        for appearance in ["Light", "Dark"] {
+            let app = launch(["-PalmyOpenSection", "library", "-AppleLanguages", "(en)",
+                              "-AppleLocale", "en_US"], style: appearance)
+            let search = app.textFields["Search"]
+            XCTAssertTrue(search.waitForExistence(timeout: 15))
+            let ask = app.buttons["libraryAskQuery"]
+            XCTAssertFalse(ask.exists)
+            search.tap()
+            search.typeText(" coffee ")
+            let match = app.staticTexts["Highlands Coffee"].firstMatch
+            XCTAssertTrue(match.waitForExistence(timeout: 5))
+            XCTAssertTrue(ask.isHittable)
+            XCTAssertLessThan(ask.frame.maxY, match.frame.minY)
+            XCTAssertEqual(ask.label, "Ask Palmy: “coffee”")
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "library-search-\(appearance.lowercased())"
+            shot.lifetime = .keepAlways
+            add(shot)
+
+            ask.tap()
+            let question = app.descendants(matching: .any)["askUserQuestion"].firstMatch
+            XCTAssertTrue(question.waitForExistence(timeout: 8))
+            XCTAssertEqual(question.label, "coffee")
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            XCTAssertFalse(app.staticTexts["What are you looking for?"].exists)
+            app.terminate()
+        }
+    }
+
+    /// Typing "coffee" surfaces the demo coffee receipts and Ask without scrolling.
     func testLibrarySearchCoffee() throws {
         let app = launch(["-PalmyOpenSection", "library"])
         let field = app.textFields["Search"]
@@ -44,13 +182,7 @@ final class LibraryUITests: XCTestCase {
         sleep(1)
         XCTAssertGreaterThanOrEqual(results.count, 5,
                                     "expected ≥5 coffee matches, got \(results.count)")
-        // The Ask row appears as the last row (scroll it into view first —
-        // the results list is lazy).
-        app.swipeUp()
-        app.swipeUp()
-        XCTAssertTrue(app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'Ask Palmy'")).firstMatch
-            .waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["libraryAskQuery"].isHittable)
     }
 
     /// The date chip's inline clear resets the filter without opening the sheet.

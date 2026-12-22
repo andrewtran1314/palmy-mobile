@@ -7,7 +7,8 @@ final class ReminderComposerViewModel {
     private(set) var draft: ReminderDraft?
     private(set) var offline = false
     /// Always-visible date row value — the parse pre-fills it, the user edits it.
-    var editableDate: Date
+    private(set) var editableDate: Date
+    private var pickedDate = false
     private let provider: any ExtractionProvider
     private let now: () -> Date
     private let timeZone: TimeZone
@@ -17,16 +18,36 @@ final class ReminderComposerViewModel {
         self.provider = provider
         self.now = now
         self.timeZone = timeZone
-        self.editableDate = now().addingTimeInterval(3600)
+        self.editableDate = Self.defaultDate(now())
+    }
+
+    static func defaultDate(_ now: Date) -> Date {
+        Date(timeIntervalSince1970: ceil(now.timeIntervalSince1970 / 60) * 60 + 3600)
+    }
+
+    func setDate(_ date: Date) {
+        pickedDate = true
+        editableDate = date
+    }
+
+    func clearInference() {
+        draft = nil
+        offline = false
+        if !pickedDate { editableDate = Self.defaultDate(now()) }
     }
 
     /// Online parse; any error flips to manual mode (offline = true).
     func parse(_ text: String) async {
         offline = false
         do {
-            draft = try await provider.parseReminder(text, now: now(), timeZone: timeZone)
-            if let fire = draft?.fireAt { editableDate = fire }
+            let result = try await provider.parseReminder(text, now: now(), timeZone: timeZone)
+            guard !Task.isCancelled else { return }
+            draft = result
+            if let fire = result.fireAt, fire > now() {
+                if !pickedDate { editableDate = fire }
+            }
         } catch {
+            guard !Task.isCancelled else { return }
             draft = nil
             offline = true
         }
@@ -41,52 +62,100 @@ struct ReminderComposerView: View {
     @State private var viewModel: ReminderComposerViewModel?
     @State private var text = ""
     @State private var parsing = false
+    @State private var parsedText: String?
+    @State private var parseTask: Task<Void, Never>?
+    @State private var transcriber = SpeechTranscriber(locale: .current)
+    @State private var recording = false
+    @State private var finishing = false
+    @State private var voiceTask: Task<Void, Never>?
+    @State private var micDenied = false
+    @State private var noSpeech = false
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+              VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     TextField("Remind me to…", text: $text)
                         .font(PalmyFont.body)
                         .foregroundStyle(PalmyTheme.fg)
                         .submitLabel(.done)
                         .onSubmit { parse() }
-                    Button { parse() } label: {
-                        PalmyIcon(.mic, size: 18).foregroundStyle(PalmyTheme.fgMuted)
+                        .disabled(recording || finishing)
+                        .accessibilityIdentifier("reminderText")
+                    Button { toggleRecording() } label: {
+                        PalmyIcon(recording ? .stop : .mic, size: 18,
+                                  tint: recording ? PalmyTheme.onAccent : PalmyTheme.fgMuted)
                             .frame(width: 44, height: 44)
+                            .background(recording ? PalmyTheme.accent : Color.clear, in: Circle())
+                            .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Dictate reminder")
+                    .buttonStyle(.plain)
+                    .disabled(finishing || parsing || (voiceTask != nil && !recording))
+                    .accessibilityLabel(recording ? Text("Stop recording") : Text("Dictate reminder"))
+                    .accessibilityIdentifier("reminderMic")
                 }
                 .padding(.leading, 16).padding(.trailing, 4)
                 .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5).allowsHitTesting(false))
 
-                if parsing {
+                if recording {
+                    let live = transcriber.rawTranscript
+                    Text(live.isEmpty ? String(localized: "Listening…") : live)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .lineLimit(2)
+                        .padding(.top, 12)
+                        .accessibilityIdentifier("reminderListening")
+                } else if micDenied || noSpeech {
+                    Text(micDenied ? String(localized: "Microphone is off — type instead.")
+                         : String(localized: "No speech detected. Try again or type your reminder."))
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .padding(.top, 12)
+                }
+
+                if parsing || finishing {
                     ProgressView().tint(PalmyTheme.accent).padding(.top, 16)
-                } else {
-                    if let draft = viewModel?.draft {
-                        previewSlip(draft)
-                    }
+                }
+                if !finishing {
                     if let vm = viewModel {
                         if vm.offline {
                             Text("Couldn't reach Palmy — pick a time.")
                                 .font(PalmyFont.caption)
                                 .foregroundStyle(PalmyTheme.fgMuted)
                                 .padding(.top, 16)
+                        } else if parsedText == trimmedText, !(vm.draft?.fireAt.map { $0 > env.now() } ?? false) {
+                            Text("No future time found. Pick one below.")
+                                .font(PalmyFont.footnote).foregroundStyle(PalmyTheme.fgMuted)
+                                .padding(.top, 16)
                         }
                         EditableDateRow(date: Binding(
                             get: { vm.editableDate },
-                            set: { vm.editableDate = $0 }),
-                                        label: "When")
+                            set: { vm.setDate($0) }),
+                                        label: "When", earliest: env.now())
                             .padding(12)
                             .palmyCard()
                             .padding(.top, 16)
+                        if let resolvedFire, resolvedFire <= env.now() {
+                            Text("Choose a time in the future.")
+                                .font(PalmyFont.footnote).foregroundStyle(PalmyTheme.danger)
+                                .padding(.top, 8)
+                        }
+                        if !trimmedText.isEmpty && parsedText != trimmedText && !recording && !parsing {
+                            Button("Find time in text") { parse() }
+                                .font(PalmyFont.footnote.weight(.semibold))
+                                .foregroundStyle(PalmyTheme.fg)
+                                .frame(minHeight: 44)
+                        }
                     }
                 }
-
-                Spacer()
-
+              }
+              .padding(.horizontal, PalmyTheme.Spacing.lg)
+              .padding(.top, PalmyTheme.Spacing.md)
+            }
+            .safeAreaInset(edge: .bottom) {
                 Button { save() } label: {
                     Text("Save")
                         .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
@@ -96,10 +165,10 @@ struct ReminderComposerView: View {
                                     in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
                 }
                 .disabled(!canSave)
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
                 .padding(.bottom, 8)
+                .background(PalmyTheme.bg)
             }
-            .padding(.horizontal, PalmyTheme.Spacing.lg)
-            .padding(.top, PalmyTheme.Spacing.md)
             .background(PalmyTheme.bg)
             .dismissKeyboardOnTap()
             .navigationTitle("New reminder")
@@ -115,42 +184,81 @@ struct ReminderComposerView: View {
                 viewModel = ReminderComposerViewModel(provider: env.extraction, now: env.now)
             }
         }
+        .onChange(of: transcriber.isRunning) { wasRunning, isRunning in
+            if wasRunning && !isRunning && recording { finishRecording() }
+        }
+        .onChange(of: trimmedText) { _, _ in
+            parseTask?.cancel()
+            parseTask = nil
+            parsing = false
+            parsedText = nil
+            viewModel?.clearInference()
+        }
+        .onDisappear {
+            parseTask?.cancel()
+            voiceTask?.cancel()
+            transcriber.stop()
+        }
     }
 
     private var resolvedFire: Date? { viewModel?.editableDate }
 
-    private var canSave: Bool { resolvedFire != nil }
+    private var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func previewSlip(_ draft: ReminderDraft) -> some View {
-        HStack(spacing: 10) {
-            PalmyIcon(.reminders, size: 18).foregroundStyle(PalmyTheme.accent)
-            Text(draft.fireAt != nil || draft.anchorFieldKey != nil
-                 ? String(localized: "Reminder · \(draft.title.isEmpty ? text : draft.title)")
-                 : String(localized: "Note · \(draft.title.isEmpty ? String(text.prefix(40)) : draft.title)"))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(PalmyTheme.fg)
-            Spacer()
+    private var canSave: Bool {
+        (resolvedFire.map { $0 > env.now() } ?? false) && !trimmedText.isEmpty
+            && !recording && !finishing && !parsing && voiceTask == nil
+    }
+
+    private func toggleRecording() {
+        if recording { finishRecording(); return }
+        micDenied = false
+        noSpeech = false
+        voiceTask = Task { @MainActor in
+            defer { voiceTask = nil }
+            let allowed = transcriber.isFake || env.speechPermissionsGranted
+                ? true : await SpeechTranscriber.requestPermissions()
+            guard !Task.isCancelled else { return }
+            guard allowed else { micDenied = true; return }
+            transcriber.canStream = { env.isOnline && !env.meetingConnectionConstrained }
+            transcriber.tokenFetcher = { providers in
+                try? await env.extraction.sttCredential(providers: providers)
+            }
+            transcriber.onCloudUsage = { words, seconds in env.reportVoiceUsage(words: words, seconds: seconds) }
+            recording = true
+            transcriber.start()
         }
-        .padding(12)
-        .palmyCard()
-        .padding(.top, 16)
+    }
+
+    private func finishRecording() {
+        recording = false
+        finishing = true
+        transcriber.stop(allowPolishCompletion: true)
+        voiceTask = Task { @MainActor in
+            defer { finishing = false; voiceTask = nil }
+            await transcriber.finishRecognition()
+            guard !Task.isCancelled else { return }
+            let spoken = SpeechPresentation.clean(transcriber.rawTranscript)
+            guard !spoken.isEmpty else { noSpeech = true; return }
+            text = trimmedText.isEmpty ? spoken : "\(trimmedText) \(spoken)"
+        }
     }
 
     private func parse() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        let t = trimmedText
+        guard !t.isEmpty, !parsing else { return }
         parsing = true
-        Task {
+        parseTask = Task {
             await viewModel?.parse(t)
+            guard !Task.isCancelled else { return }
+            parsedText = t
             parsing = false
+            parseTask = nil
         }
     }
 
     private func save() {
-        guard let fire = resolvedFire else { return }
-        let title = viewModel?.draft?.title.isEmpty == false
-            ? viewModel!.draft!.title
-            : text.trimmingCharacters(in: .whitespacesAndNewlines)
-        onSave(title.isEmpty ? "Reminder" : title, fire)
+        guard canSave, let fire = resolvedFire else { return }
+        onSave(trimmedText, fire)
     }
 }

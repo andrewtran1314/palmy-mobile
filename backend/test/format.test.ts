@@ -58,6 +58,47 @@ describe("POST /v1/format", () => {
     expect(j.text).toContain("Hi Mai");
   });
 
+  it("normalizes a Vietnamese draft while keeping greeting, body and sign-off separate", async () => {
+    const res = await handler({
+      subject: "Tiêu đề: Họp thứ Sáu\r\nBcc: a@example.com",
+      text: "Tiêu đề: Họp thứ Sáu\r\nChào Mai,\r\nMình sẽ gửi báo cáo.\r\nTrân trọng,",
+    }).fetch(post("/v1/format", { text: "mai gửi báo cáo", style: "email", tone: "concise" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      subject: "Họp thứ Sáu", text: "Chào Mai,\n\nMình sẽ gửi báo cáo.\n\nTrân trọng,",
+    });
+  });
+
+  it("revises the current draft rather than the spoken source", async () => {
+    const fetch = vi.fn(async (_url: unknown, _init: RequestInit) =>
+      llmFetch({ subject: "Subject: Revised", text: "Hi Mai,\n\nIncluding Duy’s note.\n\nBest regards," })());
+    const h = createHandler({ fetch: fetch as typeof globalThis.fetch, counter: new InMemoryUsageCounter(), now, env });
+    const body = {
+      subject: "Report update", text: "Hi Mai,\n\nThe current edited email.\n\nBest regards,",
+      style: "email", tone: "formal", instruction: "  Viết chuyên nghiệp hơn, thêm ý của Duy  ",
+    };
+    const response = await h.fetch(post("/v1/format", body));
+    expect(await response.json()).toEqual({
+      subject: "Revised", text: "Hi Mai,\n\nIncluding Duy’s note.\n\nBest regards,",
+    });
+    const messages = JSON.parse(String(fetch.mock.calls[0][1].body)).messages;
+    expect(JSON.parse(messages[1].content)).toEqual({
+      subject: body.subject, text: body.text, instruction: body.instruction.trim(),
+    });
+    expect(messages[0].content).toContain("Preserve the email's original language");
+    expect(messages[0].content).toContain("formal and precise");
+  });
+
+  it("rejects invalid email revisions and keeps legacy styles working", async () => {
+    for (const invalid of [{ instruction: "" }, { instruction: "x".repeat(1001) },
+                           { style: "message" }, { subject: 3 }, { tone: "toString" }]) {
+      const response = await handler({ text: "unused" }).fetch(post("/v1/format", {
+        text: "Current email", subject: "Current subject", style: "email", instruction: "Be direct", ...invalid,
+      }));
+      expect(response.status).toBe(400);
+    }
+  });
+
   it("rejects over-long input before the model call", async () => {
     const res = await handler({ text: "x" })
       .fetch(post("/v1/format", { text: "a".repeat(4001), style: "note" }));

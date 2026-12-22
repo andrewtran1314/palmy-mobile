@@ -22,6 +22,9 @@ class Stmt {
     return (stmt.get(...args) ?? null) as T | null;
   }
   async all<T>(): Promise<{ results: T[] }> {
+    return this.execute<T>();
+  }
+  execute<T>(): { results: T[] } {
     const { stmt, args } = this.s();
     return { results: stmt.all(...args) as T[] };
   }
@@ -41,9 +44,15 @@ export function fakeD1(): D1Database {
   return {
     prepare: (sql: string) => new Stmt(inner, sql),
     batch: async (stmts: Stmt[]) => {
-      const out = [];
-      for (const s of stmts) out.push(await s.all());
-      return out;
+      inner.exec("BEGIN");
+      try {
+        const out = stmts.map((s) => s.execute());
+        inner.exec("COMMIT");
+        return out;
+      } catch (error) {
+        inner.exec("ROLLBACK");
+        throw error;
+      }
     },
   } as unknown as D1Database;
 }

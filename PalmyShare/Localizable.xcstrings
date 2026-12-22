@@ -11,9 +11,7 @@
         }
       }
     },
-    "z" : {
-
-    }
+    "z" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "z" } } } }
   },
   "version" : "1.0"
 }

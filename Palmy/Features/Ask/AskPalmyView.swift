@@ -6,6 +6,7 @@ import PalmyCore
 struct AskPalmyView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Optional first Palmy message (e.g. a Palmy-says bubble opened Ask).
     let contextMessage: String?
     /// Real question sent automatically on open (Library's Ask row).
@@ -20,6 +21,7 @@ struct AskPalmyView: View {
     @State private var transcriber = SpeechTranscriber()
     @State private var detailItemId: UUID?
     @State private var showAllResults: ChatMessage?
+    @State private var showPlans = false
 
     init(contextMessage: String? = nil, initialQuestion: String? = nil,
          fakeQuestion: String? = nil) {
@@ -38,6 +40,9 @@ struct AskPalmyView: View {
                         emptyConversation
                     } else {
                         conversation(viewModel)
+                    }
+                    if viewModel.showsQuotaPrompt && !listening {
+                        quotaBanner(viewModel)
                     }
                     composer
                 }
@@ -68,10 +73,14 @@ struct AskPalmyView: View {
                     detailItemId = $0.id
                 }
             }
+            .navigationDestination(isPresented: $showPlans) {
+                PaywallView(onBack: { showPlans = false })
+            }
         }
         .task {
             if viewModel == nil {
-                let vm = AskViewModel(provider: env.extraction,
+                let vm = AskViewModel(parseQuery: queryParser,
+                                      isOnline: { env.isOnline },
                                       index: SearchIndex(db: env.db),
                                       repo: env.repo, now: env.now,
                                       fakeQuestion: fakeQuestion,
@@ -90,6 +99,15 @@ struct AskPalmyView: View {
                 #endif
             }
         }
+    }
+
+    private var queryParser: AskViewModel.QueryParser {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyAskQuota") {
+            return { _, _, _, _ in throw ProviderError.quotaExceeded(kind: "ai", resetsAt: nil) }
+        }
+        #endif
+        return env.extraction.parseQuery
     }
 
     // MARK: - empty state
@@ -165,6 +183,8 @@ struct AskPalmyView: View {
     private func messageRow(_ message: ChatMessage, isLastOfGroup: Bool) -> some View {
         if message.role == .user {
             UserBubble(text: message.text)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("askUserQuestion")
         } else {
             PalmyBubble(showAvatar: isLastOfGroup) {
                 Text(message.text)
@@ -307,6 +327,60 @@ struct AskPalmyView: View {
 
     // MARK: - composer (v4 frame 5, no "+")
 
+    private func quotaBanner(_ viewModel: AskViewModel) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PalmyTheme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: PalmyTheme.Spacing.sm))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Weekly AI limit reached")
+                    .font(PalmyFont.callout.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .accessibilityIdentifier("askQuotaTitle")
+                Text("Keyword search still works.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: PalmyTheme.Spacing.sm) {
+                Button {
+                    viewModel.dismissQuotaPrompt()
+                    showPlans = true
+                } label: {
+                    Text("View plans")
+                        .font(PalmyFont.footnote.weight(.semibold))
+                        .padding(.horizontal, PalmyTheme.Spacing.md)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background(PalmyTheme.accentSoft,
+                                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                }
+                .accessibilityIdentifier("askQuotaPlans")
+                Button {
+                    viewModel.dismissQuotaPrompt()
+                } label: {
+                    PalmyIcon(.close, size: 18, tint: PalmyTheme.fgMuted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Dismiss")
+                .accessibilityIdentifier("askQuotaDismiss")
+            }
+            .foregroundStyle(PalmyTheme.fg)
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, PalmyTheme.Spacing.md)
+        .padding(.trailing, PalmyTheme.Spacing.xs)
+        .padding(.vertical, PalmyTheme.Spacing.sm)
+        .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+        .overlay {
+            RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+                .strokeBorder(PalmyTheme.border, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.bottom, PalmyTheme.Spacing.sm)
+    }
+
     private var composer: some View {
         HStack(spacing: 8) {
             TextField("Ask Palmy…", text: $draft)
@@ -314,6 +388,7 @@ struct AskPalmyView: View {
                 .foregroundStyle(PalmyTheme.fg)
                 .submitLabel(.send)
                 .onSubmit { send(draft) }
+                .accessibilityIdentifier("askComposer")
             ComposerActionButton(
                 hasText: !draft.isEmpty,
                 label: draft.isEmpty

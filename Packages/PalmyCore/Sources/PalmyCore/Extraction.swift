@@ -105,6 +105,50 @@ public struct FieldDraft: Codable, Sendable, Equatable {
     }
 }
 
+public enum DocumentFieldPolicy {
+    public static func isFinancial(_ kind: ItemKind) -> Bool {
+        kind == .bill || kind == .receipt
+    }
+
+    public static func allowsAutomaticField(_ key: String, type: FieldValueType, kind: ItemKind) -> Bool {
+        if isFinancial(kind) {
+            switch (key, type) {
+            case ("amount", .money), ("currency", .text), ("vendor", .text),
+                 ("dueDate", .date), ("issuedAt", .date), ("billingPeriod", .text):
+                return true
+            default: return false
+            }
+        }
+        guard kind == .travel else { return false }
+        if key == "flightAt" { return type == .dateTime }
+        return type == .text && ["flightNumber", "bookingCode", "flightTimezone", "from", "to", "location"].contains(key)
+    }
+
+    static func checked(_ result: ExtractionResult, source: ItemSource, text: String) -> ExtractionResult {
+        var checked = result
+        if source == .meeting {
+            checked.recurring = nil
+            return checked
+        }
+        if checked.kind == .meeting || (isFinancial(checked.kind) && !hasTransactionEvidence(text)) {
+            checked.kind = .document
+        }
+        checked.fields = checked.fields.filter { allowsAutomaticField($0.key, type: $0.valueType, kind: checked.kind) }
+        if !isFinancial(checked.kind) { checked.recurring = nil }
+        return checked
+    }
+
+    private static func hasTransactionEvidence(_ text: String) -> Bool {
+        let heading = /^(?:(?:(?:tax|sales|payment|purchase|subscription|electricity|water|gas|phone|internet|utility)\s+)?(?:invoice|receipt|bill)|hoa don(?:\s+(?:gia tri gia tang|ban hang|tien dien|tien nuoc|dien tu))?|bien lai(?:\s+thu tien)?|phieu thu)(?:\s*(?:(?:no\.?|so|[:#-])\s*)?[a-z]*[0-9][a-z0-9\/-]*)?$/
+        let settlement = /^(?:grand total|total (?:due|paid)|amount (?:due|paid)|balance due|tong (?:tien )?thanh toan|tong so tien phai tra|so tien (?:phai tra|phai thanh toan|da thanh toan))\s*[:=\-]?\s*(?:[a-z]{3}\s*|[$€£₫]\s*)?[0-9]/
+        let lines = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "vi"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return lines.prefix(6).contains { $0.firstMatch(of: heading) != nil }
+            || lines.contains { $0.firstMatch(of: settlement) != nil }
+    }
+}
+
 public enum ValueParsers {
     private static var utcGregorian: Calendar {
         var cal = Calendar(identifier: .gregorian)

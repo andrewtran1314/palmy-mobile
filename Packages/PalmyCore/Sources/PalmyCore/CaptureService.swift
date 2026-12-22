@@ -25,16 +25,18 @@ public struct CaptureBundle: Sendable {
     /// The uncleaned transcript, stored as an `originalText` field when it
     /// differs from `text`.
     public var originalText: String?
+    public var includePhotoLocations: Bool
 
     public init(text: String = "", images: [Data] = [], pdfURLs: [URL] = [],
                 source: ItemSource, voiceSeconds: Double? = nil,
-                originalText: String? = nil) {
+                originalText: String? = nil, includePhotoLocations: Bool = false) {
         self.text = text
         self.images = images
         self.pdfURLs = pdfURLs
         self.source = source
         self.voiceSeconds = voiceSeconds
         self.originalText = originalText
+        self.includePhotoLocations = includePhotoLocations
     }
 }
 
@@ -45,15 +47,18 @@ public struct CaptureService: Sendable {
     let deviceId: String
     let filesDir: URL
     let now: @Sendable () -> Date
+    let geocode: @Sendable (PhotoLocation) async -> String?
 
     public init(repo: ItemRepository, ocr: OCRProvider, queue: AIJobQueue,
-                deviceId: String, filesDir: URL, now: @escaping @Sendable () -> Date = Date.init) {
+                deviceId: String, filesDir: URL, now: @escaping @Sendable () -> Date = Date.init,
+                geocode: (@Sendable (PhotoLocation) async -> String?)? = nil) {
         self.repo = repo
         self.ocr = ocr
         self.queue = queue
         self.deviceId = deviceId
         self.filesDir = filesDir
         self.now = now
+        self.geocode = geocode ?? { await PhotoLocation.reverseGeocode($0) }
     }
 
     public func capture(images: [Data], source: ItemSource) async throws -> Item {
@@ -70,13 +75,14 @@ public struct CaptureService: Sendable {
             attachments.append(try storeImage(data, itemId: item.id, pageIndex: index))
         }
         try saveAttachments(attachments)
-        return try await finish(item: &item, rawText: texts.joined(separator: "\n"))
+        return try await finish(item: &item, rawText: texts.joined(separator: "\n"), isPlainNote: false)
     }
 
     public func capture(text: String, source: ItemSource) async throws -> Item {
         var item = newItem(source: source)
         try repo.insert(item, attachments: [])
-        return try await finish(item: &item, rawText: text)
+        return try await finish(item: &item, rawText: text,
+                                isPlainNote: source.isPlainNoteSource || source == .share)
     }
 
     /// One item out of a whole capture session: text + image pages + PDFs.
@@ -87,6 +93,9 @@ public struct CaptureService: Sendable {
         var item = newItem(source: bundle.source)
         try repo.insert(item, attachments: [])
 
+        let photoLocations = bundle.includePhotoLocations ? bundle.images.enumerated().compactMap { index, data in
+            PhotoLocation(imageData: data).map { (index, $0) }
+        } : []
         var attachments: [Attachment] = []
         var texts: [String] = []
         let text = bundle.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -118,8 +127,33 @@ public struct CaptureService: Sendable {
                                 value: original.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
         if !fields.isEmpty { try repo.setFields(itemId: item.id, fields) }
+        let itemId = item.id
+        if !photoLocations.isEmpty {
+            try repo.insertPhotoLocations(itemId: itemId, photoLocations.map { index, location in
+                field(itemId: itemId, key: "\(PhotoLocation.fieldPrefix)\(index)", value: location.storageValue)
+            })
+            Task(priority: .utility) { await resolvePhotoAddresses(itemId: itemId) }
+        }
 
-        return try await finish(item: &item, rawText: texts.joined(separator: "\n"))
+        return try await finish(item: &item, rawText: texts.joined(separator: "\n"),
+                                isPlainNote: bundle.source.isPlainNoteSource && attachments.isEmpty)
+    }
+
+    public func resolvePhotoAddresses(itemId: UUID) async {
+        let fields = (try? repo.fields(itemId: itemId)) ?? []
+        var lookedUp: [String: String] = [:]
+        for field in fields {
+            guard let location = PhotoLocation(field: field), location.address == nil else { continue }
+            let address: String?
+            if let cached = lookedUp[location.coordinates] {
+                address = cached
+            } else {
+                address = await geocode(location)
+                if let address { lookedUp[location.coordinates] = address }
+            }
+            guard let address, !Task.isCancelled else { continue }
+            try? repo.updatePhotoAddress(field, address: address, now: now())
+        }
     }
 
     public func ingestPDF(_ url: URL) async throws -> Item {
@@ -128,7 +162,7 @@ public struct CaptureService: Sendable {
         let parts = try await pdfParts(url, itemId: item.id,
                                        originalIndex: -1, pageBase: 0)
         try saveAttachments(parts.attachments)
-        return try await finish(item: &item, rawText: parts.text)
+        return try await finish(item: &item, rawText: parts.text, isPlainNote: false)
     }
 
     // MARK: - internals
@@ -195,7 +229,7 @@ public struct CaptureService: Sendable {
         return (attachments, rawText)
     }
 
-    private func finish(item: inout Item, rawText: String) async throws -> Item {
+    private func finish(item: inout Item, rawText: String, isPlainNote: Bool) async throws -> Item {
         item.rawText = rawText
         let normalized = Self.normalizedText(rawText)
         if normalized.isEmpty {
@@ -206,15 +240,18 @@ public struct CaptureService: Sendable {
         }
         let hash = Self.sha256Hex(Data(normalized.utf8))
         item.contentHash = hash
-        if let existing = try repo.item(contentHash: hash), existing.id != item.id {
+        if let existing = try repo.item(contentHash: hash), existing.id != item.id,
+           try existing.isPlainNote(hasAttachments: !repo.attachments(itemId: existing.id).isEmpty) == isPlainNote {
             item.duplicateOf = existing.id
-            item.kind = existing.kind
-            item.title = existing.title
-            item.summary = existing.summary
-            item.status = existing.status
+            item.kind = isPlainNote ? .note : existing.kind
+            item.title = isPlainNote ? NoteFormatter.noteTitle(from: rawText) : existing.title
+            item.summary = isPlainNote ? "" : existing.summary
+            item.status = isPlainNote ? .ready : existing.status
             item.updatedAt = now()
             try repo.update(item)
-            let fields = try repo.fields(itemId: existing.id).map {
+            let fields = try repo.fields(itemId: existing.id).filter {
+                !PhotoLocation.isLocationKey($0.key) && (!isPlainNote || $0.origin == .user)
+            }.map {
                 ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(),
                                deletedAt: nil, deviceId: deviceId, itemId: item.id,
                                key: $0.key, value: $0.value, valueType: $0.valueType,
@@ -222,6 +259,11 @@ public struct CaptureService: Sendable {
             }
             try repo.setFields(itemId: item.id, fields)
             return item
+        }
+        if isPlainNote {
+            item.kind = .note
+            item.title = NoteFormatter.noteTitle(from: rawText)
+            item.status = .ready
         }
         item.updatedAt = now()
         try repo.update(item)
@@ -250,6 +292,7 @@ public struct CaptureService: Sendable {
     /// original bytes and gets its real sniffed mime.
     private func storeImage(_ data: Data, itemId: UUID, pageIndex: Int) throws -> Attachment {
         guard let prepared = ImageCompressor.prepare(data) else {
+            guard PhotoLocation(imageData: data) == nil else { throw CocoaError(.fileReadCorruptFile) }
             let mime = ImageCompressor.sniffMime(data)
             let path = try saveFile(data, itemId: itemId, pageIndex: pageIndex,
                                     ext: Self.ext(for: mime))

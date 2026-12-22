@@ -12,6 +12,8 @@ public struct SearchQuery: Sendable {
     /// AND filter — item must carry every tag.
     public var tags: [String]
     public var fieldEquals: [String: String]
+    /// nil = no filter; empty = any imported photo location.
+    public var photoLocation: String?
     /// Server declined the request as not-a-search (chit-chat, general
     /// questions): Ask shows the "only searches what you've saved" reply.
     public var offTopic: Bool
@@ -19,13 +21,14 @@ public struct SearchQuery: Sendable {
     public init(keywords: String = "", kind: ItemKind? = nil,
                 kinds: [ItemKind] = [],
                 dateRange: ClosedRange<Date>? = nil, tags: [String] = [],
-                fieldEquals: [String: String] = [:], offTopic: Bool = false) {
+                fieldEquals: [String: String] = [:], offTopic: Bool = false, photoLocation: String? = nil) {
         self.keywords = keywords
         self.kind = kind
         self.kinds = kinds
         self.dateRange = dateRange
         self.tags = tags
         self.fieldEquals = fieldEquals
+        self.photoLocation = photoLocation
         self.offTopic = offTopic
     }
 }
@@ -106,10 +109,55 @@ public struct SearchIndex: Sendable {
                     """)
                 arguments += [key, value]
             }
+            if q.photoLocation != nil {
+                conditions.append("""
+                    EXISTS (SELECT 1 FROM extractedField ef
+                            WHERE ef.itemId = item.id AND ef.deletedAt IS NULL
+                              AND ef.origin = 'user' AND ef.key GLOB ?)
+                    """)
+                arguments += [PhotoLocation.fieldPrefix + "*"]
+            }
             sql += " WHERE " + conditions.joined(separator: " AND ")
             sql += " ORDER BY item.createdAt DESC"
-            return try Item.fetchAll(db, sql: sql, arguments: arguments)
+            let results = try Item.fetchAll(db, sql: sql, arguments: arguments)
+            guard let place = q.photoLocation else { return results }
+            let needle = PhotoLocationQuestion.folded(place)
+            guard !needle.isEmpty else { return results }
+            return try results.filter { item in
+                let addresses = try Self.photoFields(itemId: item.id, db: db).compactMap(PhotoLocation.init(field:))
+                return addresses.contains { $0.matches(place: place) }
+            }
         }
+    }
+
+    public func photoLocationContext(for question: String) throws -> [String] {
+        guard let place = PhotoLocationQuestion.constraint(in: question) else { return [] }
+        let terms = Set(PhotoLocationQuestion.folded(question).components(separatedBy: " ").filter { $0.count >= 3 })
+        return try db.queue.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT ef.*, item.title AS itemTitle FROM extractedField ef JOIN item ON item.id = ef.itemId
+                WHERE ef.key GLOB ? AND ef.origin = 'user' AND ef.deletedAt IS NULL AND item.deletedAt IS NULL
+                ORDER BY item.createdAt DESC LIMIT 200
+                """, arguments: [PhotoLocation.fieldPrefix + "*"])
+            var seen = Set<String>()
+            var context: [String] = []
+            for row in rows {
+                guard let address = try PhotoLocation(field: ExtractedField(row: row))?.address else { continue }
+                let title: String = row["itemTitle"]
+                let foldedAddress = PhotoLocationQuestion.folded(address)
+                let titleWords = Set(PhotoLocationQuestion.folded(title).components(separatedBy: " "))
+                let matchesQuestion = place.isEmpty ? !titleWords.isDisjoint(with: terms) : foldedAddress.contains(place)
+                guard matchesQuestion else { continue }
+                if seen.insert(address).inserted { context.append(address) }
+                if context.count == 5 { break }
+            }
+            return context
+        }
+    }
+
+    private static func photoFields(itemId: UUID, db: GRDB.Database) throws -> [ExtractedField] {
+        try ExtractedField.filter(sql: "itemId = ? AND deletedAt IS NULL AND origin = 'user' AND key GLOB ?",
+                                  arguments: [itemId, PhotoLocation.fieldPrefix + "*"]).fetchAll(db)
     }
 
     /// `unicode61 remove_diacritics` does not fold `đ` (U+0111) — it is a

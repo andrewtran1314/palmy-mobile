@@ -8,8 +8,16 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationDelegate()
 
     weak var env: AppEnvironment?
-    var onOpenItem: (UUID) -> Void = { _ in }
-    var onOpenSubscription: () -> Void = {}
+    enum Destination: Equatable { case item(UUID), reminders(UUID), subscriptions }
+    @MainActor private var pendingDestination: Destination?
+    @MainActor var onOpen: ((Destination) -> Void)? {
+        didSet {
+            if let onOpen, let pendingDestination {
+                self.pendingDestination = nil
+                onOpen(pendingDestination)
+            }
+        }
+    }
     var onMeetingInactivity: (UUID, Bool) -> Void = { _, _ in }
 
     private override init() { super.init() }
@@ -71,54 +79,67 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             }
             return
         }
-        let reminderId = (info["reminderId"] as? String).flatMap(UUID.init(uuidString:))
-        switch response.actionIdentifier {
+        guard let reminderId = (info["reminderId"] as? String).flatMap(UUID.init(uuidString:)) else { return }
+        let subId = (info["subId"] as? String).flatMap(UUID.init(uuidString:))
+        await act(response.actionIdentifier, reminderId: reminderId, subId: subId,
+                  fireAt: (info["fireAt"] as? Double).map(Date.init(timeIntervalSince1970:)),
+                  category: response.notification.request.content.categoryIdentifier)
+    }
+
+    @MainActor
+    func act(_ action: String, reminderId: UUID, subId: UUID?, fireAt: Date?, category: String) async {
+        guard let env, let reminder = try? env.repo.reminder(id: reminderId),
+              [.scheduled, .fired].contains(reminder.state) else { return }
+        if let fireAt, let current = reminder.fireAt, abs(current.timeIntervalSince(fireAt)) >= 0.001 { return }
+        let item = reminder.itemId.flatMap { try? env.repo.item(id: $0) }.flatMap { $0.deletedAt == nil ? $0 : nil }
+        let subscriptionId = subId.flatMap { reminder.anchorFieldKey == "sub:\($0.uuidString)" ? $0 : nil }
+        if reminder.itemId != nil, item == nil, subscriptionId == nil { return }
+        let now = env.now()
+        switch action {
         case "PALMY_MARK_DONE":
-            await mutateReminder(reminderId) { $0.state = .done }
+            if category == "bill", reminder.anchorFieldKey == "dueDate", let item, item.kind == .bill {
+                try? env.repo.markBillPaid(id: item.id, now: now)
+            } else {
+                mutateReminder(reminder, env: env) { $0.state = .done }
+            }
         case "PALMY_SNOOZE_HOUR":
-            await mutateReminder(reminderId) {
+            mutateReminder(reminder, env: env) {
                 $0.state = .scheduled
-                $0.fireAt = Date().addingTimeInterval(3600)
+                $0.fireAt = now.addingTimeInterval(3600)
             }
         case "PALMY_REMIND_TOMORROW":
-            await mutateReminder(reminderId) {
+            mutateReminder(reminder, env: env) {
                 $0.state = .scheduled
-                let tomorrow = Calendar.current
-                    .date(byAdding: .day, value: 1, to: Date()) ?? Date()
-                $0.fireAt = Calendar.current
-                    .date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+                $0.fireAt = RemindMePicks.tomorrowMorning(now: now, calendar: .current)
+                $0.timeZoneId = TimeZone.current.identifier
             }
         case "PALMY_MARK_CANCELLED":
-            await markSubscriptionCancelled(info)
+            guard let subscriptionId else { return }
+            markSubscriptionCancelled(subscriptionId, env: env)
         case UNNotificationDefaultActionIdentifier:
-            if let s = info["itemId"] as? String, let id = UUID(uuidString: s) {
-                await MainActor.run { onOpenItem(id) }
-            } else if info["subId"] != nil {
-                await MainActor.run { onOpenSubscription() }
-            }
+            let destination: Destination = subscriptionId != nil ? .subscriptions
+                : item.map { .item($0.id) } ?? .reminders(reminder.id)
+            if let onOpen { onOpen(destination) } else { pendingDestination = destination }
+            return
         default:
-            break
+            return
         }
+        await env.rescheduleNotifications()
     }
 
-    private func mutateReminder(_ id: UUID?,
-                                _ mutate: (inout Reminder) -> Void) async {
-        guard let env, let id,
-              var r = try? env.repo.reminder(id: id) else { return }
+    private func mutateReminder(_ reminder: Reminder, env: AppEnvironment,
+                                _ mutate: (inout Reminder) -> Void) {
+        var r = reminder
         mutate(&r)
         try? env.repo.saveReminder(r)
-        await env.rescheduleNotifications()
     }
 
-    private func markSubscriptionCancelled(_ info: [AnyHashable: Any]) async {
-        guard let env,
-              let s = info["subId"] as? String, let id = UUID(uuidString: s),
-              var sub = (try? env.repo.subscriptions())?
+    private func markSubscriptionCancelled(_ id: UUID, env: AppEnvironment) {
+        guard var sub = (try? env.repo.subscriptions())?
                   .first(where: { $0.id == id }) else { return }
         sub.status = .cancelled
-        sub.updatedAt = Date()
+        sub.updatedAt = env.now()
         try? env.repo.save(sub)
-        try? env.repo.syncSubscriptionReminders(now: Date(), deviceId: env.deviceId)
-        await env.rescheduleNotifications()
+        try? env.repo.syncSubscriptionReminders(now: env.now(), deviceId: env.deviceId)
     }
 }

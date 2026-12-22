@@ -8,10 +8,13 @@ import SwiftUI
 struct RecordingView: View {
     let recorder: MeetingRecorder
     let title: String
+    let meetingSession: MeetingSession
     let onMinimize: () -> Void
+    let onDiscard: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmStop = false
+    @State private var liveAsk: MeetingAskViewModel?
 
     var body: some View {
         VStack(spacing: PalmyTheme.Spacing.lg) {
@@ -25,6 +28,7 @@ struct RecordingView: View {
                 .font(.system(size: 56, weight: .light).monospacedDigit())
                 .foregroundStyle(PalmyTheme.fg)
                 .contentTransition(.numericText())
+                .accessibilityIdentifier("recordingElapsed")
 
             ZStack {
                 waveform
@@ -47,7 +51,8 @@ struct RecordingView: View {
             // cadence) and releases when the user scrolls up.
             LiveTranscriptView(
                 maxHeight: 200,
-                tick: recorder.viewState.lines.map(\.segment.text).joined() + recorder.viewState.liveLine
+                tick: (recorder.viewState.lines.map(\.segment.text) + [recorder.viewState.liveLine])
+                    .joined(separator: "\n")
             ) {
                 ForEach(recorder.viewState.lines) { line in
                     Text("\(MeetingTranscript.stamp(line.segment.seconds)) \(line.segment.text)")
@@ -67,38 +72,25 @@ struct RecordingView: View {
 
             Spacer()
 
-            HStack(spacing: PalmyTheme.Spacing.lg) {
-                controlButton(recorder.phase == .paused ? "play.fill" : "pause.fill",
-                              label: recorder.phase == .paused
-                                  ? String(localized: "Resume") : String(localized: "Pause")) {
-                    recorder.phase == .paused ? recorder.resume() : recorder.pause()
-                }
-                .accessibilityIdentifier("pauseResume")
-
-                Button { confirmStop = true } label: {
-                    ZStack {
-                        Circle().fill(PalmyTheme.danger)
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 26))
-                            .foregroundStyle(.white)
+            VStack(spacing: 12) {
+                Button { liveAsk = meetingSession.askWhileRecording() } label: {
+                    HStack(spacing: 8) {
+                        PalmyIcon(.notes, size: 18)
+                        Text("Ask this meeting").font(PalmyFont.body.weight(.semibold))
                     }
-                    .frame(width: 72, height: 72)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(PalmyTheme.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("stopRecording")
-
-                controlButton(recorder.muted ? "mic.slash.fill" : "mic.fill",
-                              label: String(localized: "Mute mic"),
-                              active: recorder.muted) {
-                    recorder.toggleMute()
-                }
-                .accessibilityIdentifier("muteMic")
+                .accessibilityIdentifier("openLiveMeetingAsk")
+                recordingControls
             }
             .padding(.bottom, 40)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // bg first, then the voice-reactive glow above it but under the
-        // content (Reduce Motion: static low intensity).
         .background {
             ZStack {
                 PalmyTheme.bg
@@ -136,18 +128,54 @@ struct RecordingView: View {
             recorder.visible = phase == .active
             if phase == .active { recorder.becameVisible() }
         }
-        // Dismiss once the session saved the meeting (recorder torn down in
-        // the session — this fires only while the cover is still up).
         .onChange(of: recorder.phase) { _, phase in
-            if phase == .stopped { onMinimize() }
-        }
-        .alert("Stop and save this meeting?", isPresented: $confirmStop) {
-            Button("Stop and save", role: .destructive) {
-                recorder.stop()
+            if phase == .stopped {
+                liveAsk = nil
+                onMinimize()
             }
-            Button("Keep recording", role: .cancel) {}
         }
-        .meetingInactivityAlert(confirmStop ? nil : recorder)
+        .sheet(item: $liveAsk) { model in
+            MeetingAskSheet(vm: model, onCitation: { _ in }, liveRecorder: recorder)
+                .meetingInactivityAlert(recorder)
+        }
+        .alert("Stop this recording?", isPresented: $confirmStop) {
+            Button("Stop and save") { recorder.stop() }
+            Button("Discard recording", role: .destructive, action: onDiscard)
+            Button("Keep recording", role: .cancel) {}
+        } message: {
+            Text("Discarding deletes this recording. Cloud transcription time already used still counts.")
+        }
+        .meetingInactivityAlert(confirmStop || liveAsk != nil ? nil : recorder)
+    }
+
+    private var recordingControls: some View {
+        HStack(spacing: PalmyTheme.Spacing.lg) {
+            controlButton(recorder.phase == .paused ? "play.fill" : "pause.fill",
+                          label: recorder.phase == .paused
+                              ? String(localized: "Resume") : String(localized: "Pause")) {
+                recorder.phase == .paused ? recorder.resume() : recorder.pause()
+            }
+            .accessibilityIdentifier("pauseResume")
+
+            Button { confirmStop = true } label: {
+                ZStack {
+                    Circle().fill(PalmyTheme.danger)
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 72, height: 72)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("stopRecording")
+
+            controlButton(recorder.muted ? "mic.slash.fill" : "mic.fill",
+                          label: String(localized: "Mute mic"),
+                          active: recorder.muted) {
+                recorder.toggleMute()
+            }
+            .accessibilityIdentifier("muteMic")
+        }
     }
 
     /// Flat bars/glow while muted or paused.

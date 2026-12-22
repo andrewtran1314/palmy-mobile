@@ -15,10 +15,11 @@ final class MeetingAskViewModel: Identifiable {
         case allMeetings
         /// One meeting's transcript — the detail composer.
         case meeting(UUID)
+        case liveRecording
     }
 
     enum Phase: Equatable {
-        case idle, thinking, answered, failed, quotaExceeded, offline
+        case idle, thinking, answered, failed, quotaExceeded, offline, waitingForTranscript
     }
 
     /// One Q&A in the (in-memory) conversation.
@@ -48,11 +49,87 @@ final class MeetingAskViewModel: Identifiable {
 
     private let env: AppEnvironment
     private let scope: Scope
+    private struct LiveSnapshot: Sendable {
+        let recordingId: UUID
+        let title: String
+        let segments: [MeetingSegment]
+
+        nonisolated func candidates() -> CandidateSnapshot {
+            .init(titles: [recordingId.uuidString: title], dates: [:],
+                  windows: MeetingAskViewModel.liveWindows(segments, recordingId: recordingId), catalog: [])
+        }
+    }
+    private let liveTranscript: (() -> LiveSnapshot?)?
+    private var requestTask: Task<Void, Never>?
     private var revealTask: Task<Void, Never>?
 
     init(env: AppEnvironment, scope: Scope) {
         self.env = env
         self.scope = scope
+        self.liveTranscript = nil
+    }
+
+    init(env: AppEnvironment, recorder: MeetingRecorder, title: String) {
+        self.env = env
+        scope = .liveRecording
+        liveTranscript = { [weak recorder] in
+            guard let recorder, recorder.phase == .recording || recorder.phase == .paused else { return nil }
+            return .init(recordingId: recorder.recordingId, title: title, segments: recorder.askSegments)
+        }
+    }
+
+    nonisolated static func liveWindows(_ segments: [MeetingSegment], recordingId: UUID)
+        -> [(meetingId: UUID, start: Int, text: String)] {
+        var windows: [(meetingId: UUID, start: Int, text: String)] = []
+        var buffer: [String] = []
+        var start = 0
+        var size = 0
+        func flush() {
+            guard !buffer.isEmpty else { return }
+            windows.append((recordingId, start, buffer.joined(separator: "\n")))
+            buffer.removeAll(keepingCapacity: true)
+            size = 0
+        }
+        for segment in segments.sorted(by: { $0.seconds < $1.seconds }) {
+            let line = segment.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            guard !line.isEmpty else { continue }
+            let stamp = MeetingTranscript.stamp(segment.seconds) + " "
+            let limit = 1_100 - stamp.utf16.count
+            var text = ""
+            var units = 0
+            func appendLine() {
+                guard units > 0 else { return }
+                let length = stamp.utf16.count + units + 1
+                if buffer.count == 4 || size + length > 1_100 { flush() }
+                if buffer.isEmpty { start = segment.seconds }
+                buffer.append(stamp + text)
+                size += length
+                units = 0
+                text.removeAll(keepingCapacity: true)
+            }
+            if line.utf16.count < limit {
+                text = line
+                units = line.utf16.count
+            } else {
+                for character in line {
+                    let length = String(character).utf16.count
+                    if units + length >= limit { appendLine() }
+                    text.append(character)
+                    units += length
+                }
+            }
+            appendLine()
+        }
+        flush()
+        return windows
+    }
+
+    static func pickLiveWindows(_ windows: [(meetingId: UUID, start: Int, text: String)], question: String)
+        -> [(meetingId: UUID, start: Int, text: String)] {
+        guard windows.count > 10, let latest = windows.last else { return windows }
+        let older = MeetingRetrieval.topWindows(Array(windows.dropLast().reversed()),
+                                               query: question, maxWindows: 9)
+        return older + [latest]
     }
 
     /// Everything one ask needs from local storage — built off the main
@@ -71,6 +148,8 @@ final class MeetingAskViewModel: Identifiable {
             return (try? env.repo.meetingItems()) ?? []
         case .meeting(let id):
             return (try? env.repo.item(id: id)).map { [$0] } ?? []
+        case .liveRecording:
+            return []
         }
     }
 
@@ -119,6 +198,10 @@ final class MeetingAskViewModel: Identifiable {
     func ask(_ raw: String) {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, phase != .thinking else { return }
+        let live = liveTranscript?()
+        if case .liveRecording = scope {
+            guard live != nil, q.utf16.count <= 500 else { return }
+        }
         lastQuestion = q
         if !env.isOnline {
             pendingQuestion = q
@@ -126,33 +209,50 @@ final class MeetingAskViewModel: Identifiable {
             return
         }
         pendingQuestion = q
+        if let live, live.segments.isEmpty {
+            phase = .waitingForTranscript
+            return
+        }
         phase = .thinking
-        Task {
+        requestTask = Task {
+            defer { if !Task.isCancelled { requestTask = nil } }
+            let snap = await Task.detached { live?.candidates() ?? self.candidates() }.value
+            guard !Task.isCancelled else { return }
+            if live != nil && snap.windows.isEmpty {
+                phase = .waitingForTranscript
+                return
+            }
+            meetingTitles = snap.titles
+            meetingDates = snap.dates
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingAsk") {
                 // Fake streams like the real SSE endpoint: thinking first,
                 // then deltas growing the same live bubble.
-                let snap = await Task.detached { self.candidates() }.value
-                meetingTitles = snap.titles
-                meetingDates = snap.dates
-                let picked = MeetingRetrieval.topWindows(snap.windows, query: q)
-                let cite = picked.first.map {
+                let picked = live == nil ? MeetingRetrieval.topWindows(snap.windows, query: q)
+                    : Self.pickLiveWindows(snap.windows, question: q)
+                let source = live == nil ? picked.first : picked.last
+                let cite = source.map {
                     MeetingAskResult.Citation(
                         meetingId: $0.meetingId.uuidString,
                         start: $0.start,
-                        quote: $0.text.components(separatedBy: "\n").first ?? $0.text)
+                        quote: live == nil ? ($0.text.components(separatedBy: "\n").first ?? $0.text)
+                            : ($0.text.components(separatedBy: "\n").last
+                                .flatMap { MeetingRetrieval.parseLine($0)?.text } ?? $0.text))
                 }
                 let result = MeetingAskResult(
-                    answer: "The team agreed to ship the beta on Friday, with Linh owning the onboarding flow and Duy taking the crash fixes.",
+                    answer: live == nil ? "The team agreed to ship the beta on Friday, with Linh owning the onboarding flow and Duy taking the crash fixes."
+                        : source?.text.split(separator: "\n").last.flatMap { MeetingRetrieval.parseLine(String($0))?.text } ?? "",
                     citations: cite.map { [$0] } ?? [],
-                    followups: ["Who owns the launch email?", "What slipped to next week?"],
-                    actionItems: [MeetingActionItem(title: "Send the beta invite list", owner: nil, dueDate: nil)])
+                    followups: live == nil ? ["Who owns the launch email?", "What slipped to next week?"] : [],
+                    actionItems: [MeetingActionItem(title: "Send the beta invite list", owner: nil, dueDate: nil)],
+                    email: env.sampleEmailDraft.map { .init(subject: $0.subject, body: $0.body) })
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 for word in result.answer.components(separatedBy: " ") {
                     guard !Task.isCancelled else { return }
                     streamedAnswer += (streamedAnswer.isEmpty ? "" : " ") + word
                     try? await Task.sleep(nanoseconds: 40_000_000)
                 }
+                guard !Task.isCancelled else { return }
                 finishStream(question: q, result: result,
                              contextMeetingIds: picked.map { $0.meetingId.uuidString })
                 return
@@ -160,9 +260,6 @@ final class MeetingAskViewModel: Identifiable {
             #endif
             // Local retrieval off the main actor.
             let tAll = Date()
-            let snap = await Task.detached { self.candidates() }.value
-            meetingTitles = snap.titles
-            meetingDates = snap.dates
             PerfLog.mark("ask candidates: \(snap.windows.count) windows, \(PerfLog.ms(tAll))")
 
             var pool = snap.windows
@@ -171,7 +268,9 @@ final class MeetingAskViewModel: Identifiable {
             let all = snap.windows
             let totalChars = all.reduce(0) { $0 + $1.text.count }
             var picked: [(meetingId: UUID, start: Int, text: String)]
-            if totalChars <= 12_000 || all.count <= 10 {
+            if live != nil {
+                picked = Self.pickLiveWindows(all, question: q)
+            } else if totalChars <= 12_000 || all.count <= 10 {
                 picked = all
             } else {
                 let tEmbed = Date()
@@ -198,6 +297,7 @@ final class MeetingAskViewModel: Identifiable {
                 for try await ev in env.extraction.askMeetingStream(
                     question: q, context: context, meetings: snap.catalog,
                     history: history, language: AppPrefs.interfaceLanguage, uiLocale: .current) {
+                    guard !Task.isCancelled else { return }
                     switch ev {
                     case .delta(let t):
                         if !firstDelta {
@@ -211,8 +311,12 @@ final class MeetingAskViewModel: Identifiable {
                         errorCode = code
                     }
                 }
-                if let done {
+                guard !Task.isCancelled else { return }
+                if var done {
                     PerfLog.mark("ask done: \(PerfLog.ms(tReq))")
+                    if live != nil {
+                        done.citations = Self.liveCitations(done.citations, in: context)
+                    }
                     finishStream(question: q, result: done,
                                  contextMeetingIds: picked.map { $0.meetingId.uuidString })
                     await env.refreshUsage()
@@ -222,6 +326,7 @@ final class MeetingAskViewModel: Identifiable {
                     streamedAnswer = ""
                 }
             } catch let e as ProviderError {
+                guard !Task.isCancelled else { return }
                 PerfLog.mark("ask error: \(e) \(PerfLog.ms(tReq))")
                 streamedAnswer = ""
                 switch e {
@@ -230,10 +335,30 @@ final class MeetingAskViewModel: Identifiable {
                 default: phase = .failed
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 streamedAnswer = ""
                 phase = env.isOnline ? .failed : .offline
             }
         }
+    }
+
+    static func liveCitations(_ citations: [MeetingAskResult.Citation], in context: [MeetingAskWindow])
+        -> [MeetingAskResult.Citation] {
+        citations.filter { citation in
+            guard let start = citation.start, let id = citation.meetingId,
+                  !citation.quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            return context.contains { $0.meetingId == id && $0.start == start && $0.text.contains(citation.quote) }
+        }
+    }
+
+    func closeLiveSession() {
+        requestTask?.cancel()
+        requestTask = nil
+        rounds.removeAll()
+        pendingQuestion = nil
+        lastQuestion = nil
+        streamedAnswer = ""
+        phase = .idle
     }
 
     /// "Try again" on an error bubble resends the same question.
@@ -303,14 +428,6 @@ final class MeetingAskViewModel: Identifiable {
         }
         return t
     }
-}
-
-/// Sheet payload for the ask "Send as email" action (Email isn't
-/// Identifiable; the composer only needs subject + body).
-struct AskMailDraft: Identifiable {
-    let id = UUID()
-    let subject: String
-    let body: String
 }
 
 /// The composer pill shared by the Notetaker ask bar and the meeting
@@ -410,8 +527,22 @@ struct MeetingAskSheet: View {
     /// "Save to notes" on the round (most-cited meeting resolved by caller).
     var onSave: (MeetingAskViewModel.Round) -> Void = { _ in }
     var onRemind: (MeetingActionItem) -> Void = { _ in }
-    var onEmail: (MeetingAskResult.Email) -> Void = { _ in }
     var onUpgrade: () -> Void = {}
+    var liveRecorder: MeetingRecorder? = nil
+
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var liveDraft = ""
+    @State private var presentedEmail: AskEmail?
+    @State private var revisedEmails: [UUID: AskEmail] = [:]
+    @FocusState private var liveComposerFocused: Bool
+
+    private struct AskEmail: Identifiable {
+        let id: UUID
+        let draft: EmailDraft
+        var tone: EmailTone = .neutral
+    }
 
     @State private var detent: PresentationDetent = .medium
     /// One-shot icon→check feedback after Copy/Save ("small toast").
@@ -421,9 +552,16 @@ struct MeetingAskSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if let liveRecorder {
+                    liveStatus(liveRecorder)
+                    Divider()
+                }
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
+                            if let liveRecorder, vm.rounds.isEmpty, vm.pendingQuestion == nil {
+                                liveIntroduction(liveRecorder)
+                            }
                             ForEach(vm.rounds) { round in
                                 UserBubble(text: round.question)
                                     .id("\(round.id)-q")
@@ -451,9 +589,13 @@ struct MeetingAskSheet: View {
                             case .failed:
                                 errorBubble("Couldn't reach Palmy — try again.")
                             case .quotaExceeded:
-                                quotaBubble
+                                if liveRecorder != nil {
+                                    errorBubble("You've reached your weekly AI limit.")
+                                } else { quotaBubble }
                             case .offline:
                                 errorBubble("You're offline — connect to ask.")
+                            case .waitingForTranscript:
+                                errorBubble("Waiting for the first transcribed words.")
                             case .idle, .answered:
                                 EmptyView()
                             }
@@ -471,19 +613,171 @@ struct MeetingAskSheet: View {
                     .onChange(of: vm.streamedAnswer) { _, _ in scrollBottom(proxy) }
                     .onChange(of: vm.phase) { _, _ in scrollBottom(proxy) }
                     .onChange(of: vm.pendingQuestion != nil) { _, _ in scrollBottom(proxy) }
+                    .onAppear {
+                        if liveRecorder != nil && !vm.rounds.isEmpty {
+                            proxy.scrollTo("askBottom", anchor: .bottom)
+                        }
+                    }
                 }
                 followupChips
-                MeetingAskBar(placeholder: "Ask a follow-up…",
-                              enabled: env_online) { vm.ask($0) }
-                    .padding(.horizontal, PalmyTheme.Spacing.lg)
-                    .padding(.bottom, 12)
+                if let liveRecorder {
+                    liveComposer(liveRecorder)
+                } else {
+                    MeetingAskBar(placeholder: "Ask a follow-up…",
+                                  enabled: env_online) { vm.ask($0) }
+                        .padding(.horizontal, PalmyTheme.Spacing.lg)
+                        .padding(.bottom, 12)
+                }
             }
             .background(PalmyTheme.bg)
-            .navigationTitle("Ask")
+            .navigationTitle(liveRecorder == nil ? Text("Ask") : Text("Ask this meeting"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if liveRecorder != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("closeLiveMeetingAsk")
+                    }
+                }
+            }
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)
+        .sheet(item: $presentedEmail) { email in
+            EmailDraftSheet(draft: email.draft, tone: email.tone) { draft, tone in
+                revisedEmails[email.id] = AskEmail(id: email.id, draft: draft, tone: tone)
+            }
+        }
+        .onAppear {
+            if liveRecorder != nil && dynamicType.isAccessibilitySize { detent = .large }
+        }
+        .onChange(of: liveComposerFocused) { _, focused in
+            if focused { detent = .large }
+        }
+    }
+
+    private func liveStatus(_ recorder: MeetingRecorder) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(recorder.phase == .recording ? PalmyTheme.accent : PalmyTheme.fgMuted)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+            if recorder.phase == .paused {
+                Text("Recording paused")
+            } else if recorder.muted {
+                Text("Microphone muted")
+            } else {
+                Text("Still recording")
+            }
+            Spacer()
+            if recorder.phase == .recording, let start = recorder.startedAt {
+                Text(timerInterval: start.addingTimeInterval(-recorder.accumulatedSeconds)...Date.distantFuture,
+                     countsDown: false)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 72, alignment: .trailing)
+            } else {
+                Text(Duration.seconds(Int(recorder.accumulatedSeconds)), format: .time(pattern: .minuteSecond))
+            }
+        }
+        .font(PalmyFont.footnote.weight(.semibold).monospacedDigit())
+        .foregroundStyle(PalmyTheme.fgMuted)
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.vertical, 12)
+        .background(PalmyTheme.surface)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("liveMeetingAskStatus")
+    }
+
+    private func liveIntroduction(_ recorder: MeetingRecorder) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Ask about what’s been said")
+                .font(PalmyFont.headline)
+                .foregroundStyle(PalmyTheme.fg)
+            Text("Answers use only the transcript from this recording so far. This chat isn’t saved with the meeting.")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fgMuted)
+            if let notice = liveAvailability(recorder) {
+                Text(notice)
+                    .font(PalmyFont.footnote.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .accessibilityIdentifier("liveAskUnavailable")
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    livePrompt(String(localized: "What have we decided so far?"))
+                    livePrompt(String(localized: "What are the next steps?"))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .palmyCard()
+    }
+
+    private func livePrompt(_ question: String) -> some View {
+        Button {
+            liveComposerFocused = false
+            vm.ask(question)
+        } label: {
+            Text(question).font(PalmyFont.body.weight(.medium))
+                .foregroundStyle(PalmyTheme.fg)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(PalmyTheme.bg, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func liveAvailability(_ recorder: MeetingRecorder) -> LocalizedStringKey? {
+        if recorder.offlineHint && !recorder.hasAskTranscript {
+            return "Palmy will transcribe this recording after you stop and reconnect."
+        }
+        if !env.isOnline { return "You're offline — connect to ask." }
+        if !recorder.hasAskTranscript { return "Waiting for the first transcribed words." }
+        return nil
+    }
+
+    private func liveComposer(_ recorder: MeetingRecorder) -> some View {
+        let draft = liveDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let enabled = liveAvailability(recorder) == nil && vm.phase != .thinking
+        let sendEnabled = enabled && !draft.isEmpty && draft.utf16.count <= 500
+        func send() {
+            guard sendEnabled else { return }
+            liveComposerFocused = false
+            liveDraft = ""
+            vm.ask(draft)
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            if !vm.rounds.isEmpty, let notice = liveAvailability(recorder), vm.phase != .offline {
+                Text(notice).font(PalmyFont.footnote).foregroundStyle(PalmyTheme.fgMuted)
+            } else if recorder.offlineHint && recorder.hasAskTranscript {
+                Text("New audio will be transcribed after you stop.")
+                    .font(PalmyFont.footnote).foregroundStyle(PalmyTheme.fgMuted)
+            }
+            if draft.utf16.count > 500 {
+                Text("Keep your question to 500 characters.")
+                    .font(PalmyFont.footnote).foregroundStyle(PalmyTheme.danger)
+            }
+            HStack(spacing: 8) {
+                TextField("Type a question…", text: $liveDraft,
+                          prompt: Text("Type a question…").foregroundStyle(PalmyTheme.fgMuted))
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .focused($liveComposerFocused)
+                    .submitLabel(.send)
+                    .onSubmit(send)
+                    .accessibilityIdentifier("liveMeetingQuestion")
+                ComposerActionButton(hasText: true, label: String(localized: "Send"),
+                                     isProminent: sendEnabled, action: send)
+                    .disabled(!sendEnabled)
+                    .accessibilityIdentifier("sendLiveMeetingQuestion")
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .frame(minHeight: 56)
+            .background(PalmyTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.vertical, 8)
     }
 
     private func scrollBottom(_ proxy: ScrollViewProxy) {
@@ -505,30 +799,60 @@ struct MeetingAskSheet: View {
             Text(isLatest ? revealed(round.result.answer) : round.result.answer)
                 .font(PalmyFont.body)
                 .foregroundStyle(PalmyTheme.fg)
-            if !round.result.citations.isEmpty {
-                FlowRow(spacing: 6) {
-                    ForEach(Array(round.result.citations.enumerated()), id: \.offset) { _, c in
-                        Button {
-                            detent = .medium
-                            onCitation(c)
-                        } label: {
-                            Text(vm.citationLabel(c))
-                                .font(PalmyFont.caption.weight(.medium))
-                                .foregroundStyle(PalmyTheme.fg)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(PalmyTheme.surface, in: Capsule())
-                                .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            if liveRecorder != nil {
+                liveSources(round.result.citations)
+                iconButton(feedback == .copied ? .checkCircle : .docs, label: "Copy") {
+                    UIPasteboard.general.string = round.result.answer
+                    flash(.copied)
+                }
+            } else {
+                if !round.result.citations.isEmpty {
+                    FlowRow(spacing: 6) {
+                        ForEach(Array(round.result.citations.enumerated()), id: \.offset) { _, c in
+                            Button {
+                                detent = .medium
+                                onCitation(c)
+                            } label: {
+                                Text(vm.citationLabel(c))
+                                    .font(PalmyFont.caption.weight(.medium))
+                                    .foregroundStyle(PalmyTheme.fg)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(PalmyTheme.surface, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(c.start != nil
+                                ? "Open citation at \(MeetingTranscript.stamp(c.start!))"
+                                : "Open \(vm.title(for: c.meetingId))")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(c.start != nil
-                            ? "Open citation at \(MeetingTranscript.stamp(c.start!))"
-                            : "Open \(vm.title(for: c.meetingId))")
                     }
                 }
+                actionRow(round)
             }
-            actionRow(round)
         }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    @ViewBuilder
+    private func liveSources(_ citations: [MeetingAskResult.Citation]) -> some View {
+        if !citations.isEmpty {
+            DisclosureGroup("Transcript excerpts") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(citations.enumerated()), id: \.offset) { _, cite in
+                        if let start = cite.start, !cite.quote.isEmpty {
+                            Text("\(MeetingTranscript.stamp(start))  \(cite.quote)")
+                                .font(PalmyFont.footnote)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            }
+            .font(PalmyFont.footnote.weight(.semibold))
+            .tint(PalmyTheme.fg)
+            .accessibilityIdentifier("liveAskSources")
+        }
     }
 
     /// Follow-up chips — only under the latest answer, horizontally
@@ -549,7 +873,8 @@ struct MeetingAskSheet: View {
                                 .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: liveRecorder == nil ? 36 : 44)
+                        .disabled(liveRecorder.map { liveAvailability($0) != nil } ?? false)
                     }
                 }
                 .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -576,8 +901,11 @@ struct MeetingAskSheet: View {
             if let a = round.result.actionItems?.first {
                 iconButton(.bell, label: "Remind me") { onRemind(a) }
             }
-            if round.result.email != nil {
-                iconButton(.send, label: "Send as email") { onEmail(round.result.email!) }
+            if let email = round.result.email {
+                iconButton(.send, label: "Send as email") {
+                    presentedEmail = revisedEmails[round.id] ?? AskEmail(
+                        id: round.id, draft: EmailDraft(subject: email.subject, body: email.body))
+                }
             }
             iconButton(feedback == .saved ? .checkCircle : .documentAdd,
                        label: "Save to notes") {
@@ -591,7 +919,7 @@ struct MeetingAskSheet: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             PalmyIcon(icon, size: 18, tint: PalmyTheme.fgMuted)
-                .frame(width: 36, height: 36)
+                .frame(width: liveRecorder == nil ? 36 : 44, height: liveRecorder == nil ? 36 : 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -632,7 +960,8 @@ struct MeetingAskSheet: View {
             Button("Try again") { vm.retry() }
                 .font(PalmyFont.caption.weight(.semibold))
                 .foregroundStyle(PalmyTheme.fg)
-                .frame(minHeight: 36)
+                .frame(minHeight: liveRecorder == nil ? 36 : 44)
+                .disabled(liveRecorder.map { liveAvailability($0) != nil } ?? false)
                 .padding(.horizontal, 14)
                 .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
                 .buttonStyle(.plain)

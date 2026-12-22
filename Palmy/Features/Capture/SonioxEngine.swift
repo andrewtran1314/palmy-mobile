@@ -196,9 +196,13 @@ final class SonioxEngine: TranscriptionEngine {
         return Data(bytes: data[0], count: Int(out.frameLength) * 2)
     }
 
+    private let sentAudio = CloudAudioMeter()
+    var cloudAudioSeconds: Double { sentAudio.seconds }
+
     private func send(pcm: Data) {
-        guard !pcm.isEmpty else { return }
-        task?.send(.data(pcm)) { _ in }
+        guard !pcm.isEmpty, let task else { return }
+        sentAudio.recordPCM16(pcm)
+        task.send(.data(pcm)) { _ in }
     }
 
     func stop() {

@@ -20,8 +20,41 @@ public struct ItemRepository: Sendable {
 
     public func update(_ item: Item) throws {
         try db.queue.write { db in
+            var item = item
+            if item.source == .meeting,
+               let title = try ExtractedField.filter(Column("itemId") == item.id
+                                                     && Column("key") == MeetingItem.editedTitleKey
+                                                     && Column("deletedAt") == nil)
+                   .order(Column("updatedAt").desc).fetchOne(db)?.value {
+                item.title = title
+            }
             try item.update(db)
             try updateSearchIndex(itemId: item.id, db: db)
+        }
+    }
+
+    public func renameMeeting(id: UUID, title: String, now: Date) throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        try db.queue.write { db in
+            guard var item = try Item.fetchOne(db, key: id),
+                  item.source == .meeting, item.deletedAt == nil else { return }
+            let fields = ExtractedField.filter(Column("itemId") == id
+                                               && Column("key") == MeetingItem.editedTitleKey
+                                               && Column("deletedAt") == nil)
+                .order(Column("updatedAt").desc)
+            var field = try fields.fetchOne(db)
+                ?? ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                  deviceId: item.deviceId, itemId: id,
+                                  key: MeetingItem.editedTitleKey, value: title,
+                                  valueType: .text, confidence: 1, origin: .user)
+            field.value = title
+            field.updatedAt = now
+            try field.save(db)
+            item.title = title
+            item.updatedAt = now
+            try item.update(db)
+            try updateSearchIndex(itemId: id, db: db)
         }
     }
 
@@ -76,11 +109,45 @@ public struct ItemRepository: Sendable {
     public func setFields(itemId: UUID, _ fields: [ExtractedField]) throws {
         try db.queue.write { db in
             try ExtractedField
-                .filter(Column("itemId") == itemId)
+                .filter(sql: "itemId = ? AND key != ? AND key NOT GLOB ?",
+                        arguments: [itemId, MeetingItem.editedTitleKey, PhotoLocation.fieldPrefix + "*"])
                 .deleteAll(db)
-            for field in fields {
+            for field in fields where field.key != MeetingItem.editedTitleKey && !PhotoLocation.isLocationKey(field.key) {
                 try field.insert(db)
             }
+            try updateSearchIndex(itemId: itemId, db: db)
+        }
+    }
+
+    func insertPhotoLocations(itemId: UUID, _ fields: [ExtractedField]) throws {
+        try db.queue.write { db in
+            for field in fields where field.itemId == itemId && PhotoLocation(field: field) != nil {
+                try field.insert(db)
+            }
+            try updateSearchIndex(itemId: itemId, db: db)
+        }
+    }
+
+    func updatePhotoAddress(_ previous: ExtractedField, address: String, now: Date) throws {
+        let clean = address.components(separatedBy: .newlines).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        try db.queue.write { db in
+            guard var current = try ExtractedField.fetchOne(db, key: previous.id),
+                  let location = PhotoLocation(field: current), location.address == nil,
+                  current.value == previous.value,
+                  let item = try Item.fetchOne(db, key: current.itemId), item.deletedAt == nil else { return }
+            current.value = "\(location.coordinates)\n\(clean.prefix(240))"
+            current.updatedAt = now
+            try current.update(db)
+            try updateSearchIndex(itemId: current.itemId, db: db)
+        }
+    }
+
+    public func removePhotoLocations(itemId: UUID, now: Date) throws {
+        try db.queue.write { db in
+            try db.execute(sql: "UPDATE extractedField SET deletedAt = ?, updatedAt = ? WHERE itemId = ? AND deletedAt IS NULL AND key GLOB ?",
+                           arguments: [now, now, itemId, PhotoLocation.fieldPrefix + "*"])
             try updateSearchIndex(itemId: itemId, db: db)
         }
     }
@@ -177,6 +244,33 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    public func markBillPaid(id: UUID, now: Date, timeZone: TimeZone = .current) throws {
+        try db.queue.write { d in
+            guard let item = try Item.fetchOne(d, key: id), item.deletedAt == nil, item.kind == .bill else { return }
+            let existing = try ExtractedField.filter(Column("itemId") == id && Column("deletedAt") == nil
+                                                     && Column("key") == "paidAt").fetchOne(d)
+            if existing == nil {
+                let formatter = DateFormatter()
+                formatter.calendar = Calendar(identifier: .gregorian)
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.timeZone = timeZone
+                formatter.dateFormat = "yyyy-MM-dd"
+                let field = ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                           deviceId: item.deviceId, itemId: id, key: "paidAt",
+                                           value: formatter.string(from: now), valueType: .date, confidence: 1, origin: .user)
+                try field.insert(d)
+            }
+            let reminders = try Reminder.filter(Column("itemId") == id && Column("deletedAt") == nil
+                                                 && Column("anchorFieldKey") == "dueDate").fetchAll(d)
+            for var reminder in reminders where [.scheduled, .fired, .suggested].contains(reminder.state) {
+                reminder.state = .done
+                reminder.updatedAt = now
+                try reminder.update(d)
+            }
+            try updateSearchIndex(itemId: id, db: d)
+        }
+    }
+
     public func item(contentHash: String) throws -> Item? {
         try db.queue.read { db in
             try Item
@@ -241,7 +335,7 @@ public struct ItemRepository: Sendable {
                 try vectors[i].update(db)
             }
             try db.execute(sql: "DELETE FROM itemSearch WHERE itemId = ?", arguments: [id])
-            return now
+            return try Date.fetchOne(db, sql: "SELECT deletedAt FROM item WHERE id = ?", arguments: [id]) ?? now
         }
     }
 
@@ -652,31 +746,44 @@ public struct ItemRepository: Sendable {
     public func syncSubscriptionReminders(now: Date, deviceId: String,
                                           calendar: Calendar = .current) throws {
         try db.queue.write { d in
-            try Reminder
-                .filter(Column("deletedAt") == nil
-                        && Column("anchorFieldKey").like("sub:%"))
-                .deleteAll(d)
+            let existing = try Reminder
+                .filter(Column("anchorFieldKey").like("sub:%"))
+                .fetchAll(d)
+            var kept: Set<UUID> = []
             for s in try Subscription.filter(Column("deletedAt") == nil
                                              && Column("status") == "active").fetchAll(d) {
-                for (fireAt, kind) in SubscriptionLogic.reminderDates(s, now: now, calendar: calendar) {
-                    let title: String
-                    switch kind {
-                    case "trial":
-                        title = s.name + " trial ends tomorrow — cancel before if you don't need it"
-                    case "warn":
-                        title = s.name + " renews " + s.nextRenewal.formatted(
-                            .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    default:
-                        title = s.name + " renews today"
+                var dates = Set<Date>()
+                for (fireAt, kind) in SubscriptionLogic.reminderDates(s, now: .distantPast, calendar: calendar)
+                    .sorted(by: { ($0.fireAt, $0.kind) < ($1.fireAt, $1.kind) }) where dates.insert(fireAt).inserted {
+                    let anchor = "sub:" + s.id.uuidString
+                    let id = "\(anchor):\(Int(fireAt.timeIntervalSince1970)):\(kind)"
+                    if var row = existing.first(where: {
+                        !kept.contains($0.id) && ($0.notificationId == id
+                            || ($0.deletedAt == nil && $0.notificationId == nil && $0.anchorFieldKey == anchor && $0.fireAt == fireAt))
+                    }) {
+                        kept.insert(row.id)
+                        if row.deletedAt == nil && (row.title != s.name || row.notificationId != id) {
+                            row.title = s.name
+                            row.notificationId = id
+                            row.updatedAt = now
+                            try row.update(d)
+                        }
+                        continue
                     }
+                    guard fireAt > now else { continue }
                     var r = Reminder(id: UUID(), createdAt: now, updatedAt: now,
                                      deletedAt: nil, deviceId: deviceId, itemId: s.itemId,
-                                     title: title, anchorFieldKey: "sub:" + s.id.uuidString,
+                                     title: s.name, anchorFieldKey: anchor,
                                      offsetSeconds: nil, fireAt: fireAt,
                                      timeZoneId: calendar.timeZone.identifier,
-                                     origin: .suggested, state: .scheduled, notificationId: nil)
+                                     origin: .suggested, state: .scheduled, notificationId: id)
                     try r.insert(d)
                 }
+            }
+            for var row in existing where row.deletedAt == nil && !kept.contains(row.id) {
+                row.deletedAt = now
+                row.updatedAt = now
+                try row.update(d)
             }
         }
     }

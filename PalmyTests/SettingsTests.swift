@@ -58,7 +58,7 @@ final class SettingsTests: XCTestCase {
         try repo.insert(item, attachments: [att])
 
         let fake = FakeNotificationCenter()
-        fake.pending = ["n1", "n2"]
+        fake.pending = ["n1", "n2"].map { .init(id: $0, revision: nil, isReminder: true) }
         let vm = SettingsViewModel(repo: repo, filesDir: files,
                                    notifications: NotificationAdapter(center: fake))
 

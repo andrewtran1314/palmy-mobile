@@ -18,7 +18,9 @@ final class PlanManager {
     private var updatesTask: Task<Void, Never>?
     private weak var env: AppEnvironment?
 
-    init() {
+    func attach(env: AppEnvironment) {
+        self.env = env
+        guard available, updatesTask == nil else { return }
         updatesTask = Task { [weak self] in
             for await info in Purchases.shared.customerInfoStream {
                 await self?.onCustomerInfo(info)
@@ -26,12 +28,12 @@ final class PlanManager {
         }
     }
 
-    /// Called once the owning view appears; wires the entitlement stream.
-    func attach(env: AppEnvironment) {
-        self.env = env
+    func stopObserving() {
+        updatesTask?.cancel()
+        updatesTask = nil
     }
 
-    var available: Bool { env?.revenueCatAvailable == true }
+    var available: Bool { env?.revenueCatAvailable == true && Purchases.isConfigured }
 
     var monthlyProduct: StoreProduct? { monthly?.storeProduct }
     var yearlyProduct: StoreProduct? { yearly?.storeProduct }

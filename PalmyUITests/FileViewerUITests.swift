@@ -6,44 +6,92 @@ final class FileViewerUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private var shotDir: URL {
-        let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]
-            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
     private func shoot(_ name: String) {
-        try? XCUIScreen.main.screenshot().pngRepresentation
-            .write(to: shotDir.appendingPathComponent(name))
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private let baseArgs = [
         "-PalmyDemoData", "-PalmyNow", "2026-12-03T08:40:00+07:00",
-        "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip", "-PalmyForceLight",
+        "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
+        "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
+
+    func testPortraitNoteAttachmentIsCenteredAndCanZoom() {
+        for appearance in ["Light", "Dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = baseArgs + ["-PalmyForce\(appearance)", "-PalmyPortraitNote",
+                                             "-PalmyOpenSection", "library"]
+            app.launch()
+            let search = app.textFields["Search"]
+            XCTAssertTrue(search.waitForExistence(timeout: 15))
+            search.tap()
+            search.typeText("Trung Nguyen")
+            let note = app.collectionViews.staticTexts["Mum's coffee order"].firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 5))
+            note.tap()
+            let original = app.buttons["openOriginalPhoto"]
+            XCTAssertTrue(original.waitForExistence(timeout: 5), app.debugDescription)
+            original.tap()
+
+            let image = app.images["attachmentImage"]
+            XCTAssertTrue(image.waitForExistence(timeout: 8))
+            let close = app.buttons["attachmentClose"]
+            let share = app.buttons["attachmentShare"]
+            let save = app.buttons["attachmentSave"]
+            let centerX = app.windows.firstMatch.frame.midX
+            let centerY = (close.frame.midY + save.frame.midY) / 2
+            XCTAssertTrue(share.isHittable)
+            XCTAssertTrue(save.isHittable)
+            XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+            XCTAssertEqual(image.frame.midX, centerX, accuracy: 2)
+            XCTAssertEqual(image.frame.midY, centerY, accuracy: 2)
+            XCTAssertGreaterThan(image.frame.minX, 32)
+            XCTAssertLessThan(image.frame.maxY, save.frame.minY)
+            shoot("attachment-viewer-\(appearance.lowercased())")
+
+            let originalWidth = image.frame.width
+            image.doubleTap()
+            let zoomed = NSPredicate { _, _ in image.frame.width > originalWidth * 1.25 }
+            expectation(for: zoomed, evaluatedWith: nil)
+            waitForExpectations(timeout: 4)
+            image.doubleTap()
+            let restored = NSPredicate { _, _ in abs(image.frame.width - originalWidth) < 2 }
+            expectation(for: restored, evaluatedWith: nil)
+            waitForExpectations(timeout: 4)
+            XCTAssertEqual(image.frame.midX, centerX, accuracy: 2)
+            XCTAssertEqual(image.frame.midY, centerY, accuracy: 2)
+
+            close.tap()
+            XCTAssertTrue(original.waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
 
     /// 3-page demo scan → paged viewer with "1 of 3" indicator.
     func testViewerPages() throws {
         let app = XCUIApplication()
-        app.launchArguments = baseArgs + ["-PalmyOpenItem", "Tax return 2024",
+        app.launchArguments = baseArgs + ["-PalmyForceLight", "-PalmyOpenItem", "Tax return 2024",
                                           "-PalmyOpenViewer"]
         app.launch()
         XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout: 15))
-        sleep(1)
-        shoot("app-viewer-light.png")
+        let image = app.images["attachmentImage"].firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 5))
+        image.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 of 3"].waitForExistence(timeout: 5))
         app.terminate()
     }
 
     /// Demo PDF → PDFKit viewer.
     func testViewerPDF() throws {
         let app = XCUIApplication()
-        app.launchArguments = baseArgs + ["-PalmyOpenItem", "Lease agreement",
+        app.launchArguments = baseArgs + ["-PalmyForceLight", "-PalmyOpenItem", "Lease agreement",
                                           "-PalmyOpenViewer", "-PalmyOpenPDF"]
         app.launch()
         XCTAssertTrue(app.buttons["Save to Files"].waitForExistence(timeout: 15))
-        sleep(1)
-        shoot("app-viewer-pdf-light.png")
+        XCTAssertTrue(app.staticTexts["attachmentTitle"].exists)
         app.terminate()
     }
 }

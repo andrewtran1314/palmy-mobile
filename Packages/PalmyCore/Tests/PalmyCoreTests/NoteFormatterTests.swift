@@ -45,4 +45,15 @@ final class NoteFormatterTests: XCTestCase {
         XCTAssertEqual(NoteFormatter.blocks(from: "  \n "), [])
         XCTAssertEqual(NoteFormatter.title(""), "")
     }
+
+    func testVerbatimNoteKeepsLineBreaksIdentifiersAndChecklistState() {
+        let text = "eBay pickup\r\nRack **A-007**\r\n\r\n- 2 kg rice\n- [x] confirm\n\n`PIN_0042`\n021. shelf code"
+        XCTAssertEqual(NoteFormatter.verbatimBlocks(from: text), [
+            .paragraph("eBay pickup\nRack **A-007**"),
+            .bullet("2 kg rice"),
+            .bullet("[x] confirm"),
+            .paragraph("`PIN_0042`\n021. shelf code"),
+        ])
+        XCTAssertEqual(NoteFormatter.noteTitle(from: text), "eBay pickup")
+    }
 }

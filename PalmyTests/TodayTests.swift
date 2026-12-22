@@ -105,7 +105,7 @@ final class TodayTests: XCTestCase {
         let (db, repo, queue, capture) = try makeStack()
         let vm = makeVM(db, repo, queue)
         // Provider fails → item still lands in Just dropped in.
-        _ = try await capture.capture(text: "coffee 50k", source: .text)
+        _ = try await capture.capture(text: "coffee 50k", source: .camera)
         XCTAssertTrue(waitFor(vm) { $0.recent.count == 1 })
         XCTAssertEqual(vm.recent.first?.kind, .document)
     }
@@ -253,7 +253,7 @@ final class TodayTests: XCTestCase {
         let (db, repo, _, _) = try makeStack()
         let vat = mkItem("VAT invoice", kind: .receipt, status: .needsReview)
         try repo.insert(vat, attachments: [])
-        let weak = mkField(vat.id, "amount", "4,320,000 ₫", conf: 0.5)
+        let weak = mkField(vat.id, "amount", "4,320,000 ₫", type: .money, conf: 0.5)
         try repo.setFields(itemId: vat.id, [weak])
         let vm = ItemDetailViewModel(item: vat, db: db, repo: repo, now: { [clock] in clock.now })
         vm.start()
@@ -277,7 +277,7 @@ final class TodayTests: XCTestCase {
         let (db, repo, queue, _) = try makeStack()
         let vat = mkItem("VAT invoice", kind: .receipt, status: .needsReview)
         try repo.insert(vat, attachments: [])
-        try repo.setFields(itemId: vat.id, [mkField(vat.id, "amount", "4,320,000 ₫", conf: 0.5)])
+        try repo.setFields(itemId: vat.id, [mkField(vat.id, "amount", "4,320,000 ₫", type: .money, conf: 0.5)])
         let vm = makeVM(db, repo, queue)
         XCTAssertTrue(waitFor(vm) { $0.recent.count == 1 })
         XCTAssertEqual(vm.dropState(vat), .needsReview)
@@ -385,7 +385,7 @@ final class TodayTests: XCTestCase {
                                      deviceId: "dev", filesDir: files,
                                      now: { [clock] in clock.now })
         let vm = makeVM(db, repo, queue)
-        let item = try await capture.capture(text: "milk 50k", source: .text)
+        let item = try await capture.capture(text: "milk 50k", source: .camera)
         await queue.drain()
         XCTAssertTrue(waitFor(vm) { vm in
             vm.processingItems.contains { $0.id == item.id }
@@ -406,7 +406,7 @@ final class TodayTests: XCTestCase {
                                      deviceId: "dev", filesDir: files,
                                      now: { [clock] in clock.now })
         let vm = makeVM(db, repo, queue)
-        for i in 0..<3 { _ = try await capture.capture(text: "note \(i)", source: .text) }
+        for i in 0..<3 { _ = try await capture.capture(text: "scan \(i)", source: .camera) }
         await queue.drain()
         XCTAssertTrue(waitFor(vm) { vm in
             vm.processingItems.count == 3 && vm.pendingSummary == .waiting(3)

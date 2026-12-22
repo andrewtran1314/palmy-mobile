@@ -37,7 +37,7 @@ public enum SubscriptionLogic {
         var d = sub.nextRenewal
         var changed = false
         var guardCount = 0
-        while d < now && guardCount < 500 {
+        while calendar.startOfDay(for: d) < calendar.startOfDay(for: now) && guardCount < 500 {
             d = advance(from: d, cycle: sub.cycle, interval: sub.intervalCount,
                         anchorDay: sub.anchorDay, calendar: calendar)
             changed = true

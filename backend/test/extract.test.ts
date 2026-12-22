@@ -39,25 +39,70 @@ describe("POST /v1/extract", () => {
       now,
       env,
     });
-    const res = await h.fetch(post("/v1/extract", { text: "EVN bill", locale: "vi-VN" }));
+    const res = await h.fetch(post("/v1/extract", { text: "HÓA ĐƠN TIỀN ĐIỆN\nTổng thanh toán: 1000 VND", locale: "vi-VN" }));
     expect(res.status).toBe(200);
     const json = await res.json() as any;
     expect(json.kind).toBe("bill");
     expect(json.fields[0].key).toBe("amount");
   });
 
-  it("passes through a valid cleanedText", async () => {
-    const out = { ...goodExtraction, cleanedText: "Hôm nay trả tiền điện." };
+  it.each(["document", "bill", "receipt"])("keeps a quoted price inside content even when the model says %s", async (kind) => {
+    const text = "Tài liệu dịch về poker\n- Bộ video có phụ đề và PDF, giá 120K.\n- Xem 54 ván đấu từ WSOP 2014.";
+    const summary = "Tài liệu về poker.\n- Bộ video có giá 120K.";
+    const h = createHandler({
+      fetch: llmFetch({
+        ...goodExtraction, kind, title: "Tài liệu poker", summary, tags: ["poker"],
+        fields: [
+          { key: "amount", value: "120K", valueType: "money", confidence: 1 },
+          { key: "currency", value: "VND", valueType: "text", confidence: 1 },
+          { key: "handCount", value: "54", valueType: "text", confidence: 1 },
+        ],
+        recurring: { cycle: "month", vendor: "Video", amount: "120K", currency: "VND" },
+      }) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const response = await h.fetch(post("/v1/extract", { text, source: "share" }));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject({ kind: "document", title: "Tài liệu poker", summary, tags: ["poker"], fields: [] });
+    expect(result).not.toHaveProperty("recurring");
+  });
+
+  it("keeps supported transaction fields and recurring hints without arbitrary model keys", async () => {
+    const recurring = { cycle: "month", vendor: "Music", amount: "1000", currency: "VND" };
+    const h = createHandler({
+      fetch: llmFetch({
+        ...goodExtraction, kind: "receipt", recurring,
+        fields: [...goodExtraction.fields, { key: "planName", value: "Premium", valueType: "text", confidence: 1 }],
+      }) as any, counter: new InMemoryUsageCounter(), now, env,
+    });
+    const response = await h.fetch(post("/v1/extract", { text: "Subscription receipt\nAmount paid: 1000 VND", source: "email" }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ kind: "receipt", fields: goodExtraction.fields, recurring });
+  });
+
+  it.each([
+    ["text", "Ghé quầy 214\nMã nhận `0042`"],
+    ["voice", "Pick up 3 boxes at stall 214"],
+    ["paste", "Order 214\n2 kg rice"],
+  ])("ignores invented document fields and rewrites for a %s note", async (source, text) => {
+    const out = {
+      ...goodExtraction, title: "Invoice", summary: "Pay 214 now", cleanedText: "Changed content",
+      tags: ["shopping"],
+      recurring: { cycle: "month", vendor: "Shop", amount: "214", currency: "USD" },
+    };
     const h = createHandler({
       fetch: llmFetch(out) as any,
       counter: new InMemoryUsageCounter(),
       now,
       env,
     });
-    const res = await h.fetch(post("/v1/extract", { text: "hom nay tra tien dien", locale: "vi", source: "text" }));
+    const res = await h.fetch(post("/v1/extract", { text, locale: "vi", source }));
     expect(res.status).toBe(200);
     const json = await res.json() as any;
-    expect(json.cleanedText).toBe("Hôm nay trả tiền điện.");
+    expect(json).toMatchObject({ kind: "note", title: text.split("\n")[0], summary: "", fields: [], tags: ["shopping"] });
+    expect(json).not.toHaveProperty("cleanedText");
+    expect(json).not.toHaveProperty("recurring");
   });
 
   it("drops an oversize cleanedText without failing the request", async () => {

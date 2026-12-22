@@ -1,5 +1,6 @@
 import ActivityKit
 import Foundation
+import UserNotifications
 
 /// Owns the ActivityKit activity for a running MeetingRecorder. Updates are
 /// cheap (a few seconds apart — the clock ticks by itself).
@@ -7,48 +8,72 @@ import Foundation
 final class MeetingActivity {
     private var activity: Activity<MeetingActivityAttributes>?
 
-    func start(title: String, startedAt: Date) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let attrs = MeetingActivityAttributes(title: title)
-        let state = MeetingActivityAttributes.ContentState(startedAt: startedAt)
-        activity = try? Activity.request(attributes: attrs, content: .init(state: state, staleDate: nil))
+    private var phaseTask: Task<Void, Never>?
+
+    func start(title: String, recorder: MeetingRecorder) {
+        guard activity == nil, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let attrs = MeetingActivityAttributes(title: title, recordingId: recorder.recordingId, itemId: recorder.meetingId)
+        let state = state(for: recorder)
+        activity = try? Activity.request(attributes: attrs, content: .init(state: state, staleDate: staleDate(for: state)))
     }
 
     func update(recorder: MeetingRecorder) {
         guard let activity else { return }
-        let state = MeetingActivityAttributes.ContentState(
+        publish(state(for: recorder), to: activity)
+    }
+
+    func waitForUpdate() async {
+        await phaseTask?.value
+    }
+
+    private func state(for recorder: MeetingRecorder) -> MeetingActivityAttributes.ContentState {
+        MeetingActivityAttributes.ContentState(
             phase: recorder.phase == .paused ? "paused" : "recording",
             startedAt: recorder.startedAt ?? Date(),
             pausedElapsed: recorder.accumulatedSeconds,
-            lastLine: String(recorder.lastLine.suffix(80)))
-        Task { await activity.update(.init(state: state, staleDate: nil)) }
+            lastLine: recorder.muted ? "" : String(recorder.lastLine.suffix(80)),
+            muted: recorder.muted)
     }
 
-    /// "Saving…" while the meeting item is written, then "Notes ready".
-    func saving() {
+    func saving(durationSeconds: Int) {
         guard let activity else { return }
-        var state = activity.content.state
-        state.phase = "saving"
-        Task { await activity.update(.init(state: state, staleDate: nil)) }
+        publish(.init(phase: "saving", durationSeconds: durationSeconds), to: activity)
     }
 
-    /// "Notes ready" lingers briefly, then the activity ends.
-    func finish(durationSeconds: Int, todoCount: Int) {
+    private func publish(_ state: MeetingActivityAttributes.ContentState, to activity: Activity<MeetingActivityAttributes>) {
+        let previous = phaseTask
+        phaseTask = Task {
+            await previous?.value
+            await activity.update(.init(state: state, staleDate: staleDate(for: state)))
+        }
+    }
+
+    private func staleDate(for state: MeetingActivityAttributes.ContentState) -> Date? {
+        state.phase == "paused" ? nil : .now.addingTimeInterval(90)
+    }
+
+    func finish(durationSeconds: Int, transcriptionPending: Bool) {
         guard let activity else { return }
         let state = MeetingActivityAttributes.ContentState(
-            phase: "ready", durationSeconds: durationSeconds, todoCount: todoCount)
+            phase: "ready", durationSeconds: durationSeconds, transcriptionPending: transcriptionPending)
+        let previous = phaseTask
         Task {
-            await activity.update(.init(state: state, staleDate: nil))
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            await previous?.value
             await activity.end(.init(state: state, staleDate: nil),
                                dismissalPolicy: .after(Date().addingTimeInterval(8 * 60)))
         }
+        phaseTask = nil
         self.activity = nil
     }
 
     func cancel() {
         guard let activity else { return }
-        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        let previous = phaseTask
+        Task {
+            await previous?.value
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+        phaseTask = nil
         self.activity = nil
     }
 
@@ -56,7 +81,17 @@ final class MeetingActivity {
     /// the recorder is gone, so there's nothing to resume.
     static func discardAll() {
         for activity in Activity<MeetingActivityAttributes>.activities {
-            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            if activity.content.state.phase != "ready" {
+                Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let prefix = "meeting-inactivity-"
+            let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+            let delivered = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+            center.removePendingNotificationRequests(withIdentifiers: pending)
+            center.removeDeliveredNotifications(withIdentifiers: delivered)
         }
     }
 }

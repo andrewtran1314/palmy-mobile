@@ -1,13 +1,15 @@
 import XCTest
 import Foundation
 import GRDB
+import ImageIO
 @testable import PalmyCore
 
 final class CaptureTests: XCTestCase {
     let clock = TestClock()
     private var now: Date { clock.now }
 
-    private func makeStack(ocr: OCRResult, provider: StubExtractionProvider = StubExtractionProvider())
+    private func makeStack(ocr: OCRResult, provider: StubExtractionProvider = StubExtractionProvider(),
+                           geocode: (@Sendable (PhotoLocation) async -> String?)? = nil)
     throws -> (CaptureService, ItemRepository, PalmyDatabase, StubExtractionProvider) {
         let db = try PalmyDatabase(path: nil)
         let repo = ItemRepository(db: db)
@@ -18,8 +20,63 @@ final class CaptureTests: XCTestCase {
         let filesDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let capture = CaptureService(repo: repo, ocr: StubOCRProvider(ocr),
                                      queue: queue, deviceId: "dev",
-                                     filesDir: filesDir, now: { clock.now })
+                                     filesDir: filesDir, now: { clock.now }, geocode: geocode)
         return (capture, repo, db, provider)
+    }
+
+    func testPhotoLocationRequiresOptInSurvivesExtractionAndIsIndexedWithoutLeakingToDuplicates() async throws {
+        let image = ImageCompressorTests.makeImage(width: 64, height: 64)
+        let plain = ImageCompressorTests.jpeg(image)
+        let tagged = ImageCompressorTests.jpeg(image, gps: true)
+        XCTAssertNil(PhotoLocation(imageData: plain))
+        XCTAssertEqual(PhotoLocation(imageData: tagged)?.latitude ?? 0, 21.03, accuracy: 0.00001)
+        XCTAssertEqual(PhotoLocation(imageData: tagged)?.longitude ?? 0, 105.85, accuracy: 0.00001)
+
+        let provider = StubExtractionProvider()
+        provider.results = [.success(ExtractionResult(schemaVersion: 1, kind: .receipt, title: "Cafe receipt", summary: "",
+                                                      language: "en", fields: [
+            FieldDraft(key: PhotoLocation.fieldPrefix + "0", value: "AI invented a place", valueType: .text, confidence: 1)
+        ]))]
+        let (capture, repo, db, _) = try makeStack(
+            ocr: OCRResult(text: "Cafe receipt", confidence: 1), provider: provider,
+            geocode: { _ in "Hải Châu, Đà Nẵng, Việt Nam" })
+        defer { try? FileManager.default.removeItem(at: capture.filesDir) }
+        let opted = try await capture.capture(bundle: .init(images: [tagged], source: .photo, includePhotoLocations: true))
+        await capture.resolvePhotoAddresses(itemId: opted.id)
+        await capture.queue.drain()
+        let fields = try repo.fields(itemId: opted.id)
+        let location = try XCTUnwrap(fields.compactMap(PhotoLocation.init(field:)).first)
+        XCTAssertEqual(location.address, "Hải Châu, Đà Nẵng, Việt Nam")
+        XCTAssertEqual(location.mapsURL?.host, "maps.apple.com")
+        XCTAssertEqual(fields.filter { PhotoLocation.isLocationKey($0.key) }.count, 1)
+
+        let duplicate = try await capture.capture(bundle: .init(images: [tagged], source: .photo))
+        XCTAssertEqual(duplicate.duplicateOf, opted.id)
+        XCTAssertFalse(try repo.fields(itemId: duplicate.id).contains { PhotoLocation.isLocationKey($0.key) })
+        let index = SearchIndex(db: db)
+        XCTAssertEqual(try index.search(SearchQuery(keywords: "Da Nang")).map(\.id), [opted.id])
+        XCTAssertEqual(try index.search(SearchQuery(photoLocation: "Da Nang")).map(\.id), [opted.id])
+        XCTAssertEqual(try index.photoLocationContext(for: "receipts photographed and taken in Da Nang"), [location.address!])
+        XCTAssertEqual(try index.photoLocationContext(for: "Da Nang"), [])
+        try repo.removePhotoLocations(itemId: opted.id, now: now)
+        XCTAssertTrue(try index.search(SearchQuery(keywords: "Da Nang")).isEmpty)
+        XCTAssertTrue(try index.photoLocationContext(for: "photos taken in Da Nang").isEmpty)
+        XCTAssertEqual(try repo.attachments(itemId: opted.id).count, 1)
+    }
+
+    func testSouthernAndWesternSignsAndInvalidCoordinates() throws {
+        let out = NSMutableData()
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil))
+        let gps = [kCGImagePropertyGPSLatitude: 33.4, kCGImagePropertyGPSLatitudeRef: "S",
+                   kCGImagePropertyGPSLongitude: 70.6, kCGImagePropertyGPSLongitudeRef: "W"] as [CFString: Any]
+        CGImageDestinationAddImage(dest, ImageCompressorTests.makeImage(width: 16, height: 16),
+                                   [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let location = try XCTUnwrap(PhotoLocation(imageData: out as Data))
+        XCTAssertEqual(location.latitude, -33.4, accuracy: 0.00001)
+        XCTAssertEqual(location.longitude, -70.6, accuracy: 0.00001)
+        XCTAssertNil(PhotoLocation(latitude: 91, longitude: 0))
+        XCTAssertNil(PhotoLocation(latitude: 0, longitude: .infinity))
     }
 
     func testEmptyOCRGivesNeedsReviewAndNoJob() async throws {
@@ -49,13 +106,37 @@ final class CaptureTests: XCTestCase {
         }
     }
 
+    func testPlainNotesAreReadyEvenIfTaggingIsOffline() async throws {
+        let (capture, repo, _, provider) = try makeStack(ocr: OCRResult(text: "", confidence: 0))
+        provider.results = [.failure(ProviderError.offline)]
+        let item = try await capture.capture(text: "Desk B-012\n\n3 boxes", source: .paste)
+        XCTAssertEqual(item.kind, .note)
+        XCTAssertEqual(item.status, .ready)
+        XCTAssertEqual(item.title, "Desk B-012")
+        XCTAssertEqual(item.rawText, "Desk B-012\n\n3 boxes")
+        await capture.queue.drain()
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.status, .ready)
+    }
+
+    func testImageAddedToTypedCaptureStillUsesDocumentSource() async throws {
+        let (capture, _, _, provider) = try makeStack(ocr: OCRResult(text: "TOTAL 85,000 ₫", confidence: 1))
+        let item = try await capture.capture(bundle: CaptureBundle(
+            text: "Coffee receipt", images: [Data([1])], pdfURLs: [], source: .text))
+        XCTAssertEqual(item.source, .text)
+        XCTAssertEqual(item.kind, .document)
+        XCTAssertEqual(item.rawText, "Coffee receipt\nTOTAL 85,000 ₫")
+        await capture.queue.drain()
+        XCTAssertEqual(provider.lastSource, .photo)
+    }
+
     func testSameHashSkipsSecondAICall() async throws {
         let provider = StubExtractionProvider()
         provider.results = [.success(ExtractionResult(
             schemaVersion: 1, kind: .bill, title: "EVN", summary: "s",
             language: "vi",
             fields: [FieldDraft(key: "amount", value: "100", valueType: .money, confidence: 0.9)]))]
-        let (capture, repo, db, _) = try makeStack(ocr: OCRResult(text: "EVN HÓA ĐƠN", confidence: 0.9),
+        let (capture, repo, db, _) = try makeStack(ocr: OCRResult(text: "HÓA ĐƠN TIỀN ĐIỆN\nEVN\nTổng thanh toán: 100 VND", confidence: 0.9),
                                                   provider: provider)
         let first = try await capture.capture(images: [Data([1])], source: .camera)
         XCTAssertNotEqual(first.status, .needsReview)

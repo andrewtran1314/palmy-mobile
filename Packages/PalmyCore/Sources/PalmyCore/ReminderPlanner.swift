@@ -1,6 +1,21 @@
 import Foundation
 
 public enum ReminderPlanner {
+    public static func canOffer(_ reminder: Reminder, item: Item?, fields: [ExtractedField], now: Date) -> Bool {
+        guard reminder.deletedAt == nil, reminder.state == .suggested,
+              let date = resolveFireDate(reminder, fields: fields), date > now else { return false }
+        if reminder.itemId != nil {
+            guard let item, item.deletedAt == nil else { return false }
+            if let anchor = reminder.anchorFieldKey {
+                return fields.contains {
+                    $0.key == anchor && ($0.origin == .user
+                        || DocumentFieldPolicy.allowsAutomaticField($0.key, type: $0.valueType, kind: item.kind))
+                } && !(anchor == "dueDate" && fields.contains { $0.key == "paidAt" })
+            }
+        }
+        return true
+    }
+
     public static func suggestions(item: Item, fields: [ExtractedField], now: Date,
                                    timeZone: TimeZone = .current) -> [Reminder] {
         var out: [Reminder] = []
@@ -45,6 +60,9 @@ public enum ReminderPlanner {
         if let (y, mo, d, h, mi) = ymdhm(field.value) {
             anchor = localDateTime(year: y, month: mo, day: d, hour: h, minute: mi,
                                    timeZone: TimeZone(identifier: r.timeZoneId) ?? .current)
+        } else if key == "dueDate", let (y, m, d) = ymd(field.value) {
+            anchor = localDate(year: y, month: m, day: d, hour: 9,
+                               timeZone: TimeZone(identifier: r.timeZoneId) ?? .current)
         } else if let parsed = ValueParsers.date(field.value, locale: Locale(identifier: "vi_VN"),
                                                now: Date()) {
             anchor = parsed.date
@@ -65,8 +83,8 @@ public enum ReminderPlanner {
     public static func plan(reminders: [Reminder], scheduledIds: Set<String>, now: Date,
                             limit: Int = 64) -> SchedulePlan {
         let candidates = reminders
-            .filter { $0.state == .scheduled && $0.fireAt != nil && $0.fireAt! > now }
-            .sorted { $0.fireAt! < $1.fireAt! }
+            .filter { $0.deletedAt == nil && $0.state == .scheduled && $0.fireAt != nil && $0.fireAt! > now }
+            .sorted { ($0.fireAt!, $0.id.uuidString) < ($1.fireAt!, $1.id.uuidString) }
         let top = Array(candidates.prefix(limit))
         let topIds = Set(top.map { $0.notificationId ?? $0.id.uuidString })
         let toSchedule = top.filter { !scheduledIds.contains($0.notificationId ?? $0.id.uuidString) }

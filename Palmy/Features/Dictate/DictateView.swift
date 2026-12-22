@@ -12,7 +12,7 @@ final class DictateViewModel {
 
     let transcriber = SpeechTranscriber()
     var style: DictateStyle
-    var tone: DictateTone = .neutral
+    var tone = EmailTone(rawValue: AppPrefs.dictationTone) ?? .neutral
     private(set) var phase: Phase = .listening
     private(set) var resultText = ""
     private(set) var resultSubject: String?
@@ -25,9 +25,6 @@ final class DictateViewModel {
 
     private let env: AppEnvironment
     private let coordinator: CaptureCoordinator
-    private var voiceSeconds: Double = 0
-    private var voiceWords: Int = 0
-    private var cloudSTT = false
     private var formatTask: Task<Void, Never>?
 
     init(env: AppEnvironment, coordinator: CaptureCoordinator) {
@@ -36,7 +33,9 @@ final class DictateViewModel {
         self.style = DictateStyle(rawValue: AppPrefs.dictationStyle) ?? .asSpoken
 
         transcriber.locale = .current
+        transcriber.canStream = { env.isOnline && !env.meetingConnectionConstrained }
         transcriber.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
+        transcriber.onCloudUsage = { words, seconds in coordinator.reportVoice(words, seconds) }
         transcriber.polishOperation = { text in try await env.polishSpeech(text) }
     }
 
@@ -47,9 +46,6 @@ final class DictateViewModel {
         copied = false
         quotaPaused = false
         formatFailed = false
-        voiceSeconds = 0
-        voiceWords = 0
-        cloudSTT = false
         Task { @MainActor in
             let ok = env.speechPermissionsGranted || transcriber.isFake
                 ? true : await SpeechTranscriber.requestPermissions()
@@ -60,21 +56,32 @@ final class DictateViewModel {
 
     /// Done: stop, format in the selected style, copy to the clipboard.
     func done() {
-        guard !formatting, phase == .listening else { return }
-        let raw = transcriber.rawTranscript
-        guard !raw.isEmpty else { return }
-        let words = raw.split(whereSeparator: { $0.isWhitespace }).count
-        voiceWords = words
-        cloudSTT = transcriber.usedCloudSTT
+        guard !formatting, phase == .listening, canFinish else { return }
         transcriber.stop(allowPolishCompletion: true)
-        voiceSeconds = transcriber.recordedSeconds
         formatting = true
         formatTask = Task { @MainActor in
-            await transcriber.finishPolishing()
+            await transcriber.finishRecognition()
             guard !Task.isCancelled else { return }
-            await applyStyle(raw: transcriber.transcript, copy: true)
+            let raw = transcriber.rawTranscript
+            var formatted: String?
+            if style == .asSpoken, !transcriber.isFake {
+                formatted = await LiveSpeechPolisher.formatCapture(raw, timeout: .milliseconds(1600)) {
+                    try await self.env.polishSpeech($0, forCapture: true)
+                }
+            }
+            await transcriber.finishPolishing(grace: style == .asSpoken ? .zero : .milliseconds(650))
+            guard !Task.isCancelled else { return }
+            let text = formatted ?? SpeechPresentation.clean(transcriber.transcript)
+            guard !text.isEmpty else {
+                formatting = false
+                transcriber.start()
+                return
+            }
+            await applyStyle(raw: text, copy: true)
         }
     }
+
+    var canFinish: Bool { transcriber.hasCapturedSpeech || !transcriber.transcript.isEmpty }
 
     /// Re-format into another style after Done (each cloud style = 1 AI use).
     func selectStyle(_ new: DictateStyle, raw: String) {
@@ -82,6 +89,40 @@ final class DictateViewModel {
         AppPrefs.dictationStyle = new.rawValue
         formatTask?.cancel()
         formatTask = Task { await applyStyle(raw: raw, copy: phase == .done) }
+    }
+
+    var emailDraft: EmailDraft? {
+        guard style == .email, let resultSubject else { return nil }
+        return EmailDraft(subject: resultSubject, body: resultText)
+    }
+
+    func updateEmail(_ draft: EmailDraft, tone: EmailTone) {
+        resultText = draft.body
+        resultSubject = draft.subject
+        self.tone = tone
+        AppPrefs.dictationTone = tone.rawValue
+        copied = false
+    }
+
+    func selectTone(_ new: EmailTone) {
+        guard new != tone else { return }
+        tone = new
+        AppPrefs.dictationTone = new.rawValue
+        guard phase == .done && style != .asSpoken else { return }
+        guard let draft = emailDraft else { selectStyle(style, raw: lastRaw); return }
+        formatTask?.cancel()
+        formatting = true
+        formatFailed = false
+        quotaPaused = false
+        formatTask = Task { @MainActor in
+            defer { if !Task.isCancelled { formatting = false } }
+            do {
+                let updated = try await env.reviseEmail(draft, instruction: "Change the tone only.", tone: new)
+                if !Task.isCancelled { updateEmail(updated, tone: new) }
+            } catch {
+                if !Task.isCancelled { formatFailed = true }
+            }
+        }
     }
 
     func close() {
@@ -93,6 +134,7 @@ final class DictateViewModel {
     /// The take the last Done produced — basis for re-formatting.
     private(set) var lastRaw = ""
 
+    @MainActor
     private func applyStyle(raw: String, copy: Bool) async {
         if phase == .listening { lastRaw = raw }
         formatting = true
@@ -104,13 +146,18 @@ final class DictateViewModel {
             text = raw
         } else {
             do {
-                let out = try await env.extraction.formatDictation(
-                    text: String(raw.prefix(4000)),
-                    style: style.apiValue, tone: tone.rawValue,
-                    language: transcriber.locale.language.languageCode?.identifier,
-                    uiLocale: .current)
-                text = out.text
-                subject = out.subject
+                if let fixture = env.sampleEmailDraft, style == .email {
+                    text = fixture.body
+                    subject = fixture.subject
+                } else {
+                    let out = try await env.extraction.formatDictation(
+                        text: String(raw.prefix(4000)),
+                        style: style.apiValue, tone: tone.rawValue,
+                        uiLocale: .current)
+                    let draft = style == .email ? EmailDraft(subject: out.subject, body: out.text) : nil
+                    text = draft?.body ?? out.text
+                    subject = draft?.subject ?? out.subject
+                }
             } catch let e as ProviderError {
                 if case .quotaExceeded = e {
                     quotaPaused = true
@@ -129,7 +176,6 @@ final class DictateViewModel {
         resultSubject = subject
         phase = .done
         if copy { copyToClipboard() }
-        reportVoiceIfNeeded()
     }
 
     func copyToClipboard() {
@@ -152,27 +198,25 @@ final class DictateViewModel {
             source: .voice)
     }
 
-    private func reportVoiceIfNeeded() {
-        // Only cloud STT counts against voice seconds; the on-device Apple
-        // engine is free.
-        guard cloudSTT, voiceSeconds > 0 else { return }
-        coordinator.reportVoice(voiceWords, Int(voiceSeconds))
-        cloudSTT = false
-    }
 }
 
 struct DictateView: View {
     @State var vm: DictateViewModel
     let onClose: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var editingEmail = false
+    @State private var openingEmail = false
 
     var body: some View {
         VStack(spacing: PalmyTheme.Spacing.md) {
             header
-            waveform.frame(height: 28)
+            if vm.phase == .listening { waveform.frame(height: 28) }
             transcriptArea
             chips
-            if vm.phase == .done { resultActions }
+            if vm.phase == .done {
+                if let draft = vm.emailDraft { emailActions(draft) }
+                resultActions
+            }
             Spacer(minLength: 0)
             bottomBar
         }
@@ -182,7 +226,9 @@ struct DictateView: View {
         .background {
             ZStack {
                 PalmyTheme.bg
-                ListeningGlow(level: vm.transcriber.level, flat: reduceMotion)
+                if vm.phase == .listening {
+                    ListeningGlow(level: vm.transcriber.level, flat: reduceMotion)
+                }
             }
         }
         .onAppear {
@@ -202,6 +248,11 @@ struct DictateView: View {
             #endif
         }
         .onDisappear { vm.close() }
+        .sheet(isPresented: $editingEmail) {
+            if let draft = vm.emailDraft {
+                EmailDraftSheet(draft: draft, tone: vm.tone, onChange: vm.updateEmail)
+            }
+        }
     }
 
     private var header: some View {
@@ -231,7 +282,7 @@ struct DictateView: View {
                     .frame(width: 3, height: 4 + 24 * CGFloat(lv))
             }
         }
-        .animation(.easeOut(duration: 0.1), value: vm.transcriber.levels)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: vm.transcriber.levels)
     }
 
     @ViewBuilder private var transcriptArea: some View {
@@ -266,7 +317,7 @@ struct DictateView: View {
                     NotificationCenter.default.post(name: .palmyOpenPaywall, object: nil)
                 }
                 .font(PalmyFont.footnote.weight(.semibold))
-                .foregroundStyle(PalmyTheme.accent)
+                .foregroundStyle(PalmyTheme.fg)
             }
         } else if vm.formatFailed {
             Text("Couldn't reach the formatter — used As spoken instead.")
@@ -297,12 +348,9 @@ struct DictateView: View {
                 }
             }
             Menu {
-                ForEach(DictateTone.allCases) { t in
+                ForEach(EmailTone.allCases) { t in
                     Button {
-                        vm.tone = t
-                        if vm.phase == .done && vm.style != .asSpoken {
-                            vm.selectStyle(vm.style, raw: vm.lastRaw)
-                        }
+                        vm.selectTone(t)
                     } label: {
                         if t == vm.tone {
                             Label(t.label, systemImage: "checkmark")
@@ -316,37 +364,70 @@ struct DictateView: View {
                       systemImage: "slider.horizontal.3")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
+                    .frame(minHeight: 44)
             }
         }
+        .disabled(vm.formatting)
     }
 
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
                 .font(PalmyFont.footnote.weight(.semibold))
-                .foregroundStyle(selected ? PalmyTheme.bg : PalmyTheme.fg)
+                .foregroundStyle(selected ? PalmyTheme.onAccent : PalmyTheme.fg)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .frame(minHeight: 44)
                 .background(selected ? PalmyTheme.accent : PalmyTheme.surface,
                             in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var resultActions: some View {
-        HStack(spacing: PalmyTheme.Spacing.lg) {
-            Button { vm.share() } label: {
-                Label(String(localized: "Share…"), systemImage: "square.and.arrow.up")
-            }
-            Button { vm.saveToPalmy() } label: {
-                Label(String(localized: "Save to Palmy"), systemImage: "tray.and.arrow.down")
-            }
-            Button { vm.startListening() } label: {
-                Label(String(localized: "Dictate again"), systemImage: "mic")
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: PalmyTheme.Spacing.md) { resultButtons }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 0) { resultButtons }
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(PalmyFont.footnote.weight(.semibold))
-        .foregroundStyle(PalmyTheme.accent)
+        .foregroundStyle(PalmyTheme.fg)
+    }
+
+    private func emailActions(_ draft: EmailDraft) -> some View {
+        HStack(spacing: PalmyTheme.Spacing.lg) {
+            Button("Edit email") { editingEmail = true }
+                .accessibilityIdentifier("dictateEditEmail")
+            Button("Open in Mail") {
+                openingEmail = true
+                Task {
+                    await EmailLauncher.open(draft)
+                    openingEmail = false
+                }
+            }
+                .disabled(draft.body.isEmpty || openingEmail)
+                .accessibilityIdentifier("dictateOpenMail")
+        }
+        .font(PalmyFont.body.weight(.semibold))
+        .frame(minHeight: 44)
+        .foregroundStyle(PalmyTheme.fg)
+        .disabled(vm.formatting)
+    }
+
+    private var resultButtons: some View {
+        Group {
+            Button { vm.share() } label: {
+                Label("Share…", systemImage: "square.and.arrow.up").frame(minHeight: 44)
+            }
+            Button { vm.saveToPalmy() } label: {
+                Label("Save to Palmy", systemImage: "tray.and.arrow.down").frame(minHeight: 44)
+            }
+            Button { vm.startListening() } label: {
+                Label("Dictate again", systemImage: "mic").frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("dictateAgain")
+        }
     }
 
     private var bottomBar: some View {
@@ -354,7 +435,7 @@ struct DictateView: View {
             if vm.copied {
                 Text("Copied — paste it anywhere")
                     .font(PalmyFont.footnote.weight(.semibold))
-                    .foregroundStyle(PalmyTheme.accent)
+                    .foregroundStyle(PalmyTheme.fg)
                     .transition(.opacity)
             }
             if vm.phase == .listening {
@@ -362,18 +443,18 @@ struct DictateView: View {
                     ZStack {
                         Circle().fill(PalmyTheme.accent)
                         if vm.formatting {
-                            ProgressView().tint(PalmyTheme.bg)
+                            ProgressView().tint(PalmyTheme.onAccent)
                         } else {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 24, weight: .bold))
-                                .foregroundStyle(PalmyTheme.bg)
+                                .foregroundStyle(PalmyTheme.onAccent)
                         }
                     }
                     .frame(width: 64, height: 64)
                 }
                 .buttonStyle(.plain)
-                .disabled(vm.transcriber.transcript.isEmpty || vm.formatting)
-                .opacity(vm.transcriber.transcript.isEmpty ? 0.4 : 1)
+                .disabled(!vm.canFinish || vm.formatting)
+                .opacity(vm.canFinish ? 1 : 0.4)
                 .accessibilityLabel(String(localized: "Done"))
                 .accessibilityIdentifier("dictateDone")
             }
@@ -386,15 +467,23 @@ struct DictateView: View {
 /// presented (the dictate sheet included).
 enum SharePresenter {
     @MainActor
+    static var activeViewController: UIViewController? {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return nil }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+        return top
+    }
+
+    @MainActor
     static func present(items: [Any]) async {
         for _ in 0..<50 {
-            if let scene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene }).first,
-               let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
-               var top = window.rootViewController {
-                while let presented = top.presentedViewController { top = presented }
+            if let top = activeViewController {
                 let vc = UIActivityViewController(activityItems: items,
                                                 applicationActivities: nil)
+                vc.popoverPresentationController?.sourceView = top.view
+                vc.popoverPresentationController?.sourceRect = CGRect(
+                    x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
                 top.present(vc, animated: true)
                 return
             }

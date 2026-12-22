@@ -37,7 +37,7 @@ final class DeepgramEngine: TranscriptionEngine {
     /// Deepgram listen URL: nova-3 multilingual (vi + en code-switching),
     /// interim + endpointing + smart format. `endpointing=100` is the value
     /// Deepgram recommends for `language=multi`.
-    static func listenURL(languageParameters: [URLQueryItem] = [URLQueryItem(name: "language", value: "multi")]) -> URL {
+    static func listenURL(languageParameters: [URLQueryItem] = MeetingSpeechLanguage.automatic.deepgramParameters) -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
         c.queryItems = [
             URLQueryItem(name: "model", value: "nova-3"),
@@ -200,10 +200,14 @@ final class DeepgramEngine: TranscriptionEngine {
         return Data(bytes: data[0], count: Int(out.frameLength) * 2)
     }
 
+    private let sentAudio = CloudAudioMeter()
+    var cloudAudioSeconds: Double { sentAudio.seconds }
+
     private func send(pcm: Data) {
-        guard !pcm.isEmpty else { return }
+        guard !pcm.isEmpty, let task else { return }
         lastAudioAt = Date()
-        task?.send(.data(pcm)) { _ in }
+        sentAudio.recordPCM16(pcm)
+        task.send(.data(pcm)) { _ in }
     }
 
     func stop() {

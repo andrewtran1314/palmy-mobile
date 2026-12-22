@@ -1,4 +1,5 @@
 import { authenticate, checkClientKey, jsonError } from "./auth";
+import { getAppConfig, publishAppConfig } from "./appConfig";
 import {
   DOUsageCounter,
   GLOBAL_DEVICE_KEY,
@@ -9,22 +10,24 @@ import {
   UsageCounterDO,
 } from "./rateLimit";
 import type { UsageCounter } from "./rateLimit";
-import { chatCompletion, chatCompletionStream, visionCompletion, polishSpeech, LLMError } from "./llm";
+import { chatCompletion, chatCompletionStream, visionCompletion, polishSpeech, stitchSpeech, LLMError } from "./llm";
 import { legalLang, legalPage } from "./legal";
-import { isExtractionResult, isQueryFilter, isRecurring, isReminder, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
+import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, plainNoteTitle, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, formatSystem, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
   authApple, authGoogle, authLogout, deleteAccount, fileGet, filePut,
   filesStatus, me, parseFilePath, purgeTombstones, syncPull, syncPush,
 } from "./userSync";
-import { emailCheck, passwordLogin, passwordSignup } from "./passwordAuth";
+import { passwordLogin } from "./passwordAuth";
+import { purgeEmailCodes, requestEmailCode, verifyEmailCode } from "./emailAuth";
 import { expireFiles } from "./retention";
 import { chargeHalfAi, refundAi } from "./usage";
 import type { UserDeps } from "./userSync";
 import { countAi, quotaError, usageGate, voiceExceeded } from "./usage";
+import { purgeCarriedUsage } from "./usageCarryover";
 import type { UsageGate } from "./usage";
 import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
 import { sttAsync, sttAsyncStatus } from "./sttAsync";
@@ -37,6 +40,7 @@ export interface HandlerDeps {
   now: () => Date;
   env: Env;
   syncStore?: SyncStore;
+  waitUntil?: (task: Promise<unknown>) => void;
 }
 
 export function createHandler(deps: HandlerDeps) {
@@ -46,12 +50,15 @@ export function createHandler(deps: HandlerDeps) {
     counter: deps.counter,
     now: deps.now,
     fetchFn: deps.fetch,
+    waitUntil: deps.waitUntil,
   };
   return {
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url);
 
       const path = url.pathname;
+      if (path === "/v1/app/config" && request.method === "GET") return getAppConfig(deps.env, deps.now());
+      if (path === "/v1/admin/app-config" && request.method === "PUT") return publishAppConfig(request, deps.env);
       // RevenueCat calls this server-to-server: it carries its own
       // Authorization secret, not the app's client key.
       if (path === "/v1/revenuecat/webhook" && request.method === "POST") {
@@ -76,14 +83,17 @@ export function createHandler(deps: HandlerDeps) {
       if (path === "/v1/auth/apple" && request.method === "POST") {
         return authApple(request, userDeps);
       }
-      if (path === "/v1/auth/password/signup" && request.method === "POST") {
-        return passwordSignup(request, userDeps);
+      if (path === "/v1/auth/email/code" && request.method === "POST") {
+        return requestEmailCode(request, userDeps);
+      }
+      if (path === "/v1/auth/email/verify" && request.method === "POST") {
+        return verifyEmailCode(request, userDeps);
       }
       if (path === "/v1/auth/password/login" && request.method === "POST") {
         return passwordLogin(request, userDeps);
       }
-      if (path === "/v1/auth/email/check" && request.method === "POST") {
-        return emailCheck(request, userDeps);
+      if ((path === "/v1/auth/email/check" || path === "/v1/auth/password/signup") && request.method === "POST") {
+        return jsonError(410, "email_code_required");
       }
       if (path === "/v1/plan/refresh" && request.method === "POST") {
         return planRefresh(request, deps.env);
@@ -272,10 +282,23 @@ async function polish(request: Request, deps: HandlerDeps): Promise<Response> {
   if (body instanceof Response) return body;
   const text = typeof body.text === "string" ? body.text.trim() : "";
   const capture = body.mode === "capture";
-  if (body.mode !== undefined && !capture) return jsonError(400, "invalid_polish_mode");
+  const stitch = body.mode === "stitch";
+  if (body.mode !== undefined && !capture && !stitch) return jsonError(400, "invalid_polish_mode");
   if (!text) return jsonError(400, "missing_text");
   if (text.length > (capture ? FORMAT_CAP : POLISH_CAP)) return jsonError(400, "text_too_long");
   if (!deps.env.GEMINI_API_KEY) return jsonError(503, "polish_not_configured");
+  if (stitch) {
+    const previous = typeof body.previous === "string" ? body.previous.trim() : "";
+    const { gapMs, sameSpeaker } = body;
+    if (!previous || /[\r\n]/u.test(previous) || /[\r\n]/u.test(text) ||
+        typeof gapMs !== "number" || !Number.isInteger(gapMs) || gapMs < 0 || gapMs > 1500 ||
+        (sameSpeaker !== undefined && sameSpeaker !== true)) {
+      return jsonError(400, "invalid_stitch_window");
+    }
+    if (previous.length + 1 + text.length > 480) return jsonError(400, "text_too_long");
+    return Response.json(await stitchSpeech(deps.fetch, deps.env.GEMINI_API_KEY,
+      { previous, transcript: text, gapMs, sameSpeaker }));
+  }
   if (/^(?:(?:um|uh|erm|ừm|ờm)[\s,.…-]*)+$/iu.test(text)) {
     return Response.json({ text: "" });
   }
@@ -315,7 +338,7 @@ async function extractOutput(body: Record<string, unknown>,
     return out;
   }
   return await chatCompletion(deps.env, deps.fetch, [
-    { role: "system", content: EXTRACT_SYSTEM },
+    { role: "system", content: isPlainNoteSource(body.source) ? NOTE_TAGS_SYSTEM : EXTRACT_SYSTEM },
     { role: "user", content: JSON.stringify({ text: String(body.text).slice(0, cap), uiLocale: body.uiLocale ?? body.locale ?? "en", source: typeof body.source === "string" ? body.source : undefined, knownTags }) },
   ]);
 }
@@ -386,15 +409,25 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
     return jsonError(502, "invalid_model_output");
   }
   const o = output as Record<string, unknown>;
-  const title = sanitizeTitle(o.title);
-  if (title !== null) o.title = title;
-  const summary = sanitizeSummary(o.summary);
-  if (summary !== null) o.summary = summary;
   o.tags = sanitizeTags(o.tags);
-  const cleaned = sanitizeCleanedText(o.cleanedText);
-  if (cleaned === null) delete o.cleanedText;
-  else o.cleanedText = cleaned;
-  if (!isRecurring(o.recurring)) delete o.recurring;
+  if (isPlainNoteSource(body.source) || (body.source !== "meeting" && o.kind === "note")) {
+    o.kind = "note";
+    o.title = plainNoteTitle(body.text);
+    o.summary = "";
+    o.fields = [];
+    delete o.cleanedText;
+    delete o.recurring;
+  } else {
+    const title = sanitizeTitle(o.title);
+    if (title !== null) o.title = title;
+    const summary = sanitizeSummary(o.summary);
+    if (summary !== null) o.summary = summary;
+    const cleaned = sanitizeCleanedText(o.cleanedText);
+    if (cleaned === null) delete o.cleanedText;
+    else o.cleanedText = cleaned;
+    if (body.source === "meeting") delete o.recurring;
+    else sanitizeDocumentFields(o, body.text);
+  }
   if (body.source === "meeting") {
     o.askSuggestions = sanitizeAskSuggestions(o.askSuggestions);
   }
@@ -443,6 +476,9 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
     if (over) return over;
   }
 
+  const photoLocations = mode === "query" && Array.isArray(body.photoLocations)
+    ? body.photoLocations.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .slice(0, 5).map((value) => value.trim().slice(0, 240)) : [];
   const output = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: mode === "query" ? PARSE_QUERY_SYSTEM : PARSE_REMINDER_SYSTEM },
     {
@@ -451,6 +487,7 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
         text: String(body.text).slice(0, PARSE_CAP),
         now: body.now ?? deps.now().toISOString(),
         timeZone: body.timeZone ?? "UTC",
+        ...(photoLocations.length ? { photoLocations } : {}),
       }),
     },
   ]);
@@ -469,7 +506,7 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
 /// {text, subject?}. Keeps the input language, ≤4,000 chars, 1 AI use.
 async function format(request: Request, deps: HandlerDeps,
                       gate: UsageGate | null): Promise<Response> {
-  const body = await readJson(request);
+  const body = await readJson(request, 132_000);
   if (body instanceof Response) return body;
   if (typeof body.text !== "string" || !body.text.trim()) {
     return jsonError(400, "missing_text");
@@ -479,17 +516,25 @@ async function format(request: Request, deps: HandlerDeps,
   if (!["message", "email", "note", "bullets"].includes(style)) {
     return jsonError(400, "invalid_style");
   }
-  if (!(tone in SUMMARY_TONES)) return jsonError(400, "invalid_tone");
-  if (body.text.length > FORMAT_CAP) return jsonError(400, "text_too_long");
+  if (!Object.hasOwn(SUMMARY_TONES, tone)) return jsonError(400, "invalid_tone");
+  const revising = body.instruction !== undefined;
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+  if (revising && (style !== "email" || !instruction || instruction.length > 1_000 ||
+      typeof body.subject !== "string" || body.subject.length > 160)) {
+    return jsonError(400, "invalid_email_revision");
+  }
+  if (body.text.length > (revising ? 20_000 : FORMAT_CAP)) return jsonError(400, "text_too_long");
   if (gate) {
     const over = await countAi(gate);
     if (over) return over;
   }
 
   const out = await chatCompletion(deps.env, deps.fetch, [
-    { role: "system", content: formatSystem(style, tone) },
-    { role: "user", content: JSON.stringify({
-        text: body.text.slice(0, FORMAT_CAP),
+    { role: "system", content: revising ? emailRevisionSystem(tone) : formatSystem(style, tone) },
+    { role: "user", content: JSON.stringify(revising ? {
+        subject: body.subject, text: body.text, instruction,
+      } : {
+        text: body.text,
         language: typeof body.language === "string" && body.language ? body.language : undefined,
         uiLocale: body.uiLocale ?? "en",
       }) },
@@ -497,18 +542,36 @@ async function format(request: Request, deps: HandlerDeps,
   if (!isObj(out) || typeof out.text !== "string" || !out.text.trim()) {
     return jsonError(502, "invalid_model_output");
   }
+  if (style === "email") {
+    const draft = cleanEmail(out.subject, out.text, 120);
+    return draft.text && (!revising || draft.subject)
+      ? Response.json(draft) : jsonError(502, "invalid_model_output");
+  }
   const subject = typeof out.subject === "string" && out.subject.trim()
     ? out.subject.trim().slice(0, 120) : null;
-  // Models often echo "Subject: …" as the first line of the email body —
-  // the subject travels in its own field, so drop the duplicate.
-  let text = out.text.trim();
-  if (subject) {
-    const first = text.split("\n", 1)[0];
-    if (/^subject\s*:/i.test(first)) {
-      text = text.slice(first.length).trimStart();
-    }
+  return Response.json({ text: out.text.trim().slice(0, 20_000), subject });
+}
+
+const SUBJECT_LABEL = /^(?:(?:subject|tiêu đề)\s*:\s*)+/iu;
+
+function cleanEmailSubject(input: unknown, limit: number): string {
+  return typeof input === "string"
+    ? input.trim().replace(SUBJECT_LABEL, "").split(/\r\n?|\n/u)[0].trim().slice(0, limit) : "";
+}
+
+function cleanEmail(inputSubject: unknown, inputText: string, subjectLimit: number) {
+  let subject = cleanEmailSubject(inputSubject, subjectLimit);
+  const lines = inputText.trim().replace(/\r\n?/gu, "\n").split("\n");
+  while (lines.length && (!lines[0].trim() || SUBJECT_LABEL.test(lines[0].trim()) ||
+      (subject && lines[0].trim() === subject && lines[1]?.trim() === ""))) {
+    const line = lines.shift()!.trim();
+    if (!subject && SUBJECT_LABEL.test(line)) subject = cleanEmailSubject(line, subjectLimit);
   }
-  return Response.json({ text: text.slice(0, 20_000), subject });
+  const text = lines.join("\n").trim()
+    .replace(/^((?:hi|hello|dear|chào|xin chào|kính gửi)(?=[\s,!])[^\n]*[,!])\n(?=\S)/iu, "$1\n\n")
+    .replace(/(?<!\n)\n(?=(?:best regards|kind regards|regards|sincerely|thanks|trân trọng|thân mến|cảm ơn)[,.!]?(?:\n|$))/iu, "\n\n")
+    .replace(/\n[ \t]*\n(?:[ \t]*\n)*/gu, "\n\n");
+  return { subject: subject || null, text: text.slice(0, 20_000) };
 }
 
 async function meetingRefine(request: Request, deps: HandlerDeps,
@@ -567,11 +630,15 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
   const style = typeof body.style === "string" ? body.style : "default";
   const tone = typeof body.tone === "string" ? body.tone : "neutral";
   const length = typeof body.length === "string" ? body.length : "short";
-  if (!["default", "todo", "report", "email", "brief"].includes(style)) {
+  if (!SUMMARY_STYLE_KEYS.includes(style)) {
     return jsonError(400, "invalid_style");
   }
-  if (!(tone in SUMMARY_TONES)) return jsonError(400, "invalid_tone");
-  if (!(length in SUMMARY_LENGTHS)) return jsonError(400, "invalid_length");
+  if (!Object.hasOwn(SUMMARY_TONES, tone)) return jsonError(400, "invalid_tone");
+  if (!Object.hasOwn(SUMMARY_LENGTHS, length)) return jsonError(400, "invalid_length");
+  const customFormat = style === "custom" && typeof body.customFormat === "string"
+    ? body.customFormat.trim() : "";
+  if (style === "custom" && !customFormat) return jsonError(400, "missing_custom_format");
+  if (customFormat.length > 500) return jsonError(400, "custom_format_too_long");
   if (gate) {
     const over = await countAi(gate);
     if (over) return over;
@@ -595,35 +662,54 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
   const meetingDate = typeof body.meetingDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.meetingDate)
     ? body.meetingDate
     : undefined;
+  const userMessage = JSON.stringify({
+    transcript: notes, uiLocale: body.uiLocale ?? "en",
+    language: typeof body.language === "string" && body.language ? body.language : undefined,
+    meetingDate,
+    ...(customFormat ? { customFormat } : {}),
+  });
+  if (body.stream === true) {
+    return await meetingSummarizeStream(deps, userMessage, style, tone, length, gate);
+  }
   const out = await chatCompletion(deps.env, deps.fetch, [
     { role: "system", content: meetingSummarySystem(style, tone, length) },
-    { role: "user", content: JSON.stringify({ transcript: notes, uiLocale: body.uiLocale ?? "en", language: typeof body.language === "string" && body.language ? body.language : undefined, meetingDate }) },
-  ]) as Record<string, unknown> | null;
+    { role: "user", content: userMessage },
+  ]);
+  const result = summaryResult(out, style);
+  return result ? Response.json(result) : jsonError(502, "invalid_model_output");
+}
+
+function summaryResult(out: unknown, style: string) {
   if (!isObj(out) || !Array.isArray(out.sections)) {
-    return jsonError(502, "invalid_model_output");
+    return null;
   }
 
+  const stripBullet = (value: string) => value.trim().replace(/^(?:[-•*]\s+)+/, "").trim();
   const sections = (out.sections as unknown[])
     .filter(isObj)
     .slice(0, 8)
     .map((s) => {
-      const heading = typeof s.heading === "string" && s.heading.trim()
+      const heading = typeof s.heading === "string" && s.heading.trim() &&
+        !(style === "email" && SUBJECT_LABEL.test(s.heading.trim()))
         ? s.heading.trim().slice(0, 80) : null;
       const paragraph = typeof s.paragraph === "string" && s.paragraph.trim()
-        ? s.paragraph.trim().slice(0, 4000) : null;
+        ? (style === "email" ? cleanEmail(out.emailSubject, s.paragraph, 160).text
+          : s.paragraph.trim()).slice(0, 4000) : null;
       const bullets = Array.isArray(s.bullets)
         ? (s.bullets as unknown[])
             .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
-            .map((b) => b.trim().slice(0, 300)).slice(0, 10)
+            .map((b) => stripBullet(b).slice(0, 300))
+            .filter((b) => b.length > 0).slice(0, 10)
         : null;
       return paragraph || (bullets && bullets.length)
-        ? { heading, paragraph, bullets }
+        ? { heading, paragraph, bullets: bullets && bullets.length ? bullets : null }
         : null;
     })
     .filter((s): s is NonNullable<typeof s> => s !== null);
   const decisions = (Array.isArray(out.decisions) ? out.decisions : [])
     .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
-    .map((d) => d.trim().slice(0, 300)).slice(0, 20);
+    .map((d) => stripBullet(d).slice(0, 300))
+    .filter((d) => d.length > 0).slice(0, 20);
   const actionItems = (Array.isArray(out.actionItems) ? out.actionItems : [])
     .filter(isObj)
     .map((a) => {
@@ -639,14 +725,150 @@ async function meetingSummarize(request: Request, deps: HandlerDeps,
     })
     .filter((a): a is NonNullable<typeof a> => a !== null)
     .slice(0, 20);
-  return Response.json({
+  const rawSubject = style === "email" ? cleanEmailSubject(out.emailSubject, 160) : "";
+  return {
     title: typeof out.title === "string" && out.title.trim()
       ? out.title.trim().slice(0, 120) : null,
-    emailSubject: typeof out.emailSubject === "string" && out.emailSubject.trim()
-      ? out.emailSubject.trim().slice(0, 160) : null,
+    emailSubject: rawSubject ? rawSubject.slice(0, 160) : null,
     sections,
     actionItems,
     decisions,
+  };
+}
+
+function streamedSummarySections(text: string, style: string) {
+  const sections: { heading: string | null; paragraph: string | null; bullets: string[] | null }[] = [];
+  let emailSubject: string | undefined;
+  let heading: string | null = null;
+  let paragraph: string[] = [];
+  let bullets: string[] = [];
+  const flush = () => {
+    if (paragraph.length || bullets.length) {
+      sections.push({
+        heading, paragraph: paragraph.join(" ") || null, bullets: bullets.length ? bullets : null,
+      });
+      heading = null;
+    }
+    paragraph = [];
+    bullets = [];
+  };
+  for (const raw of text.split(/\r?\n/u)) {
+    const line = raw.trim();
+    if (!line) { flush(); continue; }
+    if (SUBJECT_LABEL.test(line)) {
+      if (style === "email" && !sections.length && !heading && !paragraph.length && !bullets.length) {
+        emailSubject ??= cleanEmailSubject(line, 160) || undefined;
+      }
+      continue;
+    }
+    if (line.startsWith("## ")) {
+      flush();
+      heading = line.slice(3).trim();
+    } else if (/^[-•*]\s/u.test(line)) {
+      if (paragraph.length) flush();
+      bullets.push(line.slice(2).trim());
+    } else {
+      if (bullets.length) flush();
+      paragraph.push(line);
+    }
+  }
+  flush();
+  return { sections, emailSubject };
+}
+
+async function meetingSummarizeStream(deps: HandlerDeps, message: string, style: string,
+                                      tone: string, length: string, gate: UsageGate | null) {
+  const upstream = await chatCompletionStream(deps.env, deps.fetch, [
+    { role: "system", content: meetingSummaryStreamSystem(style, tone, length) },
+    { role: "user", content: message },
+  ]);
+  const reader = upstream.getReader();
+  const enc = new TextEncoder();
+  let settled = false;
+  const refund = async () => {
+    if (settled) return;
+    settled = true;
+    if (gate) await refundAi(gate);
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown) =>
+        controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      const delim = /(^|\n)<<<META>>>\r?\n/u;
+      const dec = new TextDecoder();
+      let sse = "";
+      let full = "";
+      let emitted = 0;
+      let metaStart = -1;
+      let metaEnd = -1;
+      let end = false;
+      const consume = (line: string) => {
+        if (!line.startsWith("data:")) return;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") { end = true; return; }
+        const payload = JSON.parse(data);
+        if (payload?.error) throw new LLMError("llm_stream_error", "http");
+        const delta = payload?.choices?.[0]?.delta?.content;
+        if (typeof delta === "string") full += delta;
+        if (full.length > 64_000) throw new LLMError("llm_stream_too_long", "invalid_json");
+        if (metaStart >= 0) return;
+        const match = delim.exec(full);
+        if (match) {
+          metaStart = match.index;
+          metaEnd = match.index + match[0].length;
+        }
+        let safeEnd = match ? metaStart : Math.max(0, full.length - "\n<<<META>>>\r".length);
+        const last = full.charCodeAt(safeEnd - 1);
+        if (last >= 0xd800 && last <= 0xdbff) safeEnd--;
+        if (safeEnd > emitted) {
+          send("delta", { t: full.slice(emitted, safeEnd) });
+          emitted = safeEnd;
+        }
+      };
+      try {
+        while (!end && !settled) {
+          const { done, value } = await reader.read();
+          if (settled) return;
+          sse += done ? dec.decode() : dec.decode(value, { stream: true });
+          let nl: number;
+          while (!end && (nl = sse.indexOf("\n")) >= 0) {
+            consume(sse.slice(0, nl));
+            sse = sse.slice(nl + 1);
+          }
+          if (sse.length > 128_000) throw new LLMError("llm_stream_too_long", "invalid_json");
+          if (done) {
+            if (!end && sse.trim()) consume(sse);
+            break;
+          }
+        }
+        const meta: unknown = metaEnd >= 0 ? JSON.parse(full.slice(metaEnd)) : null;
+        const parsed = streamedSummarySections(full.slice(0, Math.max(0, metaStart)), style);
+        const result = isObj(meta) ? summaryResult({
+          ...meta, sections: parsed.sections, emailSubject: parsed.emailSubject ?? meta.emailSubject,
+        }, style) : null;
+        if (!result?.sections.length) throw new LLMError("llm_invalid_summary", "invalid_json");
+        send("done", result);
+        settled = true;
+        controller.close();
+      } catch (e) {
+        if (settled) return;
+        await refund();
+        const code = e instanceof LLMError && e.kind === "http" ? "upstream_error"
+          : e instanceof SyntaxError || e instanceof LLMError ? "invalid_model_output" : "internal_error";
+        try {
+          send("error", { code });
+          controller.close();
+        } catch { /* client already gone */ }
+      } finally {
+        if (!end) await reader.cancel().catch(() => {});
+      }
+    },
+    async cancel() {
+      await Promise.all([reader.cancel().catch(() => {}), refund()]);
+    },
+  });
+  return new Response(stream, {
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
@@ -830,12 +1052,9 @@ function askBody(out: Record<string, unknown> | null,
         .slice(0, 20)
     : undefined;
 
-  const email = isObj(out.email)
-      && typeof out.email.subject === "string" && out.email.subject.trim()
-      && typeof out.email.body === "string" && out.email.body.trim()
-    ? { subject: out.email.subject.trim().slice(0, 160),
-        body: out.email.body.trim().slice(0, 20_000) }
-    : undefined;
+  const draft = isObj(out.email) && typeof out.email.body === "string"
+    ? cleanEmail(out.email.subject, out.email.body, 160) : undefined;
+  const email = draft?.subject && draft.text ? { subject: draft.subject, body: draft.text } : undefined;
 
   return {
     answer: out.answer.trim().slice(0, 4000),
@@ -1068,7 +1287,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export default {
-  fetch(request: Request, env: Env): Promise<Response> {
+  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return createHandler({
       // Wrap: handlers call deps.fetch(...) as a method, and the native
       // fetch throws "Illegal invocation" when called with a bound `this`.
@@ -1076,12 +1295,15 @@ export default {
       counter: new DOUsageCounter(env.USAGE_COUNTER),
       now: () => new Date(),
       env,
+      waitUntil: (task) => ctx.waitUntil(task),
     }).fetch(request);
   },
   /// Daily: drop tombstones older than 30 days, expire Free-plan cloud files.
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     if (env.DB) {
       await purgeTombstones(env, Date.now());
+      await purgeEmailCodes(env, Date.now());
+      await purgeCarriedUsage(env, Date.now());
       await expireFiles(env, Date.now());
     }
   },

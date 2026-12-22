@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 import PalmyCore
 
@@ -18,6 +17,12 @@ struct DeepgramTimeMap {
         let a = anchors.last { $0.sent <= sent } ?? anchors[0]
         return a.meeting + (sent - a.sent)
     }
+
+    func stitchRange(start: Double?, end: Double?) -> ClosedRange<TimeInterval>? {
+        guard let start, let end, start.isFinite, end.isFinite, start <= end,
+              let anchor = anchors.last, start >= anchor.sent else { return nil }
+        return meetingSeconds(for: start)...meetingSeconds(for: end)
+    }
 }
 
 /// One long-lived Deepgram streaming connection for meeting recording:
@@ -29,11 +34,29 @@ struct DeepgramTimeMap {
 /// and keep streaming in the background, so MeetingRecorder drives this
 /// directly. Message/signal handling is dispatched on the main queue.
 final class DeepgramMeetingStream {
+    private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate {
+        let opened: @MainActor () -> Void
+
+        init(opened: @escaping @MainActor () -> Void) { self.opened = opened }
+
+        func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                        didOpenWithProtocol protocol: String?) {
+            DispatchQueue.main.async { self.opened() }
+        }
+
+        func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {}
+    }
+
     struct Parsed {
         let transcript: String
         let isFinal: Bool
         /// Seconds of sent audio where this result begins.
         let start: TimeInterval
+        let speechStart: TimeInterval?
+        let speechEnd: TimeInterval?
+        let speaker: Int?
+        let mixedSpeakers: Bool
     }
 
     /// Called on main for every non-empty transcript result.
@@ -48,21 +71,31 @@ final class DeepgramMeetingStream {
 
     /// Seconds of audio actually sent on this connection — the time axis
     /// Deepgram's `start` fields refer to.
-    private(set) var sentSeconds: TimeInterval = 0
+    private let sentAudio = CloudAudioMeter()
+    var sentSeconds: TimeInterval { sentAudio.seconds }
     private var task: URLSessionWebSocketTask?
-    private var converter: AVAudioConverter?
+    private var handshakeSession: URLSession?
     private var keepAliveTimer: Timer?
     private var pingSentAt: Date?
     private var lastAudioAt = Date()
     /// Waits on the final finals after CloseStream (nil → already cancelled).
-    private var finishContinuation: CheckedContinuation<Void, Never>?
+    private var finishContinuation: CheckedContinuation<Bool, Never>?
     private var finishTimeout: Task<Void, Never>?
+    private var closing = false
     private var finished = false
 
-    func start(accessToken: String, language: MeetingSpeechLanguage) {
-        var req = URLRequest(url: DeepgramEngine.listenURL(languageParameters: language.deepgramParameters))
+    func start(accessToken: String, language: MeetingSpeechLanguage, diarize: Bool = true,
+               onOpen: (@MainActor () -> Void)? = nil) {
+        var req = URLRequest(url: Self.listenURL(language: language, diarize: diarize))
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        let t = URLSession.shared.webSocketTask(with: req)
+        if let onOpen {
+            let delegate = SocketDelegate { [weak self] in
+                guard let self, !self.finished else { return }
+                onOpen()
+            }
+            handshakeSession = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        }
+        let t = (handshakeSession ?? .shared).webSocketTask(with: req)
         task = t
         t.resume()
         receive()
@@ -70,6 +103,11 @@ final class DeepgramMeetingStream {
             self?.checkConnection()
         }
         PerfLog.mark("meeting deepgram started")
+    }
+
+    static func listenURL(language: MeetingSpeechLanguage, diarize: Bool = true) -> URL {
+        let options = diarize ? [URLQueryItem(name: "diarize", value: "true")] : []
+        return DeepgramEngine.listenURL(languageParameters: language.deepgramParameters + options)
     }
 
     private func checkConnection() {
@@ -91,46 +129,14 @@ final class DeepgramMeetingStream {
         }
     }
 
-    func appendAudio(_ buffer: AVAudioPCMBuffer) {
-        guard sending, !finished else { return }
-        if converter?.inputFormat != buffer.format,
-           let format = AVAudioFormat(commonFormat: .pcmFormatInt16,
-                                      sampleRate: 16000, channels: 1, interleaved: true) {
-            converter = AVAudioConverter(from: buffer.format, to: format)
-        }
-        let pcm = convert(buffer)
-        guard !pcm.isEmpty else { return }
+    func appendPCM16(_ pcm: Data) {
+        guard sending, !finished, !pcm.isEmpty, let task else { return }
         lastAudioAt = Date()
-        sentSeconds += Double(pcm.count) / 32000.0 // 16 kHz × 2 B
-        task?.send(.data(pcm)) { [weak self] error in
+        sentAudio.recordPCM16(pcm)
+        task.send(.data(pcm)) { [weak self] error in
             guard error != nil else { return }
-            DispatchQueue.main.async {
-                guard let self, !self.finished else { return }
-                self.onFailure()
-            }
+            DispatchQueue.main.async { self?.fail() }
         }
-    }
-
-    /// Downmix/resample to PCM16 mono 16 kHz (same fix as the engines:
-    /// `.noDataNow`, dynamic capacity).
-    private func convert(_ buffer: AVAudioPCMBuffer) -> Data {
-        guard let converter else { return Data() }
-        let cap = AVAudioFrameCount(
-            ceil(Double(buffer.frameLength) * 16000.0
-                 / buffer.format.sampleRate)) + 128
-        guard let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat,
-                                         frameCapacity: cap) else { return Data() }
-        var error: NSError?
-        var consumed = false
-        converter.convert(to: out, error: &error) { _, status in
-            if consumed { status.pointee = .noDataNow; return nil }
-            consumed = true
-            status.pointee = .haveData
-            return buffer
-        }
-        guard error == nil, out.frameLength > 0,
-              let data = out.int16ChannelData else { return Data() }
-        return Data(bytes: data[0], count: Int(out.frameLength) * 2)
     }
 
     private func receive() {
@@ -144,14 +150,14 @@ final class DeepgramMeetingStream {
                         DispatchQueue.main.async { self.onSpeechStarted() }
                     } else if msg["type"] as? String == "Results" {
                         let parsed = Self.parse(msg)
-                        let isFinal = msg["is_final"] as? Bool == true
                         DispatchQueue.main.async {
                             if let parsed { self.onResult(parsed) }
                             if DeepgramEngine.endsUtterance(msg) { self.onUtteranceEnded() }
-                            if isFinal {
-                                self.finishContinuation?.resume()
-                                self.finishContinuation = nil
-                            }
+                        }
+                    } else if msg["type"] as? String == "Metadata" {
+                        let duration = msg["duration"] as? Double
+                        DispatchQueue.main.async {
+                            self.completeDrain(Self.hasAudioCoverage(duration, sent: self.sentSeconds))
                         }
                     } else if DeepgramEngine.endsUtterance(msg) {
                         DispatchQueue.main.async { self.onUtteranceEnded() }
@@ -166,11 +172,7 @@ final class DeepgramMeetingStream {
                 PerfLog.mark("meeting deepgram socket failed "
                              + "\((error as NSError).code) \(error.localizedDescription) "
                              + "closeCode=\(self.task?.closeCode.rawValue ?? -1) \(reason)")
-                DispatchQueue.main.async {
-                    self.finishContinuation?.resume()
-                    self.finishContinuation = nil
-                    if !self.finished { self.onFailure() }
-                }
+                DispatchQueue.main.async { self.fail() }
             }
         }
     }
@@ -182,33 +184,54 @@ final class DeepgramMeetingStream {
         let transcript = (alt?["transcript"] as? String ?? "")
             .trimmingCharacters(in: .whitespaces)
         guard !transcript.isEmpty else { return nil }
+        let words = (alt?["words"] as? [[String: Any]]) ?? []
+        let labels = words.compactMap { $0["speaker"] as? Int }
+        let speakers = Set(labels)
         return Parsed(transcript: transcript,
                       isFinal: (msg["is_final"] as? Bool) == true,
                       start: (msg["start"] as? Double)
-                          ?? (msg["start"] as? NSNumber)?.doubleValue ?? 0)
+                          ?? (msg["start"] as? NSNumber)?.doubleValue ?? 0,
+                      speechStart: words.first?["start"] as? Double,
+                      speechEnd: words.last?["end"] as? Double,
+                      speaker: labels.count == words.count && speakers.count == 1 ? labels.first : nil,
+                      mixedSpeakers: speakers.count > 1)
     }
 
-    /// Kick the graceful close from a sync context (stop()); the async
-    /// `finish()` then waits for the trailing finals.
-    func sendClose() {
+    static func hasAudioCoverage(_ duration: Double?, sent: Double) -> Bool {
+        guard let duration, duration.isFinite, duration > 0 else { return false }
+        return sent > 0 && duration + 0.25 >= sent
+    }
+
+    private func completeDrain(_ complete: Bool) {
+        let waiting = finishContinuation
+        finishContinuation = nil
+        waiting?.resume(returning: complete)
+    }
+
+    private func fail() {
         guard !finished else { return }
-        task?.send(.string(#"{"type":"CloseStream"}"#)) { _ in }
+        if closing { completeDrain(false) }
+        else { onFailure() }
     }
 
-    /// CloseStream, wait up to `seconds` for one more final, then tear down.
+    /// Metadata follows the last final result, not necessarily the first one received after CloseStream.
     @MainActor
-    func finish(seconds: TimeInterval = 2) async {
-        guard !finished else { return }
-        await withCheckedContinuation { continuation in
+    func finish(seconds: TimeInterval = 2) async -> Bool {
+        guard !finished, let task else { return false }
+        closing = true
+        keepAliveTimer?.invalidate()
+        let complete = await withCheckedContinuation { continuation in
             finishContinuation = continuation
             finishTimeout = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(seconds))
-                self?.finishContinuation?.resume()
-                self?.finishContinuation = nil
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                self?.completeDrain(false)
             }
-            sendClose()
+            task.send(.string(#"{"type":"CloseStream"}"#)) { [weak self] error in
+                if error != nil { DispatchQueue.main.async { self?.fail() } }
+            }
         }
         tearDown()
+        return complete
     }
 
     /// Immediate teardown — used when failing over to the deferred writer.
@@ -221,11 +244,12 @@ final class DeepgramMeetingStream {
 
     private func tearDown() {
         finished = true
-        finishContinuation?.resume(); finishContinuation = nil
+        completeDrain(false)
         finishTimeout?.cancel(); finishTimeout = nil
-        converter = nil
         keepAliveTimer?.invalidate(); keepAliveTimer = nil
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
+        handshakeSession?.invalidateAndCancel()
+        handshakeSession = nil
     }
 }

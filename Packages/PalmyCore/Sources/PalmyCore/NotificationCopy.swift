@@ -58,14 +58,16 @@ public enum NotificationCopy {
                                now: Date, locale: Locale,
                                calendar: Calendar = .current) -> NotificationPayload {
         let vi = locale.identifier.hasPrefix("vi")
-        let cal = calendar
+        var cal = calendar
+        if let zone = TimeZone(identifier: r.timeZoneId) { cal.timeZone = zone }
         if let sub = context.subscription {
             return renewal(r, sub: sub, now: now, vi: vi, cal: cal,
                            loc: locale, thumb: context.thumbURL)
         }
-        if let item = context.item, item.kind == .bill {
+        if let item = context.item, item.kind == .bill, r.anchorFieldKey == "dueDate",
+           let due = context.fields.first(where: { $0.key == "dueDate" }).flatMap({ dateFromField($0.value, cal: cal) }) {
             return bill(r, item: item, fields: context.fields, now: now, vi: vi,
-                        cal: cal, loc: locale, thumb: context.thumbURL)
+                        cal: cal, loc: locale, due: due, thumb: context.thumbURL)
         }
         // Plain reminder: title is the thing; body gives context — the linked
         // note's first line, else its title, else when it fires.
@@ -90,10 +92,7 @@ public enum NotificationCopy {
 
     private static func bill(_ r: Reminder, item: Item, fields: [ExtractedField],
                              now: Date, vi: Bool, cal: Calendar,
-                             loc: Locale, thumb: URL?) -> NotificationPayload {
-        let due = fields.first { $0.key == "dueDate" }
-            .flatMap { dateFromField($0.value, cal: cal) }
-            ?? r.fireAt ?? now
+                             loc: Locale, due: Date, thumb: URL?) -> NotificationPayload {
         let days = daysUntil(due, now: now, cal: cal)
         let thing = item.title
         let title: String
@@ -109,13 +108,13 @@ public enum NotificationCopy {
         }
         var facts: [String] = []
         if let amount = fields.first(where: { $0.key == "amount" })?.value,
-           let d = Decimal(string: amount.replacingOccurrences(of: " ", with: "")),
+           let d = ValueParsers.money(amount),
            let cur = fields.first(where: { $0.key == "currency" })?.value {
             facts.append(d.formatted(.currency(code: cur)
                 .precision(.fractionLength(0...2)).locale(loc)))
         }
         // Bill due dates are calendar days — never show a midnight time.
-        let dueDay = due.formatted(.dateTime.day().month(.abbreviated).locale(loc))
+        let dueDay = dayLabel(due, cal: cal, locale: loc)
         facts.append(vi ? "Hạn \(dueDay)" : "Due \(dueDay)")
         let vendor = fields.first(where: { $0.key == "vendor" })?.value ?? ""
         return NotificationPayload(
@@ -137,7 +136,9 @@ public enum NotificationCopy {
         // fires next, otherwise the renewal date.
         let isTrial: Bool
         let event: Date
-        if let trial = sub.trialEndsAt, trial > now && trial <= sub.nextRenewal {
+        if let trial = sub.trialEndsAt,
+           r.notificationId?.hasSuffix(":trial") == true
+                || (r.notificationId == nil && trial > now && trial <= sub.nextRenewal) {
             isTrial = true; event = trial
         } else {
             isTrial = false; event = sub.nextRenewal
@@ -180,7 +181,7 @@ public enum NotificationCopy {
             case .month, .custom: vi ? "hàng tháng" : "monthly"
             case .year: vi ? "hàng năm" : "yearly"
             }
-            let date = event.formatted(.dateTime.day().month(.abbreviated).locale(loc))
+            let date = dayLabel(event, cal: cal, locale: loc)
             body = "\(amount.formatted(.currency(code: sub.currency).precision(.fractionLength(0...2)).locale(loc))) · \(cycle) · \(date)"
         }
         return NotificationPayload(
@@ -207,8 +208,12 @@ public enum NotificationCopy {
 
     private static func dateFromField(_ value: String, cal: Calendar) -> Date? {
         let f = DateFormatter()
-        f.calendar = cal; f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = cal; f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = cal.timeZone
         f.dateFormat = "yyyy-MM-dd"
         return f.date(from: String(value.prefix(10)))
+    }
+
+    private static func dayLabel(_ date: Date, cal: Calendar, locale: Locale) -> String {
+        date.formatted(Date.FormatStyle(locale: locale, calendar: cal, timeZone: cal.timeZone).day().month(.abbreviated))
     }
 }

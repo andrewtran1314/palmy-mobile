@@ -64,8 +64,17 @@ final class ItemDetailViewModel {
         })
     }
 
+    var usesNoteLayout: Bool { item.usesNoteLayout(hasAttachments: !attachments.isEmpty) }
+    var displayKind: ItemKind { usesNoteLayout ? .note : item.kind }
+
+    var effectiveFields: [ExtractedField] {
+        fields.filter {
+            $0.origin == .user || DocumentFieldPolicy.allowsAutomaticField($0.key, type: $0.valueType, kind: displayKind)
+        }
+    }
+
     var fieldRows: [(field: ExtractedField, needsCheck: Bool)] {
-        fields.map { ($0, $0.confidence < Self.reviewThreshold) }
+        effectiveFields.map { ($0, $0.confidence < Self.reviewThreshold) }
     }
 
     /// Keys the app writes for its own bookkeeping — never rendered as rows.
@@ -76,7 +85,7 @@ final class ItemDetailViewModel {
     /// Prefix-based rule: generated blobs ("summary.default", "summary.todo"…)
     /// are data caches, not display fields.
     static func isInternalKey(_ key: String) -> Bool {
-        key.hasPrefix("summary.") || internalKeys.contains(key)
+        key.hasPrefix("summary.") || internalKeys.contains(key) || PhotoLocation.isLocationKey(key)
     }
 
     /// Rows shown in the card — the amount and vendor already appear in the header.
@@ -87,19 +96,48 @@ final class ItemDetailViewModel {
         }
     }
 
-    /// Body inside the Content card: the AI summary (overview + bullets) for
-    /// scanned/file/long items, the cleaned text for short notes. Falls back
-    /// to rawText before extraction has run. userEdited items carry their own
-    /// body in summary, so they show the user's text unchanged.
+    var photoLocations: [PhotoLocation] {
+        var locations: [PhotoLocation] = []
+        for location in fields.compactMap(PhotoLocation.init(field:)) where !locations.contains(location) {
+            locations.append(location)
+        }
+        return locations
+    }
+
+    /// Notes are read and edited from the saved text, not an AI rewrite.
     var bodyText: String? {
-        let text = item.summary.isEmpty ? item.rawText : item.summary
+        let text = usesNoteLayout || item.summary.isEmpty ? item.rawText : item.summary
         return text.isEmpty ? nil : text
+    }
+
+    var noteReadingText: String? {
+        guard let body = bodyText else { return nil }
+        let text = body.replacingOccurrences(of: "\r\n", with: "\n")
+        guard let gap = text.range(of: "\n\n"),
+              text[..<gap.lowerBound] == displayTitle else { return body }
+        let remainder = text[gap.upperBound...].trimmingCharacters(in: .newlines)
+        return remainder.isEmpty ? body : remainder
+    }
+
+    var noteSummary: String? {
+        guard usesNoteLayout, fields.value("userEdited") != nil else { return nil }
+        let value = item.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty || value == item.rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            ? nil : value
+    }
+
+    var displayTitle: String {
+        if usesNoteLayout && item.kind != .note && fields.value("userEdited") == nil {
+            return NoteFormatter.noteTitle(from: item.rawText)
+        }
+        return usesNoteLayout ? item.title : NoteFormatter.title(item.title)
     }
 
     /// The original OCR/PDF/transcript text behind "Full text" — only when it
     /// differs meaningfully from what's shown. Tidied notes already expose
     /// their draft through the "Show original" field.
     var fullText: String? {
+        guard !usesNoteLayout else { return nil }
         let raw = item.rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let shown = (bodyText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty, raw != shown else { return nil }
@@ -109,10 +147,6 @@ final class ItemDetailViewModel {
               || item.source == .camera || item.source == .photo
               || item.source == .share || item.source == .email else { return nil }
         return raw
-    }
-
-    private var hasMoneyOrDateFields: Bool {
-        fields.contains { $0.key == "amount" || Self.dateKeys.contains($0.key) }
     }
 
     /// Voice takes store their length as a `durationSeconds` field — "0:18".
@@ -131,11 +165,11 @@ final class ItemDetailViewModel {
         return v
     }
 
-    var amount: String? { fields.value("amount")?.value }
+    var amount: String? { effectiveFields.value("amount")?.value }
 
     /// The extractor's recurring-charge hint, stored as "cycle|vendor|amount|cur".
     var recurringHint: RecurringInfo? {
-        guard let raw = fields.value("recurring")?.value else { return nil }
+        guard DocumentFieldPolicy.isFinancial(displayKind), let raw = fields.value("recurring")?.value else { return nil }
         let p = raw.split(separator: "|").map(String.init)
         guard p.count == 4 else { return nil }
         return RecurringInfo(cycle: p[0], vendor: p[1], amount: p[2], currency: p[3])
@@ -147,10 +181,10 @@ final class ItemDetailViewModel {
         let hint = recurringHint
         let cycle: SubscriptionCycle =
             hint?.cycle == "week" ? .week : hint?.cycle == "year" ? .year : .month
-        let amount = hint?.amount ?? fields.value("amount")?.value ?? ""
-        let currency = hint?.currency ?? fields.value("currency")?.value
+        let amount = hint?.amount ?? effectiveFields.value("amount")?.value ?? ""
+        let currency = hint?.currency ?? effectiveFields.value("currency")?.value
             ?? (Locale.current.currency?.identifier ?? "USD")
-        let name = hint?.vendor ?? fields.value("vendor")?.value ?? item.title
+        let name = hint?.vendor ?? effectiveFields.value("vendor")?.value ?? item.title
         return Subscription(id: UUID(), createdAt: now(), updatedAt: now(),
                             deletedAt: nil, deviceId: item.deviceId, name: name,
                             amount: amount, currency: currency, cycle: cycle,
@@ -163,16 +197,16 @@ final class ItemDetailViewModel {
     /// Keys that carry the item's effective date.
     static let dateKeys = ["dueDate", "issuedAt", "flightAt"]
 
-    var hasDateField: Bool { fields.contains { Self.dateKeys.contains($0.key) } }
+    var hasDateField: Bool { effectiveFields.contains { Self.dateKeys.contains($0.key) } }
 
-    var hasDueDate: Bool { fields.contains { $0.key == "dueDate" } }
+    var hasDueDate: Bool { effectiveFields.contains { $0.key == "dueDate" } }
 
     /// User-added date field; for dueDate also plants the suggested reminder.
     func addDateField(key: String, date: Date, calendar: Calendar = .current) async throws {
         let iso = DateFormatter()
         iso.locale = Locale(identifier: "en_US_POSIX")
         iso.dateFormat = "yyyy-MM-dd"
-        var f = fields
+        var f = fields.filter { $0.key != key }
         f.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
                                 deviceId: item.deviceId, itemId: item.id, key: key,
                                 value: iso.string(from: date), valueType: .date,
@@ -180,17 +214,29 @@ final class ItemDetailViewModel {
         try repo.setFields(itemId: item.id, f)
         if key == "dueDate" {
             let newSuggestions = ReminderPlanner.suggestions(
-                item: item, fields: f, now: now(), timeZone: calendar.timeZone)
+                item: item, fields: f.filter { $0.origin == .user }, now: now(), timeZone: calendar.timeZone)
             try await db.queue.write { d in
                 for var s in newSuggestions where s.anchorFieldKey == "dueDate" {
-                    try s.insert(d)
+                    if var existing = try Reminder.filter(Column("itemId") == item.id
+                        && Column("anchorFieldKey") == "dueDate" && Column("state") == ReminderState.suggested.rawValue
+                        && Column("deletedAt") == nil).fetchOne(d) {
+                        existing.fireAt = s.fireAt
+                        existing.updatedAt = now()
+                        try existing.update(d)
+                    } else { try s.insert(d) }
                 }
             }
         }
     }
 
-    var suggestedReminder: Reminder? { reminders.first { $0.state == .suggested } }
-    var scheduledReminder: Reminder? { reminders.first { $0.state == .scheduled } }
+    var suggestedReminder: Reminder? {
+        reminders.first { ReminderPlanner.canOffer($0, item: item, fields: effectiveFields, now: now()) }
+    }
+    var scheduledReminder: Reminder? { reminders.first { ($0.state == .scheduled || $0.state == .fired) && $0.anchorFieldKey?.hasPrefix("sub:") != true } }
+
+    var suggestedFireDate: Date? {
+        suggestedReminder.flatMap { ReminderPlanner.resolveFireDate($0, fields: effectiveFields) }
+    }
 
     /// Image page attachments, ordered for the strip/viewer.
     var pageAttachments: [Attachment] {
@@ -273,20 +319,13 @@ final class ItemDetailViewModel {
     }
 
     func markPaid() async throws {
-        let iso = DateFormatter()
-        iso.locale = Locale(identifier: "en_US_POSIX")
-        iso.dateFormat = "yyyy-MM-dd"
-        var f = fields
-        f.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
-                                deviceId: item.deviceId, itemId: item.id, key: "paidAt",
-                                value: iso.string(from: now()), valueType: .date,
-                                confidence: 1, origin: .user))
-        try repo.setFields(itemId: item.id, f)
+        try repo.markBillPaid(id: item.id, now: now())
     }
 
     func confirmSuggestedReminder(fireAt: Date) async throws {
-        guard var r = suggestedReminder else { return }
+        guard fireAt > now(), let suggested = suggestedReminder else { return }
         try await db.queue.write { d in
+            guard var r = try Reminder.fetchOne(d, key: suggested.id), r.deletedAt == nil, r.state == .suggested else { return }
             r.state = .scheduled
             r.fireAt = fireAt
             r.updatedAt = now()
@@ -297,14 +336,17 @@ final class ItemDetailViewModel {
     /// "Remind me": schedule the suggested reminder, move the scheduled one,
     /// or create a fresh user reminder linked to this item.
     func setReminder(fireAt: Date, timeZone: TimeZone = .current) async throws {
-        if suggestedReminder != nil {
-            try await confirmSuggestedReminder(fireAt: fireAt)
-            return
-        }
+        guard fireAt > now() else { throw ReminderEditError.invalid }
         if var r = scheduledReminder {
             r.fireAt = fireAt
+            r.state = .scheduled
+            r.timeZoneId = timeZone.identifier
             r.updatedAt = now()
             try await db.queue.write { d in try r.update(d) }
+            return
+        }
+        if suggestedReminder != nil {
+            try await confirmSuggestedReminder(fireAt: fireAt)
             return
         }
         let r = Reminder(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
@@ -337,13 +379,19 @@ final class ItemDetailViewModel {
 
     /// Save the editor sheet: title + body become the item's content, and the
     /// `userEdited` flag stops the AI queue from overwriting them.
-    func saveEditedContent(title: String, body: String) async throws {
-        var patched = item
-        patched.title = NoteFormatter.title(title)
+    func saveEditedContent(title: String, body: String, noteSummary: String? = nil) async throws {
+        guard var patched = try await repo.item(id: item.id) else { return }
+        if noteSummary != nil {
+            patched.kind = .note
+            patched.status = .ready
+        }
+        patched.title = noteSummary != nil ? title.trimmingCharacters(in: .whitespacesAndNewlines)
+            : NoteFormatter.title(title)
+        if patched.title.isEmpty { patched.title = NoteFormatter.noteTitle(from: body) }
         patched.rawText = body
-        patched.summary = body
+        patched.summary = noteSummary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? body
         patched.updatedAt = now()
-        var f = fields.filter { $0.key != "userEdited" }
+        var f = try repo.fields(itemId: item.id).filter { $0.key != "userEdited" }
         f.append(ExtractedField(id: UUID(), createdAt: now(), updatedAt: now(),
                                 deletedAt: nil, deviceId: item.deviceId,
                                 itemId: item.id, key: "userEdited", value: "1",

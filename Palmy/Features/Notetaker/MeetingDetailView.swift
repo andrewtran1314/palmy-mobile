@@ -1,5 +1,4 @@
 import GRDB
-import MessageUI
 import NaturalLanguage
 import PalmyCore
 import SwiftUI
@@ -14,10 +13,13 @@ struct MeetingDetailView: View {
     let onDeleted: () -> Void
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var item: Item?
     @State private var notes = MeetingNotes(fields: [])
     @State private var doneActions: Set<Int> = []
+    @State private var showSummaryChecklist = false
     @State private var tab: MeetingTab = .transcript
     @State private var pagerGeneration = 0
     @State private var highlightedLine: Int?
@@ -38,16 +40,44 @@ struct MeetingDetailView: View {
     @State private var tone = "neutral"
     @State private var length = "short"
     @State private var styled: MeetingSummaryResult?
-    @State private var generating = false
+    @State private var summaryRequest: SummaryRequest?
+    @State private var failedSummaryRequest: SummaryRequest?
+    @State private var summaryFailure: SummaryFailure?
+    @State private var draftSummaryText = ""
+    @State private var queuedSummaryText = ""
+    @State private var revealSummaryTask: Task<Void, Never>?
+    @State private var editSummaryFormat = false
+    private struct SummaryRequest: Identifiable {
+        let id = UUID()
+        let style: String
+        let tone: String
+        let length: String
+        let customFormat: String?
+    }
+    private enum SummaryFailure { case offline, interrupted }
+    private var generating: Bool { summaryRequest != nil }
+    private var canFormatSummary: Bool {
+        !(item?.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            && !transcriptionPending && !retranscribing && !summaryQuotaPaused
+    }
     @State private var quotaPaused = false
+    @State private var showPlans = false
+    @State private var titleEdit: TitleEdit?
+    private struct TitleEdit: Identifiable {
+        let id = UUID()
+        let title: String
+    }
     @State private var copiedToast = false
     @State private var showMail = false
+    @State private var emailOverride: EmailDraft?
+    @State private var emailTone: EmailTone?
+    @State private var requestedEmailTone: EmailTone?
     @State private var askVM: MeetingAskViewModel?
     /// Non-nil presents the answer sheet (.sheet(item:) — never a blank).
     @State private var presentedAskVM: MeetingAskViewModel?
-    @State private var askMail: AskMailDraft?
-    @State private var jobError: String?
-    @State private var jobFailed = false
+    @State private var summaryJob: AIJob?
+    private var summaryQuotaPaused: Bool { summaryJob?.isAIQuotaPaused == true }
+    private var jobFailed: Bool { summaryJob?.state == .failed }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -108,6 +138,8 @@ struct MeetingDetailView: View {
                     Button { sendEmail() } label: {
                         Label("Send as email", systemImage: "envelope")
                     }
+                    .disabled(summaryEmail?.body.isEmpty != false)
+                    .accessibilityIdentifier("meetingSummaryEmail")
                     Divider()
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete", systemImage: "trash")
@@ -119,14 +151,16 @@ struct MeetingDetailView: View {
             let observation = ValueObservation.tracking { db in
                 (try Item.fetchOne(db, key: itemId),
                  try ExtractedField.filter(Column("itemId") == itemId && Column("deletedAt") == nil)
-                     .fetchAll(db))
+                     .fetchAll(db),
+                 try AIJob.summaryJobs.filter(Column("itemId") == itemId).fetchOne(db))
             }
             do {
-                for try await (updatedItem, fields) in observation.values(in: env.db.queue) {
+                for try await (updatedItem, fields, job) in observation.values(in: env.db.queue) {
                     item = updatedItem
                     observedFields = fields
                     notes = MeetingNotes(fields: fields)
-                    styled = cachedSummary(style)
+                    if !generating { styled = cachedSummary(style) }
+                    summaryJob = job
                 }
             } catch {}
         }
@@ -137,13 +171,38 @@ struct MeetingDetailView: View {
                 tab = .transcript
                 highlightedLine = lineIndex(for: focusSeconds)
             } else {
-                // Granola-style landing: summary when ready, transcript
-                // while it's still baking.
-                tab = (styled != nil || !summaryLines.isEmpty)
+                tab = (summaryQuotaPaused || showsSummarySkeleton || styled != nil || !summaryLines.isEmpty)
                     ? .summary : .transcript
             }
         }
-        .onDisappear { saveNotesNow() }
+        .task(id: summaryRequest?.id) {
+            if let request = summaryRequest { await generateSummary(request) }
+        }
+        .onDisappear {
+            saveNotesNow()
+            clearSummaryStream()
+            summaryRequest = nil
+        }
+        .navigationDestination(isPresented: $showPlans) {
+            PaywallView(onBack: { showPlans = false })
+        }
+        .sheet(item: $titleEdit) { edit in
+            MeetingTitleEditor(title: edit.title) { value in
+                try env.repo.renameMeeting(id: itemId, title: value, now: env.now())
+                item = try env.repo.item(id: itemId)
+            }
+        }
+        .sheet(isPresented: $editSummaryFormat) {
+            CustomSummaryEditor(format: fieldsValue("summary.customFormat")
+                                ?? AppPrefs.customSummaryFormat(for: env.storeAccountId)) { format in
+                AppPrefs.saveCustomSummaryFormat(format, for: env.storeAccountId)
+                if format == fieldsValue("summary.customFormat"), let cached = cachedSummary("custom") {
+                    applyCachedSummary(cached, style: "custom")
+                } else {
+                    beginSummary(style: "custom", customFormat: format)
+                }
+            }
+        }
         .sheet(item: $notesRefinement) { request in
             MeetingNotesRefinementSheet(request: request) { replacement in
                 guard notesDraft == request.text else { return }
@@ -163,11 +222,13 @@ struct MeetingDetailView: View {
                 Task { await env.rescheduleNotifications() }
             }
         }
-        .sheet(isPresented: $showMail) {
-            if let item {
-                MailComposer(subject: styled?.emailSubject ?? item.title,
-                             body: emailBody()) { showMail = false }
-                    .ignoresSafeArea()
+        .sheet(isPresented: $showMail, onDismiss: { requestedEmailTone = nil }) {
+            if let draft = summaryEmail {
+                EmailDraftSheet(draft: draft, tone: emailTone ?? EmailTone(rawValue: tone) ?? .neutral,
+                                selectedTone: requestedEmailTone, asHTML: true) { draft, tone in
+                    emailOverride = draft
+                    emailTone = tone
+                }
             }
         }
         // Closing the sheet ends the conversation — nothing kept in memory.
@@ -176,15 +237,10 @@ struct MeetingDetailView: View {
                             onCitation: openCitation,
                             onSave: { round in saveAnswer(round) },
                             onRemind: { remindMe($0) },
-                            onEmail: { askMail = AskMailDraft(subject: $0.subject, body: $0.body) },
                             onUpgrade: {
                                 NotificationCenter.default.post(
                                     name: .palmyOpenPaywall, object: nil)
                             })
-        }
-        .sheet(item: $askMail) { mail in
-            MailComposer(subject: mail.subject, body: mail.body) { askMail = nil }
-                .ignoresSafeArea()
         }
         .alert("Delete this meeting?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
@@ -209,9 +265,7 @@ struct MeetingDetailView: View {
             Text("Your transcript hasn't changed. Check your connection and try again.")
         }
         .alert("Weekly AI limit reached", isPresented: $quotaPaused) {
-            Button("Upgrade to Pro") {
-                NotificationCenter.default.post(name: .palmyOpenPaywall, object: nil)
-            }
+            Button("Upgrade to Pro") { showPlans = true }
             Button("Later", role: .cancel) {}
         } message: {
             Text("Summaries resume Monday, or go unlimited with Pro.")
@@ -219,10 +273,28 @@ struct MeetingDetailView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item?.title.isEmpty == false ? item!.title : String(localized: "Meeting"))
-                .font(PalmyFont.title)
-                .foregroundStyle(PalmyTheme.fg)
+        let title = item?.title.isEmpty == false ? item!.title : String(localized: "Meeting")
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                titleEdit = TitleEdit(title: title)
+            } label: {
+                HStack(spacing: PalmyTheme.Spacing.sm) {
+                    Text(title)
+                        .font(PalmyFont.title)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "pencil")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(item == nil)
+            .accessibilityHint("Edit meeting title")
+            .accessibilityIdentifier("meetingEditTitle")
             Text(metaLine)
                 .font(PalmyFont.footnote)
                 .foregroundStyle(PalmyTheme.fgMuted)
@@ -248,41 +320,119 @@ struct MeetingDetailView: View {
 
     // MARK: Summary (styled)
 
+    private var showsSummarySkeleton: Bool {
+        guard styled == nil, !transcriptionPending, !retranscribing,
+              item?.status != .failed, !jobFailed,
+              !summaryQuotaPaused else { return false }
+        let pending = item?.status == .captured || item?.status == .processing
+        return (!generating && pending && summaryLines.isEmpty && !(item?.rawText.isEmpty ?? true))
+    }
+
+    private var summarySkeleton: some View {
+        let widths: [CGFloat] = [0.46, 1, 0.72, 0.79]
+        return GeometryReader { geometry in
+            VStack(alignment: .leading, spacing: 11) {
+                ForEach(0..<12) { row in
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(PalmyTheme.border.opacity(0.62))
+                        .frame(width: geometry.size.width * widths[row % widths.count], height: 9)
+                }
+            }
+        }
+        .frame(height: 229)
+        .accessibilityHidden(true)
+    }
+
     private var summarySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Summary")
-                    .font(PalmyFont.caption)
+                    .font(PalmyFont.footnote.weight(.semibold))
                     .foregroundStyle(PalmyTheme.fgMuted)
                 if generating {
-                    ProgressView().controlSize(.mini)
+                    Group {
+                        if reduceMotion {
+                            Image(systemName: "circle.dotted").font(.footnote)
+                        } else {
+                            ProgressView().controlSize(.mini)
+                        }
+                    }
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .accessibilityLabel("Writing summary…")
                 }
                 Spacer()
                 stylePicker
                 optionsMenu
             }
-            if let s = styled {
-                styledBody(s)
-            } else if generating {
-                // Skeleton while the first styled version is on the wire.
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(0..<3, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(PalmyTheme.surface)
-                            .frame(height: 14)
-                            .frame(maxWidth: i == 2 ? 180 : .infinity)
-                    }
+            if !generating, summaryFailure == nil, canFormatSummary, let preferredStyle {
+                Button { selectStyle(preferredStyle) } label: {
+                    Text("Use \(styleName(preferredStyle))")
+                        .font(PalmyFont.footnote.weight(.semibold))
+                        .frame(minHeight: 44, alignment: .leading)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("preferredMeetingSummary")
+            }
+            if let request = summaryRequest {
+                let preview = MeetingSummaryPreview.render(draftSummaryText, email: request.style == "email")
+                if preview.emailSubject != nil || !preview.sections.isEmpty {
+                    styledBody(preview)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("streamingMeetingSummary")
+                } else {
+                    summarySkeleton
+                }
+            } else if style == "email", let emailOverride {
+                Text(emailOverride.shareText)
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fg)
+            } else if let s = styled {
+                styledBody(s)
             } else if !summaryLines.isEmpty {
                 ForEach(summaryLines, id: \.self) { line in
-                    Text(line.hasPrefix("- ") ? String(line.dropFirst(2)) : line)
-                        .font(PalmyFont.body)
-                        .foregroundStyle(PalmyTheme.fg)
+                    if line.hasPrefix("- ") {
+                        summaryBulletRow(String(line.dropFirst(2)))
+                    } else {
+                        Text(line)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                    }
                 }
             } else {
                 emptySummaryState
             }
+            if style == "email", !generating, summaryEmail?.body.isEmpty == false {
+                Button("Send as email", action: sendEmail)
+                    .font(PalmyFont.body.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("meetingRecapEmail")
+            }
+            if !generating, let failure = summaryFailure {
+                HStack {
+                    Text(failure == .offline ? "Connect to update the summary." : "Couldn’t finish this summary.")
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    Spacer(minLength: 8)
+                    Button("Try again") {
+                        guard let request = failedSummaryRequest else { return }
+                        summaryFailure = nil
+                        summaryRequest = request
+                    }
+                    .font(PalmyFont.footnote.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                    .frame(minHeight: 44)
+                }
+                .padding(.horizontal, 12)
+                .palmyCard()
+            }
         }
+    }
+
+    private var preferredStyle: String? {
+        let preferred = fieldsValue("summary.style") ?? AppPrefs.summaryStyle
+        guard preferred != "default", preferred != style,
+              SettingsView.summaryStyles.contains(where: { $0.0 == preferred }) else { return nil }
+        return preferred
     }
 
     /// No summary yet — honest state instead of an empty section: failed
@@ -313,7 +463,7 @@ struct MeetingDetailView: View {
     @ViewBuilder
     private var emptySummaryState: some View {
         if transcriptionPending {
-            Text(env.isOnline && !env.meetingConnectionConstrained && !env.meetingsForcedOffline
+            Text(env.canRunDeferredTranscription
                  ? String(localized: "Transcribing…")
                  : String(localized: "Transcribing when you're back online…"))
                 .font(PalmyFont.footnote)
@@ -325,7 +475,6 @@ struct MeetingDetailView: View {
                     .foregroundStyle(PalmyTheme.fgMuted)
                 Button("Retry") {
                     Task {
-                        jobFailed = false; jobError = nil
                         try? await env.queue.enqueueExtract(itemId: itemId)
                         await env.queue.drain()
                         load()
@@ -336,10 +485,6 @@ struct MeetingDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("summaryRetry")
             }
-        } else if jobError?.hasPrefix("quotaExceeded") == true {
-            Text("Waiting for your weekly AI quota")
-                .font(PalmyFont.footnote)
-                .foregroundStyle(PalmyTheme.fgMuted)
         } else if item != nil, !(item?.rawText.isEmpty ?? true) {
             Text("Palmy is reading this…")
                 .font(PalmyFont.footnote)
@@ -357,27 +502,57 @@ struct MeetingDetailView: View {
                     else { Text(label) }
                 }
             }
+            Divider()
+            let hasCustomSummary = cachedSummary("custom") != nil
+            Button {
+                if style != "custom" || !hasCustomSummary { selectStyle("custom") }
+            } label: {
+                Label(hasCustomSummary ? "Custom format" : "Custom…",
+                      systemImage: style == "custom" && hasCustomSummary ? "checkmark" : "slider.horizontal.3")
+            }
+            .accessibilityIdentifier("customMeetingSummaryStyle")
+            if hasCustomSummary {
+                Button {
+                    editSummaryFormat = true
+                } label: {
+                    Label("Edit custom format…", systemImage: "pencil")
+                }
+            }
         } label: {
-            Text(styleName(style))
-                .font(PalmyFont.caption.weight(.semibold))
-                .foregroundStyle(PalmyTheme.accent)
+            HStack(spacing: 6) {
+                Text(styleName(summaryRequest?.style ?? style))
+                    .font(PalmyFont.footnote.weight(.semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(PalmyTheme.fg)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(PalmyTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
         }
+        .disabled(generating || !canFormatSummary)
         .accessibilityIdentifier("summaryStylePicker")
     }
 
     private var optionsMenu: some View {
         Menu {
-            Menu(String(localized: "Tone · \(toneName(tone))")) {
-                ForEach(["neutral", "formal", "friendly"], id: \.self) { t in
-                    Button(toneName(t)) {
-                        if t != tone { tone = t; regenerate() }
+            Menu(String(localized: "Tone · \(style == "email" ? (emailTone?.label ?? toneName(tone)) : toneName(tone))")) {
+                ForEach(EmailTone.allCases) { t in
+                    Button(t.label) {
+                        if style == "email", summaryEmail?.body.isEmpty == false {
+                            requestedEmailTone = t
+                            sendEmail()
+                        } else if t.rawValue != tone {
+                            beginSummary(style: style, tone: t.rawValue)
+                        }
                     }
                 }
             }
             Menu(String(localized: "Length · \(lengthName(length))")) {
                 ForEach(["short", "detailed"], id: \.self) { l in
                     Button(lengthName(l)) {
-                        if l != length { length = l; regenerate() }
+                        if l != length { beginSummary(style: style, length: l) }
                     }
                 }
             }
@@ -385,45 +560,53 @@ struct MeetingDetailView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(PalmyTheme.fgMuted)
-                .frame(width: 28, height: 28)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .disabled(generating || !canFormatSummary)
         .accessibilityIdentifier("summaryOptions")
     }
 
     @ViewBuilder
     private func styledBody(_ s: MeetingSummaryResult) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             if let subj = s.emailSubject {
                 Text(subj)
                     .font(PalmyFont.body.weight(.semibold))
                     .foregroundStyle(PalmyTheme.fg)
             }
             ForEach(Array(s.sections.enumerated()), id: \.offset) { _, sec in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     if let h = sec.heading {
                         Text(h)
-                            .font(PalmyFont.footnote.weight(.semibold))
+                            .font(PalmyFont.body.weight(.semibold))
                             .foregroundStyle(PalmyTheme.fg)
+                            .accessibilityAddTraits(.isHeader)
                     }
                     if let p = sec.paragraph {
                         Text(p)
                             .font(PalmyFont.body)
                             .foregroundStyle(PalmyTheme.fg)
                     }
-                    ForEach(sec.bullets ?? [], id: \.self) { b in
-                        Text(b)
-                            .font(PalmyFont.body)
-                            .foregroundStyle(PalmyTheme.fg)
+                    ForEach(Array((sec.bullets ?? []).enumerated()), id: \.offset) { _, bullet in
+                        summaryBulletRow(bullet)
                     }
                 }
             }
-            if generating {
-                // New version in flight — subtle shimmer over the old one.
-                ProgressView().controlSize(.mini)
-            }
         }
-        .opacity(generating ? 0.5 : 1)
+    }
+
+    private func summaryBulletRow(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("•")
+                .font(PalmyFont.body.weight(.semibold))
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var summaryLines: [String] {
@@ -533,56 +716,250 @@ struct MeetingDetailView: View {
     }
 
     private func styleName(_ id: String) -> String {
-        SettingsView.summaryStyles.first(where: { $0.0 == id })?.1
+        if id == "custom" { return String(localized: "Custom format") }
+        return SettingsView.summaryStyles.first(where: { $0.0 == id })?.1
             ?? String(localized: "Default")
     }
     private func toneName(_ id: String) -> String {
-        switch id {
-        case "formal": return String(localized: "Formal")
-        case "friendly": return String(localized: "Friendly")
-        default: return String(localized: "Neutral")
-        }
+        (EmailTone(rawValue: id) ?? .neutral).label
     }
     private func lengthName(_ id: String) -> String {
         id == "detailed" ? String(localized: "Detailed") : String(localized: "Short")
     }
 
-    /// Style picked: render the cached `summary.<style>` instantly when it
-    /// exists, otherwise regenerate with AI (1 AI use).
     private func selectStyle(_ id: String) {
-        style = id
-        upsertField(key: "summary.style", value: id)
         if let cached = cachedSummary(id) {
-            styled = cached
+            applyCachedSummary(cached, style: id)
+        } else if id == "custom" {
+            editSummaryFormat = true
         } else {
-            regenerate()
+            beginSummary(style: id)
         }
     }
 
-    private func regenerate() {
-        guard let item, !item.rawText.isEmpty, !generating else { return }
-        generating = true
-        let transcript = item.rawText
-        let meetingDate = item.createdAt
-        Task {
-            do {
-                let result = try await env.extraction.summarizeMeeting(
-                    transcript: transcript, style: style, tone: tone,
-                    length: length, meetingDate: meetingDate,
-                    uiLocale: Locale.current,
-                    language: meetingLanguage(of: item))
-                styled = result
-                if let data = try? JSONEncoder().encode(result),
-                   let json = String(data: data, encoding: .utf8) {
-                    upsertField(key: "summary.\(style)", value: json)
+    private func applyCachedSummary(_ result: MeetingSummaryResult, style id: String) {
+        guard !generating else { return }
+        style = id
+        styled = result
+        doneActions.removeAll()
+        showSummaryChecklist = false
+        summaryFailure = nil
+        failedSummaryRequest = nil
+        upsertField(key: "summary.style", value: id)
+    }
+
+    private func beginSummary(style: String, tone: String? = nil, length: String? = nil,
+                              customFormat: String? = nil) {
+        guard canFormatSummary, !generating else { return }
+        let format = customFormat ?? (style == "custom" ? fieldsValue("summary.customFormat") : nil)
+        if style == "custom" && (format?.isEmpty ?? true) {
+            editSummaryFormat = true
+            return
+        }
+        summaryFailure = nil
+        failedSummaryRequest = nil
+        summaryRequest = SummaryRequest(style: style, tone: tone ?? self.tone,
+                                        length: length ?? self.length, customFormat: format)
+    }
+
+    @MainActor
+    private func generateSummary(_ request: SummaryRequest) async {
+        defer {
+            if summaryRequest?.id == request.id {
+                clearSummaryStream()
+                summaryRequest = nil
+            }
+        }
+        guard let item, canFormatSummary else { return }
+        let storeGeneration = env.storeGeneration
+        guard env.isOnline else {
+            failedSummaryRequest = request
+            summaryFailure = .offline
+            return
+        }
+        do {
+            var result: MeetingSummaryResult?
+            let events = summaryEvents(request, item: item)
+            for try await event in events {
+                try Task.checkCancellation()
+                switch event {
+                case .delta(let text):
+                    appendSummaryDelta(text)
+                case .done(let done):
+                    result = done
+                case .error:
+                    throw ProviderError.invalidResponse
                 }
-                await env.refreshUsage()
-            } catch let e as ProviderError {
-                if case .quotaExceeded = e { quotaPaused = true }
-            } catch {}
-            generating = false
+                if result != nil { break }
+            }
+            guard let result else { throw ProviderError.invalidResponse }
+            await revealSummaryTask?.value
+            try Task.checkCancellation()
+            guard summaryRequest?.id == request.id,
+                  env.storeGeneration == storeGeneration,
+                  let current = try env.repo.item(id: item.id), current.deletedAt == nil,
+                  current.rawText == item.rawText else { return }
+            let json = String(decoding: try JSONEncoder().encode(result), as: UTF8.self)
+            var values = ["summary.\(request.style)": json, "summary.style": request.style]
+            if let format = request.customFormat { values["summary.customFormat"] = format }
+            try saveSummaryFields(values, for: item.id)
+            style = request.style
+            tone = request.tone
+            length = request.length
+            styled = result
+            emailOverride = nil
+            emailTone = nil
+            doneActions.removeAll()
+            showSummaryChecklist = false
+            clearSummaryStream()
+            summaryRequest = nil
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingSummary") { return }
+            #endif
+            await env.refreshUsage()
+        } catch {
+            guard !Task.isCancelled else { return }
+            if let providerError = error as? ProviderError, case .quotaExceeded = providerError {
+                quotaPaused = true
+            } else {
+                failedSummaryRequest = request
+                if let providerError = error as? ProviderError, case .offline = providerError {
+                    summaryFailure = .offline
+                } else {
+                    summaryFailure = .interrupted
+                }
+            }
         }
     }
+
+    @MainActor
+    private func appendSummaryDelta(_ text: String) {
+        if reduceMotion {
+            draftSummaryText += text
+            return
+        }
+        queuedSummaryText += text
+        guard revealSummaryTask == nil else { return }
+        revealSummaryTask = Task { @MainActor in
+            while !queuedSummaryText.isEmpty && !Task.isCancelled {
+                let chunk = queuedSummaryText.prefix(max(4, queuedSummaryText.count / 8))
+                draftSummaryText += chunk
+                queuedSummaryText.removeFirst(chunk.count)
+                do { try await Task.sleep(for: .milliseconds(30)) }
+                catch { return }
+            }
+            revealSummaryTask = nil
+        }
+    }
+
+    private func clearSummaryStream() {
+        revealSummaryTask?.cancel()
+        revealSummaryTask = nil
+        draftSummaryText = ""
+        queuedSummaryText = ""
+    }
+
+    private func saveSummaryFields(_ values: [String: String], for id: UUID) throws {
+        let now = env.now()
+        var fields = try env.repo.fields(itemId: id).filter { values[$0.key] == nil }
+        for (key, value) in values {
+            fields.append(ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                         deviceId: env.deviceId, itemId: id, key: key, value: value,
+                                         valueType: .text, confidence: 1, origin: .user))
+        }
+        try env.repo.setFields(itemId: id, fields)
+        observedFields = fields
+    }
+
+    private func summaryEvents(_ request: SummaryRequest, item: Item)
+        -> AsyncThrowingStream<MeetingSummaryEvent, Error> {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingSummary") {
+            return Self.fakeSummary(style: request.style, customFormat: request.customFormat)
+        }
+        #endif
+        return env.extraction.summarizeMeetingStream(
+            transcript: item.rawText, style: request.style, tone: request.tone, length: request.length,
+            meetingDate: item.createdAt, uiLocale: .current, language: meetingLanguage(of: item),
+            customFormat: request.customFormat)
+    }
+
+    #if DEBUG
+    private static func fakeSummary(style: String, customFormat: String?)
+        -> AsyncThrowingStream<MeetingSummaryEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                let shouldFail = ProcessInfo.processInfo.arguments.contains("-PalmyFailMeetingSummaryStream")
+                let transcript: String
+                if style == "email" {
+                    transcript = """
+                    SUBJECT: Beta launch recap
+
+                    Hi team,
+
+                    The beta will ship on Friday.
+
+                    ## Next steps
+                    - Linh will send the onboarding plan.
+
+                    Best regards,
+                    """
+                } else if style == "daily" {
+                    transcript = """
+                    ## Outcomes
+                    The beta will ship on Friday.
+
+                    ## Progress
+                    - Linh owns the onboarding flow.
+                    - Duy is handling the crash fixes.
+
+                    ## Blockers
+                    - New marketing spend is frozen until February.
+
+                    ## Action items
+                    - Own onboarding — Linh
+                    - Fix crashes — Duy
+                    - Send the deck on Friday.
+                    """
+                } else {
+                    transcript = """
+                    ## \(customFormat ?? "Overview")
+                    The team kept the Tet campaign and agreed to ship the beta Friday.
+
+                    ## Who owns what
+                    - Linh owns onboarding.
+                    - Duy owns crash fixes.
+                    """
+                }
+                let chunks = transcript.split(separator: " ", omittingEmptySubsequences: false)
+                for (index, raw) in chunks.dropLast().enumerated() {
+                    guard !Task.isCancelled else { return }
+                    continuation.yield(.delta(String(raw) + " "))
+                    try? await Task.sleep(for: .milliseconds(85))
+                    if shouldFail && index == 15 {
+                        continuation.yield(.error(code: "upstream_error"))
+                        continuation.finish()
+                        return
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                continuation.yield(.delta(String(chunks.last ?? "")))
+                var result = MeetingSummaryPreview.render(transcript + "\n", email: style == "email")
+                result.actionItems = [
+                    .init(title: "Own onboarding", owner: "Linh", dueDate: nil),
+                    .init(title: "Fix crashes", owner: "Duy", dueDate: nil),
+                ]
+                if style == "daily" {
+                    result.actionItems.append(.init(title: "Send the deck on Friday", owner: nil, dueDate: nil))
+                }
+                result.decisions = ["Ship the beta Friday."]
+                continuation.yield(.done(result))
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+    #endif
 
     private func cachedSummary(_ id: String) -> MeetingSummaryResult? {
         guard let raw = fieldsValue("summary.\(id)"),
@@ -619,6 +996,9 @@ struct MeetingDetailView: View {
 
     // MARK: Action items / decisions / transcript
 
+    private var summaryActions: [MeetingActionItem] { styled?.actionItems ?? notes.actionItems }
+    private var summaryDecisions: [String] { styled?.decisions ?? notes.decisions }
+
     private func section(_ title: LocalizedStringKey, lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
@@ -634,33 +1014,42 @@ struct MeetingDetailView: View {
 
     private var actionItems: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Action items")
-                .font(PalmyFont.caption)
-                .foregroundStyle(PalmyTheme.fgMuted)
-            ForEach(Array(notes.actionItems.enumerated()), id: \.offset) { i, a in
-                HStack(alignment: .top, spacing: 10) {
+            if styled == nil {
+                Text("Action items")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            ForEach(Array(summaryActions.enumerated()), id: \.offset) { i, a in
+                HStack(alignment: .center, spacing: 8) {
                     Button {
                         if doneActions.contains(i) { doneActions.remove(i) }
                         else { doneActions.insert(i) }
                     } label: {
                         Image(systemName: doneActions.contains(i) ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(doneActions.contains(i) ? PalmyTheme.accent : PalmyTheme.fgMuted)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(doneActions.contains(i) ? "Mark incomplete" : "Mark complete")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(a.title)
                             .font(PalmyFont.body)
                             .foregroundStyle(doneActions.contains(i) ? PalmyTheme.fgMuted : PalmyTheme.fg)
                             .strikethrough(doneActions.contains(i))
-                        Text([a.owner, a.dueDate].compactMap { $0 }.joined(separator: " · "))
-                            .font(PalmyFont.caption)
-                            .foregroundStyle(PalmyTheme.fgMuted)
+                        let metadata = [a.owner, a.dueDate].compactMap { $0 }.joined(separator: " · ")
+                        if !metadata.isEmpty {
+                            Text(metadata)
+                                .font(PalmyFont.caption)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
                     }
                     Spacer()
                     Button { remindMe(a) } label: {
                         Text("Remind me")
-                            .font(PalmyFont.caption)
-                            .foregroundStyle(PalmyTheme.accent)
+                            .font(PalmyFont.footnote.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(.plain)
                 }
@@ -871,15 +1260,59 @@ struct MeetingDetailView: View {
     private var summaryPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
-                summarySection
-                if !notes.actionItems.isEmpty { actionItems }
-                if !notes.decisions.isEmpty {
-                    section("Decisions", lines: notes.decisions)
+                if showsSummarySkeleton {
+                    summarySkeleton
+                } else {
+                    if summaryQuotaPaused && !transcriptionPending { summaryQuotaCard }
+                    if !summaryQuotaPaused || transcriptionPending || styled != nil || !summaryLines.isEmpty {
+                        summarySection
+                    }
+                    if !generating {
+                        if !summaryActions.isEmpty {
+                            if styled != nil {
+                                DisclosureGroup(isExpanded: $showSummaryChecklist) {
+                                    actionItems.padding(.top, 4)
+                                } label: {
+                                    Text("Task checklist")
+                                        .font(PalmyFont.footnote.weight(.semibold))
+                                        .foregroundStyle(PalmyTheme.fg)
+                                        .frame(minHeight: 44)
+                                }
+                                .tint(PalmyTheme.fgMuted)
+                                .accessibilityIdentifier("summaryTaskChecklist")
+                            } else { actionItems }
+                        }
+                        if !summaryDecisions.isEmpty {
+                            section("Decisions", lines: summaryDecisions)
+                        }
+                    }
+                    if !savedAnswers.isEmpty { savedAnswersSection }
                 }
-                if !savedAnswers.isEmpty { savedAnswersSection }
             }
             .padding(PalmyTheme.Spacing.lg)
         }
+    }
+
+    private var summaryQuotaCard: some View {
+        VStack(alignment: .leading, spacing: PalmyTheme.Spacing.sm) {
+            Text("Summary paused")
+                .font(PalmyFont.headline)
+                .foregroundStyle(PalmyTheme.fg)
+                .accessibilityIdentifier("meetingSummaryQuota")
+            Text("You’ve reached your weekly AI limit. Your transcript is saved, and the summary will resume when your limit resets.")
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fgMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if !env.isPro {
+                Button("Upgrade to Pro") { showPlans = true }
+                    .buttonStyle(MeetingPrimaryButtonStyle())
+                    .padding(.top, PalmyTheme.Spacing.xs)
+                    .accessibilityIdentifier("meetingQuotaUpgrade")
+            }
+        }
+        .padding(PalmyTheme.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .palmyCard()
     }
 
     // MARK: Bottom bar
@@ -896,19 +1329,42 @@ struct MeetingDetailView: View {
                 .background(PalmyTheme.bg)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                if statusState == nil { askChips }
-                HStack(spacing: 10) {
-                    if statusState != nil {
-                        statusPill
+                if statusState == nil && !summaryQuotaPaused { askChips }
+                if tab == .summary && showsSummarySkeleton {
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .trailing, spacing: 8) {
+                            statusPill
+                            resumeButton
+                        }
                     } else {
-                        MeetingAskBar(placeholder: "Ask about this meeting…",
-                                      enabled: env.isOnline) { ask($0) }
-                            .layoutPriority(1)
+                        HStack(spacing: 8) {
+                            statusPill
+                            resumeButton
+                        }
                     }
-                    Spacer(minLength: 0)
-                    resumeButton
+                } else {
+                    HStack(spacing: 10) {
+                        if statusState != nil {
+                            statusPill
+                        } else if summaryQuotaPaused {
+                            if tab != .summary {
+                                Button("Summary paused") { tab = .summary }
+                                    .font(PalmyFont.footnote.weight(.semibold))
+                                    .foregroundStyle(PalmyTheme.fg)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .background(PalmyTheme.surface, in: Capsule())
+                            }
+                        } else {
+                            MeetingAskBar(placeholder: "Ask about this meeting…",
+                                          enabled: env.isOnline) { ask($0) }
+                                .layoutPriority(1)
+                        }
+                        Spacer(minLength: 0)
+                        resumeButton
+                    }
                 }
-                if statusState == nil && !env.isOnline {
+                if statusState == nil && !summaryQuotaPaused && !env.isOnline {
                     Text("You're offline — connect to ask.")
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
@@ -931,17 +1387,15 @@ struct MeetingDetailView: View {
             return (String(localized: "Re-transcribing audio…"), true, false)
         }
         if transcriptionPending {
-            return (env.isOnline && !env.meetingConnectionConstrained && !env.meetingsForcedOffline
+            return (env.canRunDeferredTranscription
                     ? String(localized: "Transcribing…")
                     : String(localized: "Transcribing when you're back online…"),
-                    true, false)
+                    env.canRunDeferredTranscription, false)
         }
         if item?.status == .failed || jobFailed {
             return (String(localized: "Couldn't summarize"), false, true)
         }
-        if generating
-            || (styled == nil && summaryLines.isEmpty
-                && !(item?.rawText.isEmpty ?? true)) {
+        if showsSummarySkeleton {
             return (String(localized: "Polishing your summary…"), true, false)
         }
         return nil
@@ -951,14 +1405,24 @@ struct MeetingDetailView: View {
     private var statusPill: some View {
         if let pill = statusState {
             HStack(spacing: 8) {
-                if pill.spinner { ProgressView().controlSize(.mini) }
+                if pill.spinner {
+                    Group {
+                        if reduceMotion {
+                            Image(systemName: "circle.dotted").font(.footnote)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .accessibilityHidden(true)
+                }
                 Text(pill.label)
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
+                    .accessibilityIdentifier("meetingProcessingStatus")
                 if pill.retry {
                     Button(String(localized: "Retry")) {
                         Task {
-                            jobFailed = false; jobError = nil
                             try? await env.queue.enqueueExtract(itemId: itemId)
                             await env.queue.drain()
                             load()
@@ -971,16 +1435,20 @@ struct MeetingDetailView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .frame(height: 40)
-            .background(PalmyTheme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .frame(maxWidth: tab == .summary && showsSummarySkeleton ? .infinity : nil,
+                   alignment: .leading)
+            .background(tab == .summary && showsSummarySkeleton
+                        ? PalmyTheme.border.opacity(0.6) : PalmyTheme.surface, in: Capsule())
         }
     }
 
     /// Continue recording into this meeting — the session merges the new
     /// segments into this item on stop.
     private var resumeButton: some View {
-        Button {
+        let subdued = tab == .summary && (showsSummarySkeleton || summaryQuotaPaused)
+        return Button {
             guard let item else { return }
             let base = Double(fieldsValue("durationSeconds").flatMap(Int.init) ?? 0)
             let language = fieldsValue(MeetingItem.speechLanguageKey)
@@ -994,10 +1462,13 @@ struct MeetingDetailView: View {
                 Text("Resume")
                     .font(PalmyFont.body.weight(.semibold))
             }
-            .foregroundStyle(PalmyTheme.onAccent)
+            .foregroundStyle(subdued ? PalmyTheme.fg : PalmyTheme.onAccent)
             .padding(.horizontal, 16)
-            .frame(height: 40)
-            .background(PalmyTheme.accent, in: Capsule())
+            .frame(minHeight: 44)
+            .background(subdued ? PalmyTheme.surface : PalmyTheme.accent, in: Capsule())
+            .overlay {
+                if subdued { Capsule().strokeBorder(PalmyTheme.border, lineWidth: 1) }
+            }
             .fixedSize()
         }
         .buttonStyle(.plain)
@@ -1041,6 +1512,7 @@ struct MeetingDetailView: View {
     /// Summary in the current style — structured when generated, else the
     /// item's default summary.
     private var summaryText: String {
+        if style == "email", let emailOverride { return emailOverride.shareText }
         if let styled { return styled.plainText() }
         return item?.summary ?? ""
     }
@@ -1075,32 +1547,14 @@ struct MeetingDetailView: View {
     }
 
     private func sendEmail() {
-        // Mail not configured → fall back to the share sheet via ShareLink
-        // (kept visible regardless), else open the composer.
-        if MFMailComposeViewController.canSendMail() {
-            showMail = true
-        } else if let body = (item?.title ?? "") as String?,
-              let url = URL(string: "mailto:?subject=\(body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")&body=\((summaryText + "\n\n" + (item?.rawText ?? "")).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"),
-              UIApplication.shared.canOpenURL(url) {
-            UIApplication.shared.open(url)
-        }
+        if summaryEmail?.body.isEmpty == false { showMail = true }
     }
 
-    /// HTML body for Mail — light formatting matching the styled summary.
-    private func emailBody() -> String {
-        var out = ""
-        if let s = styled {
-            for sec in s.sections {
-                if let h = sec.heading { out += "<h3>\(h)</h3>" }
-                if let p = sec.paragraph { out += "<p>\(p)</p>" }
-                if let b = sec.bullets, !b.isEmpty {
-                    out += "<ul>" + b.map { "<li>\($0)</li>" }.joined() + "</ul>"
-                }
-            }
-        } else {
-            out = summaryText.split(separator: "\n").map { "<p>\($0)</p>" }.joined()
-        }
-        return out
+    private var summaryEmail: EmailDraft? {
+        if let emailOverride { return emailOverride }
+        guard let item else { return nil }
+        if let styled { return EmailDraft(summary: styled, fallbackSubject: item.title) }
+        return EmailDraft(subject: item.title, body: item.summary ?? "")
     }
 
     private func fieldsValue(_ key: String) -> String? {
@@ -1124,17 +1578,13 @@ struct MeetingDetailView: View {
         let fields = (try? env.repo.fields(itemId: itemId)) ?? []
         observedFields = fields
         notes = MeetingNotes(fields: fields)
-        style = fields.first(where: { $0.key == "summary.style" })?.value
-            ?? AppPrefs.summaryStyle
+        let savedStyle = fields.first(where: { $0.key == "summary.style" })?.value ?? "default"
         tone = AppPrefs.summaryTone
         length = AppPrefs.summaryLength
-        styled = cachedSummary(style)
-        jobFailed = item?.status == .failed
-        Task {
-            if let e = try? await env.queue.lastJobError(itemId: itemId) {
-                jobError = e.error
-                jobFailed = e.state == .failed || (item?.status == .failed)
-            }
+        styled = cachedSummary(savedStyle)
+        style = styled == nil ? "default" : savedStyle
+        summaryJob = try? env.db.queue.read { db in
+            try AIJob.summaryJobs.filter(Column("itemId") == itemId).fetchOne(db)
         }
         #if DEBUG
         // `-PalmySummaryStyle todo` forces a regen in that style so each
@@ -1147,31 +1597,164 @@ struct MeetingDetailView: View {
     }
 }
 
-/// `MFMailComposeViewController` wrapper — subject = emailSubject or title,
-/// body = the current style (light HTML).
-struct MailComposer: UIViewControllerRepresentable {
-    let subject: String
-    let body: String
-    let onDone: () -> Void
+private struct CustomSummaryEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var editing: Bool
+    @State var format: String
+    let onApply: (String) -> Void
 
-    func makeUIViewController(context: Context) -> MFMailComposeViewController {
-        let vc = MFMailComposeViewController()
-        vc.setSubject(subject)
-        vc.setMessageBody(body, isHTML: true)
-        vc.mailComposeDelegate = context.coordinator
-        return vc
+    private var cleaned: String { format.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var count: Int { cleaned.utf16.count }
+    private var valid: Bool { (1...500).contains(count) }
+
+    private var examples: [String] {
+        [String(localized: "Decisions and next steps"), String(localized: "Risks and owners"),
+         String(localized: "Customer feedback and follow-ups")]
     }
 
-    func updateUIViewController(_ vc: MFMailComposeViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("What should the summary cover?")
+                        .font(PalmyFont.title)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Name the sections and details to include. Palmy will use only what was said in the meeting.")
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Format instructions")
+                            .font(PalmyFont.footnote.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                        TextField("Start with decisions, then list action items by owner.",
+                                  text: $format, axis: .vertical)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .lineLimit(4...8)
+                            .focused($editing)
+                            .accessibilityIdentifier("meetingCustomFormatInput")
+                        HStack {
+                            if count > 500 {
+                                Text("Keep your format to 500 characters.")
+                                    .foregroundStyle(PalmyTheme.danger)
+                            }
+                            Spacer(minLength: 8)
+                            Text("\(count) / 500")
+                                .monospacedDigit()
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
+                        .font(PalmyFont.footnote)
+                    }
+                    .padding(16)
+                    .palmyCard()
 
-    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
-        let onDone: () -> Void
-        init(onDone: @escaping () -> Void) { self.onDone = onDone }
-        func mailComposeController(_ c: MFMailComposeViewController,
-                                   didFinishWith result: MFMailComposeResult,
-                                   error: Error?) {
-            onDone()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Start with an example")
+                            .font(PalmyFont.footnote.weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        FlowRow(spacing: 8) {
+                            ForEach(examples, id: \.self) { example in
+                                Button {
+                                    guard !cleaned.components(separatedBy: .newlines).contains(example) else { return }
+                                    if cleaned.isEmpty { format = example }
+                                    else { format = cleaned + "\n" + example }
+                                } label: {
+                                    Text(example)
+                                        .font(PalmyFont.footnote.weight(.medium))
+                                        .foregroundStyle(PalmyTheme.fg)
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: 44)
+                                        .background(PalmyTheme.surface, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    Text("Palmy remembers your last format for next time.")
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                Button("Generate summary") {
+                    guard valid else { return }
+                    editing = false
+                    dismiss()
+                    onApply(cleaned)
+                }
+                .buttonStyle(MeetingPrimaryButtonStyle())
+                .disabled(!valid)
+                .opacity(valid ? 1 : 0.55)
+                .accessibilityIdentifier("applyMeetingCustomFormat")
+                .padding(.horizontal, PalmyTheme.Spacing.lg)
+                .padding(.vertical, 8)
+                .background(PalmyTheme.bg)
+            }
+            .background(PalmyTheme.bg)
+            .navigationTitle("Custom format")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct MeetingTitleEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var title: String
+    @State private var saveFailed = false
+    @FocusState private var focused: Bool
+    let onSave: (String) throws -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Meeting title", text: $title)
+                    .font(PalmyFont.body)
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit(save)
+                    .accessibilityIdentifier("meetingTitleInput")
+            }
+            .scrollContentBackground(.hidden)
+            .background(PalmyTheme.bg)
+            .navigationTitle("Meeting title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("meetingTitleSave")
+                }
+            }
+            .alert("Couldn't save the title", isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task { focused = true }
+    }
+
+    private func save() {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            try onSave(trimmed)
+            dismiss()
+        } catch {
+            saveFailed = true
         }
     }
 }

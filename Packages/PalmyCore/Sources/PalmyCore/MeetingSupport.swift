@@ -68,18 +68,27 @@ public enum UtteranceSplitter {
 
     public static func utterances(from words: [TimedWord],
                                   offsetSeconds: TimeInterval = 0) -> [MeetingSegment] {
-        var out: [MeetingSegment] = []
+        timedUtterances(from: words, offsetSeconds: offsetSeconds).map(\.segment)
+    }
+
+    public static func timedUtterances(from words: [TimedWord],
+                                       offsetSeconds: TimeInterval = 0) -> [LiveMeetingTranscript.Utterance] {
+        var out: [LiveMeetingTranscript.Utterance] = []
         var text = ""
         var start = 0.0
         var prevEnd: TimeInterval?
+        func appendUtterance() {
+            let begins = offsetSeconds + start
+            out.append(.init(segment: MeetingSegment(seconds: Int(begins), text: text),
+                             start: begins, end: prevEnd.map { offsetSeconds + $0 }))
+        }
         for w in words {
             let piece = w.text.trimmingCharacters(in: .whitespaces)
             if piece.isEmpty { continue }
             let gapBreak = prevEnd.map { w.timestamp - $0 >= pauseGap } ?? false
             let punctBreak = text.last.map(sentenceTerminators.contains) ?? false
             if gapBreak || punctBreak {
-                out.append(MeetingSegment(seconds: Int(offsetSeconds + start),
-                                          text: text))
+                appendUtterance()
                 text = ""
             }
             if text.isEmpty {
@@ -93,9 +102,7 @@ public enum UtteranceSplitter {
             }
             prevEnd = w.end
         }
-        if !text.isEmpty {
-            out.append(MeetingSegment(seconds: Int(offsetSeconds + start), text: text))
-        }
+        if !text.isEmpty { appendUtterance() }
         return out
     }
 }
@@ -260,6 +267,56 @@ public struct MeetingSummaryResult: Codable, Sendable, Equatable {
     }
 }
 
+public enum MeetingSummaryEvent: Sendable, Equatable {
+    case delta(String)
+    case done(MeetingSummaryResult)
+    case error(code: String)
+}
+
+public enum MeetingSummaryPreview {
+    public static func render(_ text: String, email: Bool = false) -> MeetingSummaryResult {
+        var subject: String?
+        var sections: [MeetingSummaryResult.Section] = []
+        var heading: String?
+        var paragraph: [String] = []
+        var bullets: [String] = []
+        func flush(includeHeading: Bool = false) {
+            guard !paragraph.isEmpty || !bullets.isEmpty || (includeHeading && heading != nil) else { return }
+            sections.append(.init(heading: heading,
+                                  paragraph: paragraph.isEmpty ? nil : paragraph.joined(separator: " "),
+                                  bullets: bullets.isEmpty ? nil : bullets))
+            heading = nil
+            paragraph.removeAll(keepingCapacity: true)
+            bullets.removeAll(keepingCapacity: true)
+        }
+        let lines = text.components(separatedBy: .newlines)
+        for (index, raw) in lines.enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line == "<<<META>>>" { break }
+            if line.isEmpty { flush(); continue }
+            if index == lines.count - 1,
+               ["## ", "- ", "• ", "* ", "<<<META>>>", email ? "SUBJECT:" : ""].contains(where: { $0.hasPrefix(line) }) {
+                break
+            }
+            if line.hasPrefix("SUBJECT:") {
+                let value = line.dropFirst("SUBJECT:".count).trimmingCharacters(in: .whitespaces)
+                if email && !value.isEmpty { subject = subject ?? value }
+            } else if line.hasPrefix("## ") {
+                flush()
+                heading = String(line.dropFirst(3))
+            } else if line.hasPrefix("- ") || line.hasPrefix("• ") || line.hasPrefix("* ") {
+                if !paragraph.isEmpty { flush() }
+                bullets.append(String(line.dropFirst(2)))
+            } else {
+                if !bullets.isEmpty { flush() }
+                paragraph.append(line)
+            }
+        }
+        flush(includeHeading: true)
+        return MeetingSummaryResult(title: nil, emailSubject: subject, sections: sections, actionItems: [], decisions: [])
+    }
+}
+
 public extension MeetingActionItem {
     /// A linked reminder for this action item. `dueDate` becomes 09:00 local;
     /// without a date the reminder stays unscheduled (suggested).
@@ -299,6 +356,7 @@ public enum MeetingItem {
     public static let askSuggestionsKey = "ask.suggestions"
     public static let askSavedKey = "ask.saved"
     public static let speechLanguageKey = "stt.language"
+    public static let editedTitleKey = "meeting.editedTitle"
     /// "1" while untranscribed segment files still wait in pending-audio —
     /// blocks the no-speech settle, the orphan requeue and extract jobs.
     public static let transcriptionPendingKey = "transcription.pending"

@@ -60,7 +60,7 @@ enum DemoData {
         let water = item("Water bill", .bill, .ready, created: day(-4))
         let waterFields = [
             field(water.id, "vendor", "Hawacom"),
-            field(water.id, "amount", "186,000 ₫"),
+            field(water.id, "amount", "186,000 ₫", type: .money),
             field(water.id, "dueDate", iso(day(-2)), type: .date),
             field(water.id, "billingPeriod", "Nov 2026"),
         ]
@@ -68,7 +68,7 @@ enum DemoData {
         let elec = item("Electricity bill", .bill, .ready, created: day(-2), summary: "EVN Hà Nội")
         let elecFields = [
             field(elec.id, "vendor", "EVN Hà Nội"),
-            field(elec.id, "amount", "1,284,500 ₫"),
+            field(elec.id, "amount", "1,284,500 ₫", type: .money),
             field(elec.id, "dueDate", iso(day(4)), type: .date),
             field(elec.id, "billingPeriod", "Nov 2026"),
         ]
@@ -84,18 +84,18 @@ enum DemoData {
         let net = item("Internet bill", .bill, .ready, created: day(-3))
         let netFields = [
             field(net.id, "vendor", "FPT"),
-            field(net.id, "amount", "265,000 ₫"),
+            field(net.id, "amount", "265,000 ₫", type: .money),
             field(net.id, "dueDate", iso(day(9)), type: .date),
         ]
         // 5. Coffee receipt — today 08:12
         let coffee = item("Highlands Coffee", .receipt, .ready,
                           created: now.addingTimeInterval(-28 * 60))
-        let coffeeFields = [field(coffee.id, "amount", "89,000 ₫")]
+        let coffeeFields = [field(coffee.id, "amount", "89,000 ₫", type: .money)]
         // 6. VAT invoice — needsReview (low-confidence amount)
         let vat = item("VAT invoice", .receipt, .needsReview, created: day(-1))
         let vatFields = [
             field(vat.id, "vendor", "Điện Máy Xanh", conf: 0.9),
-            field(vat.id, "amount", "4,320,000 ₫", conf: 0.5),
+            field(vat.id, "amount", "4,320,000 ₫", type: .money, conf: 0.5),
         ]
         // 7. Passport — yesterday
         let passport = item("Passport", .document, .ready, created: day(-1, hour: 18))
@@ -158,6 +158,15 @@ enum DemoData {
                                                 filesDir: env.filesDir) {
                 try env.db.queue.write { d in try att.insert(d) }
             }
+            if ProcessInfo.processInfo.arguments.contains("-PalmyDemoFilePreviews") {
+                var itinerary = item("Travel itinerary", .document, .ready, created: now)
+                itinerary.rawText = "Da Nang to Ho Chi Minh City. Check in at Terminal 1."
+                if let att = Self.makePDFAttachment(itemId: itinerary.id, name: "demo-itinerary.pdf",
+                                                    deviceId: dev, now: now, filesDir: env.filesDir) {
+                    try FileManager.default.removeItem(at: att.fileURL(filesDir: env.filesDir))
+                    try env.repo.insert(itinerary, attachments: [att])
+                }
+            }
             for (r, fields) in coffeeReceipts {
                 try env.repo.insert(r, attachments: [])
                 try env.repo.setFields(itemId: r.id, fields)
@@ -169,7 +178,12 @@ enum DemoData {
             var note2 = item("Voice note", .note, .ready, created: day(-1, hour: 21))
             note2.rawText = "Ideas for the weekend market list"
             note2.source = .voice
-            try env.repo.insert(note1, attachments: [])
+            let noteAttachments = ProcessInfo.processInfo.arguments.contains("-PalmyPortraitNote")
+                ? [Self.makePageAttachment(itemId: note1.id, pageIndex: 0,
+                                           name: "demo-coffee-order.png", deviceId: dev, now: now,
+                                           filesDir: env.filesDir, height: 620)].compactMap { $0 }
+                : []
+            try env.repo.insert(note1, attachments: noteAttachments)
             try env.repo.insert(note2, attachments: [])
             // Long note — exercises the 8-line collapse + formatted blocks.
             var note3 = item("Weekend market list", .note, .ready, created: now.addingTimeInterval(-45 * 60))
@@ -211,6 +225,41 @@ enum DemoData {
                                    [field(note3.id, "durationSeconds", "42", origin: .user)])
             try env.repo.setFields(itemId: note2.id,
                                    [field(note2.id, "durationSeconds", "18", origin: .user)])
+            if ProcessInfo.processInfo.arguments.contains("-PalmyLegacyNoteDemo") {
+                var note = item("Incorrect bill title", .bill, .needsReview, created: now,
+                                summary: "Incorrect AI summary")
+                note.source = .text
+                note.rawText = """
+                Weekend market
+
+                Bring a tote and pick up the order at stall 214.
+
+                - 2 kg jasmine rice
+                - 3 ripe mangoes
+                - [x] Confirm pickup with Minh
+
+                Pickup code: `HN-0042`
+                """
+                try env.repo.insert(note, attachments: [])
+                try env.repo.setFields(itemId: note.id, [
+                    field(note.id, "amount", "214", type: .money),
+                    field(note.id, "dueDate", iso(day(1)), type: .date),
+                ])
+            }
+            if ProcessInfo.processInfo.arguments.contains("-PalmyLegacyDocumentDemo") {
+                var document = item("Tài liệu poker WSOP", .document, .ready, created: now, summary: """
+                Tài liệu tiếng Việt về các ván poker tại WSOP 2014.
+                - Bộ video có phụ đề và bản PDF, giá 120K.
+                - Phân tích 54 ván đấu và giải thích thuật ngữ.
+                """)
+                document.rawText = document.summary
+                try env.repo.insert(document, attachments: [])
+                try env.repo.setFields(itemId: document.id, [
+                    field(document.id, "amount", "120K", type: .money),
+                    field(document.id, "currency", "VND"),
+                    field(document.id, "hands", "54"),
+                ])
+            }
             // Suggested reminder on the electricity bill — Sat 5 Dec 09:00
             let reminder = Reminder(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
@@ -340,6 +389,36 @@ enum DemoData {
                               rawText: "", language: nil, status: .ready,
                               contentHash: nil, duplicateOf: nil)
             try env.repo.insert(silent, attachments: [])
+            let quota = ProcessInfo.processInfo.arguments.contains("-PalmyDemoSummaryQuota")
+            if quota || ProcessInfo.processInfo.arguments.contains("-PalmyDemoSummaryLoading") {
+                let loading = Item(id: UUID(), createdAt: now, updatedAt: now,
+                                   deletedAt: nil, deviceId: dev, source: .meeting, kind: .meeting,
+                                   title: "Vietnamese Greetings and Introductions", summary: "",
+                                   rawText: "[0:00] Xin chào. Rất vui được gặp bạn.", language: "vi",
+                                   status: quota ? .captured : .processing,
+                                   contentHash: nil, duplicateOf: nil)
+                let job = AIJob(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                deviceId: dev, itemId: loading.id, type: .extract,
+                                state: .queued, attempts: 0, lastError: quota ? "quotaExceeded:ai" : nil,
+                                nextAttemptAt: .distantFuture)
+                try env.repo.insert(loading, attachments: [])
+                try env.db.queue.write { db in try job.insert(db) }
+                if quota {
+                    let document = Item(id: UUID(), createdAt: now.addingTimeInterval(-60),
+                                        updatedAt: now, deletedAt: nil, deviceId: dev,
+                                        source: .text, kind: .document, title: "Project handout",
+                                        summary: "", rawText: "Project planning and dates",
+                                        language: "en", status: .captured,
+                                        contentHash: nil, duplicateOf: nil)
+                    try env.repo.insert(document, attachments: [])
+                    try env.db.queue.write { db in
+                        try AIJob(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                  deviceId: dev, itemId: document.id, type: .extract,
+                                  state: .queued, attempts: 0, lastError: "quotaExceeded:ai",
+                                  nextAttemptAt: .distantFuture).insert(db)
+                    }
+                }
+            }
         } catch {
             NSLog("DemoData meetings seed failed: \(error)")
         }
@@ -356,11 +435,11 @@ enum DemoData {
     /// Renders a simple demo page image and registers it as an attachment.
     private static func makePageAttachment(itemId: UUID, pageIndex: Int, name: String,
                                            deviceId: String, now: Date,
-                                           filesDir: URL) -> Attachment? {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 320))
+                                           filesDir: URL, height: CGFloat = 320) -> Attachment? {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: height))
         let data = renderer.pngData { ctx in
             UIColor.white.setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: 240, height: 320))
+            ctx.fill(CGRect(x: 0, y: 0, width: 240, height: height))
             UIColor(white: 0.75, alpha: 1).setFill()
             for i in 0..<9 {
                 let y = 24 + i * 30
@@ -369,7 +448,7 @@ enum DemoData {
             UIColor.black.setFill()
             ctx.fill(CGRect(x: 20, y: 24, width: 90, height: 10))
             UIColor(white: 0.55, alpha: 1).setFill()
-            ctx.fill(CGRect(x: 200, y: 296, width: 24, height: 12)) // page mark
+            ctx.fill(CGRect(x: 200, y: height - 24, width: 24, height: 12)) // page mark
         }
         let path = filesDir.appendingPathComponent(name)
         do { try data.write(to: path) } catch { return nil }

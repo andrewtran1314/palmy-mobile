@@ -13,11 +13,13 @@ final class RemindersViewModel {
     private let db: PalmyDatabase
     private let now: () -> Date
     private let calendar: Calendar
+    private let deviceId: String
     private var cancellable: DatabaseCancellable?
 
-    init(db: PalmyDatabase, now: @escaping () -> Date = Date.init,
+    init(db: PalmyDatabase, deviceId: String = "", now: @escaping () -> Date = Date.init,
          calendar: Calendar = .current) {
         self.db = db
+        self.deviceId = deviceId
         self.now = now
         self.calendar = calendar
     }
@@ -37,11 +39,14 @@ final class RemindersViewModel {
             onChange: { [weak self] snapshot in
                 guard let self else { return }
                 let (reminders, items, fields) = snapshot
-                self.reminders = reminders
                 self.itemsById = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
                 var map: [UUID: [ExtractedField]] = [:]
                 for f in fields { map[f.itemId, default: []].append(f) }
                 self.fieldsByItem = map
+                self.reminders = reminders.filter { reminder in
+                    guard let id = reminder.itemId, reminder.anchorFieldKey?.hasPrefix("sub:") != true else { return true }
+                    return self.itemsById[id] != nil
+                }
             })
     }
 
@@ -62,26 +67,28 @@ final class RemindersViewModel {
     }
 
     var suggested: [Reminder] {
-        reminders.filter { $0.state == .suggested }
+        reminders.filter {
+            ReminderPlanner.canOffer($0, item: $0.itemId.flatMap { itemsById[$0] },
+                                     fields: $0.itemId.flatMap { fieldsByItem[$0] } ?? [], now: now())
+        }
     }
 
     var upcomingGroups: [(day: Date, reminders: [Reminder])] {
-        let start = calendar.startOfDay(for: now())
+        let current = now()
         var groups: [Date: [Reminder]] = [:]
         for r in reminders where r.state == .scheduled || r.state == .fired {
-            guard let fire = fireDate(r), fire >= now() else { continue }
+            guard let fire = fireDate(r), fire >= current else { continue }
             groups[calendar.startOfDay(for: fire), default: []].append(r)
         }
-        _ = start
         return groups.keys.sorted().map { (day: $0, reminders: groups[$0]!.sorted {
             (fireDate($0) ?? .distantPast) < (fireDate($1) ?? .distantPast) }) }
     }
 
     var doneReminders: [Reminder] {
-        reminders.filter { $0.state == .done || $0.state == .dismissed }
+        reminders.filter { $0.state == .done }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    var isEmpty: Bool { reminders.isEmpty }
+    var isEmpty: Bool { overdue.isEmpty && suggested.isEmpty && upcomingGroups.isEmpty && doneReminders.isEmpty }
 
     func dayLabel(_ day: Date) -> String {
         let today = calendar.startOfDay(for: now())
@@ -96,7 +103,7 @@ final class RemindersViewModel {
     private func write(_ mutate: (inout Reminder, GRDB.Database) throws -> Void,
                        on reminder: Reminder) async throws {
         try await db.queue.write { d in
-            var r = reminder
+            guard var r = try Reminder.fetchOne(d, key: reminder.id), r.deletedAt == nil else { return }
             try mutate(&r, d)
             r.updatedAt = self.now()
             try r.update(d)
@@ -108,41 +115,53 @@ final class RemindersViewModel {
     }
 
     func snooze(_ r: Reminder) async throws {
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: now())!
-        let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow)!
+        let fire = now().addingTimeInterval(3600)
         try await write({ r, _ in
+            guard r.state == .scheduled || r.state == .fired else { return }
             r.state = .scheduled
             r.fireAt = fire
         }, on: r)
     }
 
     func acceptSuggested(_ r: Reminder) async throws {
-        try await write({ r, _ in r.state = .scheduled }, on: r)
+        guard suggested.contains(where: { $0.id == r.id }), let date = fireDate(r), date > now() else { return }
+        try await write({ r, _ in
+            guard r.state == .suggested else { return }
+            r.fireAt = date
+            r.state = .scheduled
+        }, on: r)
+    }
+
+    func dismissSuggested(_ r: Reminder) async throws {
+        try await write({ r, _ in if r.state == .suggested { r.state = .dismissed } }, on: r)
     }
 
     /// Edit sheet save: new title + fire date keep the reminder scheduled.
     func updateReminder(_ r: Reminder, title: String, fireAt: Date) async throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, r.state == .done || fireAt > now() else { throw ReminderEditError.invalid }
         try await write({ r, _ in
             r.title = title
             r.fireAt = fireAt
+            r.timeZoneId = calendar.timeZone.identifier
             if r.state != .done { r.state = .scheduled }
         }, on: r)
     }
 
     func deleteReminder(_ r: Reminder) async throws {
-        try await db.queue.write { d in
-            var x = r
-            x.deletedAt = now()
-            try x.update(d)
-        }
+        try await write({ r, _ in r.deletedAt = now() }, on: r)
     }
 
     func addReminder(title: String, fireAt: Date) async throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, fireAt > now() else { throw ReminderEditError.invalid }
         let r = Reminder(id: UUID(), createdAt: now(), updatedAt: now(), deletedAt: nil,
-                         deviceId: "", itemId: nil, title: title,
+                         deviceId: deviceId, itemId: nil, title: title,
                          anchorFieldKey: nil, offsetSeconds: nil, fireAt: fireAt,
                          timeZoneId: calendar.timeZone.identifier, origin: .user,
                          state: .scheduled, notificationId: nil)
         try await db.queue.write { d in try r.insert(d) }
     }
 }
+
+enum ReminderEditError: Error { case invalid }

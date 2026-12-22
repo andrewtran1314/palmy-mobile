@@ -28,12 +28,11 @@ struct RootView: View {
     /// Hold-to-talk: the live take owned here so the sheet can never kill it.
     /// Post-save toast state.
     @State private var savedToast: CaptureCoordinator.SavedResult?
-    @State private var showAsk = false
+    @State private var askRequest: AskRequest?
     @State private var showDictate = false
-    @State private var askContext: String?
-    /// A question sent automatically once Ask opens (Library's last row).
-    @State private var askQuestion: String?
     @State private var remindersVM: RemindersViewModel?
+    @State private var focusedReminder: Reminder?
+    @State private var notificationDestination: NotificationDelegate.Destination?
     @State private var libraryVM: LibraryViewModel?
     @State private var showShareSheet = false
     @State private var keyboardVisible = false
@@ -41,8 +40,7 @@ struct RootView: View {
     @AppStorage("palmy.onboarded") private var onboarded = false
     @State private var showOnboarding = false
     @State private var onboardingStep = 0
-    /// Post-sign-in success hold inside the gate overlay.
-    @State private var gateSuccess = false
+    @State private var preparedStoreGeneration: Int?
     /// Debug args + AttachmentImageMigration run once per launch, not
     /// per store rebind.
     @State private var didRunLaunchTasks = false
@@ -66,16 +64,16 @@ struct RootView: View {
         #endif
     }
 
-    var body: some View {
+    private var shell: some View {
         ZStack(alignment: .leading) {
             // section content
             NavigationStack {
                 ZStack(alignment: .bottom) {
                     PalmyTheme.bg.ignoresSafeArea()
                     tabContent
-                    if tab != .notetaker { bottomChrome }
+                    if tab != .notetaker && !librarySelecting { bottomChrome }
 
-                    if meetingSession.active && !meetingSession.presented && !dockHidden {
+                    if meetingSession.active && !meetingSession.presented && !dockHidden && !librarySelecting {
                         if let rec = meetingSession.recorder {
                             RecordingPill(recorder: rec) {
                                 meetingSession.presented = true
@@ -87,7 +85,7 @@ struct RootView: View {
                         }
                     }
 
-                    if let toast = savedToast, !dockHidden {
+                    if let toast = savedToast, !dockHidden && !librarySelecting {
                         SaveToast(result: toast,
                                   onEdit: {
                                       savedToast = nil
@@ -118,7 +116,8 @@ struct RootView: View {
                         if let vm = remindersVM {
                             RemindersView(viewModel: vm,
                                           onBack: { pushedScreen = nil },
-                                          onOpenItem: { detailItemId = $0.id })
+                                          onOpenItem: { detailItemId = $0.id },
+                                          focusedReminder: focusedReminder)
                         }
                     case .settings:
                         SettingsView(viewModel: settingsViewModel(),
@@ -161,6 +160,35 @@ struct RootView: View {
         .animation(PalmyTheme.spring, value: drawerOpen)
         .animation(.easeOut(duration: 0.2), value: dockHidden)
         .gesture(edgeDrag)
+    }
+
+    var body: some View {
+        ZStack {
+            PalmyTheme.bg.ignoresSafeArea()
+            if showOnboarding {
+                OnboardingView(step: onboardingStep) {
+                    onboarded = true
+                    showOnboarding = false
+                }
+                .transition(.opacity)
+            } else if gateShown {
+                if env.cloudUser == nil { AccountGateView() } else { gateSuccessView }
+            } else if let updateURL = requiredUpdateURL {
+                RequiredUpdateView(url: updateURL)
+            } else if !shellBlocked {
+                shell
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: showOnboarding)
+        .task(id: "\(scenePhase)-\(env.isOnline)") {
+            guard scenePhase == .active else { return }
+            await env.refreshAppConfiguration()
+            guard env.isOnline else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(120)) } catch { break }
+                await env.refreshAppConfiguration()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(
             for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
@@ -172,11 +200,13 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(
             for: .palmyOpenCapture)) { _ in
             CaptureLaunchRequest.openCapture = false
+            guard requiredUpdateURL == nil else { return }
             sessionEntry = .idle
         }
         .onReceive(NotificationCenter.default.publisher(
             for: .palmyOpenDictate)) { _ in
             DictateLaunchRequest.openDictate = false
+            guard requiredUpdateURL == nil else { return }
             showDictate = true
         }
         .animation(.easeOut(duration: 0.2), value: savedToast != nil)
@@ -189,47 +219,24 @@ struct RootView: View {
         }
         .onAppear { meetingSession.env = env }
         .fullScreenCover(isPresented: Binding(
-            get: { meetingSession.presented },
+            get: { !shellBlocked && meetingSession.presented && meetingSession.recorder != nil },
             set: { meetingSession.presented = $0 })) {
             if let rec = meetingSession.recorder {
-                RecordingView(recorder: rec, title: meetingSession.title) {
+                RecordingView(recorder: rec, title: meetingSession.title, meetingSession: meetingSession, onMinimize: {
                     meetingSession.presented = false
-                }
+                }, onDiscard: { meetingSession.discard(rec) })
             }
         }
-        // Onboarding + sign-in gate ride an overlay instead of covers so
-        // both directions crossfade — no slide, and the shell rebuilds
-        // underneath while the success state still covers it.
-        .overlay {
-            ZStack {
-                if showOnboarding {
-                    OnboardingView(step: onboardingStep) {
-                        onboarded = true
-                        showOnboarding = false
-                    }
-                    .transition(.opacity)
-                    .zIndex(2)
-                }
-                if gateShown {
-                    Group {
-                        if gateSuccess { gateSuccessView } else { AccountGateView() }
-                    }
-                    .transition(reduceMotion
-                                ? .opacity
-                                : .opacity.combined(with: .scale(scale: 0.98)))
-                    .zIndex(1)
-                }
-            }
-            .animation(.easeOut(duration: 0.25), value: gateShown)
-            .animation(.easeOut(duration: 0.25), value: showOnboarding)
-        }
-        .fullScreenCover(isPresented: $showAsk) {
-            AskPalmyView(contextMessage: askContext,
-                         initialQuestion: askQuestion,
-                         fakeQuestion: Self.fakeAskQuestion())
+        .fullScreenCover(item: Binding(
+            get: { shellBlocked ? nil : askRequest },
+            set: { askRequest = $0 })) { request in
+            AskPalmyView(contextMessage: request.context,
+                         initialQuestion: request.question,
+                         fakeQuestion: request.fakeQuestion)
+                .environment(meetingSession)
         }
         .sheet(isPresented: Binding(
-            get: { sessionEntry != nil },
+            get: { !shellBlocked && sessionEntry != nil },
             set: { if !$0 { sessionEntry = nil } })) {
             if let entry = sessionEntry {
                 CaptureSessionView(
@@ -245,7 +252,9 @@ struct RootView: View {
                 .presentationDragIndicator(.visible)
             }
         }
-        .sheet(isPresented: $showDictate) {
+        .sheet(isPresented: Binding(
+            get: { !shellBlocked && showDictate },
+            set: { showDictate = $0 })) {
             DictateView(vm: DictateViewModel(env: env,
                                              coordinator: coordinator
                                                 ?? CaptureCoordinator(env: env))) {
@@ -266,10 +275,16 @@ struct RootView: View {
         // Re-runs on every store rebind (sign-in/out): all view models
         // are rebuilt against the new store, never reused across accounts.
         .task(id: env.storeGeneration) {
-            MeetingActivity.discardAll()
+            let generation = env.storeGeneration
+            #if DEBUG
+            if env.cloudUser != nil && ProcessInfo.processInfo.arguments.contains("-PalmyStubSignIn") {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, generation == env.storeGeneration else { return }
+            }
+            #endif
+            if !didRunLaunchTasks { MeetingActivity.discardAll() }
             let vm = DrawerViewModel(queue: env.queue)
             viewModel = vm
-            await vm.refresh()
             let tvm = TodayViewModel(db: env.db, repo: env.repo, queue: env.queue,
                                      now: env.now, isOnline: { env.isOnline },
                                      filesDir: env.filesDir)
@@ -280,7 +295,7 @@ struct RootView: View {
             todayVM = tvm
             coordinator = coord
             tvm.start()
-            let rvm = RemindersViewModel(db: env.db, now: env.now)
+            let rvm = RemindersViewModel(db: env.db, deviceId: env.deviceId, now: env.now)
             remindersVM = rvm
             rvm.start()
             let lvm = LibraryViewModel(db: env.db, now: env.now,
@@ -288,6 +303,9 @@ struct RootView: View {
                                        semantic: env.semanticSearch)
             libraryVM = lvm
             lvm.start()
+            preparedStoreGeneration = generation
+            await vm.refresh()
+            guard !Task.isCancelled, generation == env.storeGeneration else { return }
             // Meetings orphaned by a killed app: re-read empty summaries,
             // then finalize any pending-audio left mid-recording.
             try? await env.queue.requeueOrphanedMeetingSummaries()
@@ -307,37 +325,15 @@ struct RootView: View {
                 Task.detached { _ = await AttachmentImageMigration.run(db: env.db, filesDir: env.filesDir) }
             }
         }
-        .onChange(of: env.cloudUser == nil) { _, signedOut in
-            if signedOut {
-                gateSuccess = false
-            } else if onboarded && !Self.authGateSkipped() {
-                // The gate was up until this sign-in flipped cloudUser.
-                // Sign-in finished while the gate was up: hold the success
-                // state until the new store is bound (generation bumps →
-                // VMs rebuild under the overlay), ~2s max.
-                gateSuccess = true
-                let gen = env.storeGeneration
-                Task { @MainActor in
-                    let deadline = Date().addingTimeInterval(2)
-                    while env.storeGeneration == gen && Date() < deadline {
-                        try? await Task.sleep(nanoseconds: 100_000_000)
-                    }
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    withAnimation(.easeOut(duration: 0.3)) { gateSuccess = false }
-                }
-            }
-        }
         .onChange(of: env.cloudUser?.id) { _, _ in
             // Account switch: close every surface and land on Home root —
             // nothing from the previous session stays on screen.
             drawerOpen = false
             pushedScreen = nil
             sessionEntry = nil
-            showAsk = false
+            askRequest = nil
             showDictate = false
             detailItemId = nil
-            askContext = nil
-            askQuestion = nil
             savedToast = nil
             tabRaw = PalmyTab.home.rawValue
             if env.cloudUser != nil {
@@ -350,8 +346,7 @@ struct RootView: View {
                 await meetingSession.stopAndSave()
             }
             // Notification taps deep-link into the pushed screen.
-            NotificationDelegate.shared.onOpenItem = { id in detailItemId = id }
-            NotificationDelegate.shared.onOpenSubscription = { pushedScreen = .subscriptions }
+            NotificationDelegate.shared.onOpen = { destination in notificationDestination = destination }
             NotificationDelegate.shared.onMeetingInactivity = { id, keepRecording in
                 guard let rec = meetingSession.recorder, rec.recordingId == id,
                       rec.awaitingInactivityResponse else { return }
@@ -360,10 +355,6 @@ struct RootView: View {
                 } else {
                     meetingSession.presented = true
                 }
-            }
-            NotificationCenter.default.addObserver(
-                forName: .palmyOpenNotetaker, object: nil, queue: .main) { _ in
-                    tab = .notetaker
             }
             _ = NotificationCenter.default.addObserver(
                 forName: .palmyOpenPaywall, object: nil, queue: .main) { _ in
@@ -398,11 +389,11 @@ struct RootView: View {
                 showDictate = true
             }
             // "Open Capture on launch" setting + the Action Button intent.
-            if AppPrefs.openCaptureOnLaunch || CaptureLaunchRequest.openCapture {
+            if requiredUpdateURL == nil, AppPrefs.openCaptureOnLaunch || CaptureLaunchRequest.openCapture {
                 CaptureLaunchRequest.openCapture = false
                 sessionEntry = .idle
             }
-            if DictateLaunchRequest.openDictate {
+            if requiredUpdateURL == nil, DictateLaunchRequest.openDictate {
                 DictateLaunchRequest.openDictate = false
                 showDictate = true
             }
@@ -424,17 +415,54 @@ struct RootView: View {
             if !onboarded { showOnboarding = true }
             #endif
         }
+        .onChange(of: notificationDestination) { _, _ in openNotificationDestination() }
+        .onChange(of: shellBlocked) { _, blocked in if !blocked { openNotificationDestination() } }
+        .onChange(of: remindersVM != nil) { _, ready in if ready { openNotificationDestination() } }
+        .onChange(of: pushedScreen) { _, screen in if screen != .reminders { focusedReminder = nil } }
+        .onReceive(NotificationCenter.default.publisher(for: .palmyOpenNotetaker)) { notice in
+            tab = .notetaker
+            if let target = notice.object as? MeetingActivityRoute {
+                if let recordingId = target.recordingId,
+                   recordingId == meetingSession.recorder?.recordingId {
+                    meetingSession.presented = true
+                } else if let id = target.itemId {
+                    meetingSession.presented = false
+                    notificationDestination = .item(id)
+                }
+            }
+        }
     }
 
-    /// Gate visibility: the form while signed out, the success hold while
-    /// the store rebind lands underneath.
-    private var gateVisible: Bool {
-        onboarded && env.cloudUser == nil && !Self.authGateSkipped()
+    private func openNotificationDestination() {
+        guard !shellBlocked, remindersVM != nil, let notificationDestination else { return }
+        self.notificationDestination = nil
+        switch notificationDestination {
+        case .item(let id):
+            if let item = try? env.repo.item(id: id), item.deletedAt == nil { detailItemId = id }
+        case .subscriptions:
+            pushedScreen = .subscriptions
+        case .reminders(let id):
+            focusedReminder = try? env.repo.reminder(id: id)
+            pushedScreen = .reminders
+        }
     }
-    private var gateShown: Bool { gateVisible || gateSuccess }
 
-    /// "You're in" — holds until the new store's VMs are mounted, then the
-    /// whole overlay crossfades onto an already-rendered Home.
+    private var gateShown: Bool {
+        guard !Self.authGateSkipped(), onboarded else { return false }
+        return env.cloudUser == nil || preparedStoreGeneration != env.storeGeneration
+            || todayVM?.hasLoadedSnapshot != true
+    }
+
+    private var shellBlocked: Bool {
+        gateShown || showOnboarding || (!onboarded && !Self.authGateSkipped()) || requiredUpdateURL != nil
+    }
+
+    private var requiredUpdateURL: URL? {
+        guard !meetingSession.active, sessionEntry == nil, !showDictate, askRequest == nil else { return nil }
+        return env.confirmedAppConfiguration?.requiredUpdate(
+            current: env.appVersion, freshlyFetched: true, online: env.isOnline)
+    }
+
     private var gateSuccessView: some View {
         VStack(spacing: 0) {
             Spacer()
@@ -451,6 +479,7 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PalmyTheme.bg.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("authSuccess")
     }
 
@@ -493,10 +522,7 @@ struct RootView: View {
                              lvm.focusSearch = true
                          },
                          onBell: { pushedScreen = .reminders },
-                         onAskContext: { text in
-                             askContext = text
-                             showAsk = true
-                         },
+                         onAskContext: { askRequest = AskRequest(context: $0) },
                          onOpenItem: { detailItemId = $0.id },
                          onSeeAll: { tab = .library })
                     .opacity(tab == .home ? 1 : 0)
@@ -507,11 +533,8 @@ struct RootView: View {
                             onMenu: { openDrawer() },
                             onBell: { pushedScreen = .reminders },
                             onOpenItem: { detailItemId = $0.id },
-                            onAsk: { question in
-                                askContext = nil
-                                askQuestion = question.isEmpty ? nil : question
-                                showAsk = true
-                            },
+                            onNewNote: { sessionEntry = .type },
+                            onAsk: { askRequest = AskRequest(question: $0) },
                             onUpgrade: { pushedScreen = .paywall })
                     .opacity(tab == .library ? 1 : 0)
                     .allowsHitTesting(tab == .library)
@@ -528,6 +551,13 @@ struct RootView: View {
                     .accessibilityHidden(tab != .notetaker)
             }
         }
+    }
+
+    private struct AskRequest: Identifiable {
+        let id = UUID()
+        var context: String?
+        var question: String?
+        var fakeQuestion: String?
     }
 
     private static func fakeAskQuestion() -> String? {
@@ -552,6 +582,8 @@ struct RootView: View {
         keyboardVisible
     }
 
+    private var librarySelecting: Bool { tab == .library && libraryVM?.selecting == true }
+
     private func openDrawer() {
         drawerOpen = true
         Task { await viewModel?.refresh() }
@@ -574,6 +606,10 @@ struct RootView: View {
         if args.contains("-PalmyOpenType") { sessionEntry = .type }
         if args.contains("-PalmyShareTest") { showShareSheet = true }
         if args.contains("-PalmyOpenVoice") { sessionEntry = .listen }
+        if args.contains("-PalmyOpenDictate") { showDictate = true }
+        if let image = ProcessInfo.processInfo.environment["PALMY_GPS_PHOTO_FIXTURE"].flatMap({ Data(base64Encoded: $0) }) {
+            sessionEntry = .attached(images: [image], pdfs: [], source: .photo)
+        }
         if args.contains("-PalmySessionPhoto") || args.contains("-PalmySessionFiles") {
             let count = args.contains("-PalmySessionFiles") ? 2 : 1
             let colors: [UIColor] = [.systemOrange, .systemTeal]
@@ -600,7 +636,9 @@ struct RootView: View {
             sessionEntry = .attached(images: images, pdfs: pdfs, source: .photo)
         }
         if args.contains("-PalmyFakeAsk") || args.contains("-PalmyOpenAsk")
-            || args.contains("-PalmyAskListening") { showAsk = true }
+            || args.contains("-PalmyAskListening") {
+            askRequest = AskRequest(fakeQuestion: Self.fakeAskQuestion())
+        }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1) {
             switch args[i + 1] {
             case "library": tab = .library
@@ -609,10 +647,23 @@ struct RootView: View {
             case "settings": pushedScreen = .settings
             case "account": pushedScreen = .account
             case "subscriptions": pushedScreen = .subscriptions
+            case "paywall": pushedScreen = .paywall
             default: tab = .home
             }
         }
         if args.contains("-PalmyOpenDrawer") { openDrawer() }
+        if args.contains("-PalmyAuditReminderDelivery") {
+            Task {
+                let center = UNUserNotificationCenter.current()
+                guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+                let reminder = Reminder(id: UUID(), createdAt: env.now(), updatedAt: env.now(), deletedAt: nil,
+                                        deviceId: env.deviceId, itemId: nil, title: "Call Linh after lunch",
+                                        anchorFieldKey: nil, offsetSeconds: nil, fireAt: env.now().addingTimeInterval(8),
+                                        timeZoneId: TimeZone.current.identifier, origin: .user, state: .scheduled, notificationId: nil)
+                try? env.repo.saveReminder(reminder)
+                await env.rescheduleNotifications()
+            }
+        }
         if let i = args.firstIndex(of: "-PalmyIngestPDF"), args.indices.contains(i + 1) {
             Task { _ = try? await env.capture.ingestPDF(URL(fileURLWithPath: args[i + 1])) }
         }

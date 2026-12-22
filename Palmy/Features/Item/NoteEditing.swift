@@ -7,11 +7,14 @@ import PalmyCore
 struct FormattedBody: View {
     let text: String
     /// Collapse threshold in rendered lines.
-    var maxLines = 8
+    var maxLines: Int? = 8
+    var verbatim = false
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var blocks: [NoteFormatter.Block] { NoteFormatter.blocks(from: text) }
+    private var blocks: [NoteFormatter.Block] {
+        verbatim ? NoteFormatter.verbatimBlocks(from: text) : NoteFormatter.blocks(from: text)
+    }
 
     /// Rough line estimate per block — bullets/numbering are single lines in
     /// the count per spec; paragraphs estimate by character width.
@@ -23,13 +26,13 @@ struct FormattedBody: View {
     }
 
     private var needsCollapse: Bool {
-        blocks.reduce(0) { $0 + lineEstimate($1) } > maxLines
+        maxLines.map { limit in blocks.reduce(0) { $0 + lineEstimate($1) } > limit } ?? false
     }
 
     /// Blocks shown while collapsed: whole blocks until the line budget is
     /// spent; the last paragraph is truncated with lineLimit.
     private var visible: [(block: NoteFormatter.Block, lineLimit: Int?)] {
-        if expanded || !needsCollapse { return blocks.map { ($0, nil) } }
+        guard let maxLines, !expanded, needsCollapse else { return blocks.map { ($0, nil) } }
         var out: [(NoteFormatter.Block, Int?)] = []
         var used = 0
         for block in blocks {
@@ -123,23 +126,28 @@ struct FormattedBody: View {
 struct NoteEditSheet: View {
     let initialTitle: String
     let initialBody: String
-    let onSave: (String, String) -> Void
+    let initialSummary: String?
+    let onSave: (String, String, String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var body_: String
+    @State private var summary: String
     @FocusState private var bodyFocused: Bool
 
-    init(title: String, body: String, onSave: @escaping (String, String) -> Void) {
+    init(title: String, body: String, summary: String? = nil,
+         onSave: @escaping (String, String, String?) -> Void) {
         initialTitle = title
         initialBody = body
+        initialSummary = summary
         self.onSave = onSave
         _title = State(initialValue: title)
         _body_ = State(initialValue: body)
+        _summary = State(initialValue: summary ?? "")
     }
 
     private var unchanged: Bool {
-        title == initialTitle && body_ == initialBody
+        title == initialTitle && body_ == initialBody && summary == (initialSummary ?? "")
     }
 
     var body: some View {
@@ -157,8 +165,26 @@ struct NoteEditSheet: View {
                     .scrollContentBackground(.hidden)
                     .focused($bodyFocused)
                     .scrollDismissesKeyboard(.interactively)
+                    .accessibilityLabel("Content")
                     .padding(.horizontal, PalmyTheme.Spacing.lg - 5)
                     .frame(maxHeight: .infinity)
+                if initialSummary != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Divider()
+                        Text("Summary (optional)")
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .padding(.top, 8)
+                            .accessibilityHidden(true)
+                        TextField("Summary (optional)", text: $summary, axis: .vertical)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .lineLimit(1...3)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("noteSummaryEditor")
+                    }
+                    .padding(.horizontal, PalmyTheme.Spacing.lg)
+                }
             }
             .background(PalmyTheme.bg)
             .dismissKeyboardOnTap()
@@ -170,7 +196,7 @@ struct NoteEditSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save") {
-                        onSave(title, body_)
+                        onSave(title, body_, initialSummary == nil ? nil : summary)
                         dismiss()
                     }
                     .font(.body.weight(.semibold))

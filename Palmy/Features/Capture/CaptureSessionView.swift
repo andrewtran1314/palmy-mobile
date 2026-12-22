@@ -55,7 +55,13 @@ struct CaptureSessionView: View {
         VStack(spacing: 0) {
             header
             thread
-            palmyBubble
+            if let vm, vm.images.contains(where: \.hasLocation) {
+                photoLocationConsent(vm)
+                    .padding(.horizontal, PalmyTheme.Spacing.lg)
+                    .padding(.bottom, 8)
+            } else {
+                palmyBubble
+            }
             attachRow
             composer
             saveButton
@@ -225,6 +231,12 @@ struct CaptureSessionView: View {
                         .frame(maxWidth: 300, alignment: .trailing)
                 }
                 attachmentStrip
+                if let vm, vm.images.contains(where: \.hasLocation) {
+                    switch vm.bubble {
+                    case .note, .reminder, .clarify: palmyBubble
+                    case .photos: EmptyView()
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, PalmyTheme.Spacing.lg)
@@ -233,6 +245,26 @@ struct CaptureSessionView: View {
             .scrollDismissesKeyboard(.interactively)
             .frame(maxHeight: .infinity)
         }
+    }
+
+    private func photoLocationConsent(_ model: SessionVM) -> some View {
+        @Bindable var vm = model
+        return Toggle(isOn: $vm.includePhotoLocations) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Save photo location")
+                    .font(PalmyFont.body.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fg)
+                Text("Look up the photo’s GPS in Maps. Saved places sync and can appear in Ask Palmy.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(PalmyTheme.accentFoot)
+        .padding(12)
+        .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card).strokeBorder(PalmyTheme.border))
+        .accessibilityIdentifier("savePhotoLocation")
     }
 
     @ViewBuilder private var attachmentStrip: some View {
@@ -380,7 +412,7 @@ struct CaptureSessionView: View {
                 showScanner = true
             }
             PhotosPicker(selection: $photoSelection, maxSelectionCount: 5,
-                         matching: .images, photoLibrary: .shared()) {
+                         matching: .images, preferredItemEncoding: .current, photoLibrary: .shared()) {
                 PalmyIcon(.photos, size: 22)
                     .foregroundStyle(PalmyTheme.fg)
                     .frame(width: 44, height: 44)
@@ -687,22 +719,23 @@ struct CaptureSessionView: View {
     /// stop the take, keep the cleaned text and focus the field.
     private func stopListeningForTyping() {
         guard vm?.listening == true else { return }
-        commitListeningNow()
-        fieldFocused = true
+        settleListening(forTyping: true)
     }
 
-    private func commitListeningNow() {
-        settlingSpeech?.cancel()
-        settlingSpeech = nil
-        liveTranscriber.stop()
-        if vm?.listening == true { finishListening() }
-    }
-
-    private func settleListening() {
+    private func settleListening(forTyping: Bool = false) {
         guard vm?.listening == true, settlingSpeech == nil else { return }
         liveTranscriber.stop(allowPolishCompletion: true)
-        let raw = liveTranscriber.rawTranscript
         settlingSpeech = Task { @MainActor in
+            await liveTranscriber.finishRecognition()
+            guard !Task.isCancelled else { return }
+            if forTyping {
+                finishListening()
+                liveTranscriber.stop()
+                settlingSpeech = nil
+                fieldFocused = true
+                return
+            }
+            let raw = liveTranscriber.rawTranscript
             let formatted = await LiveSpeechPolisher.formatCapture(raw) { text in
                 #if DEBUG
                 if let fixture = ProcessInfo.processInfo.environment["PALMY_CAPTURE_FORMAT_FIXTURE"] {
@@ -729,8 +762,9 @@ struct CaptureSessionView: View {
         listenStart = Date()
         let t = liveTranscriber
         t.locale = .current
-        // Soniox if the proxy mints a token, Apple silently otherwise.
+        t.canStream = { env.isOnline && !env.meetingConnectionConstrained }
         t.tokenFetcher = { p in try? await env.extraction.sttCredential(providers: p) }
+        t.onCloudUsage = { words, seconds in env.reportVoiceUsage(words: words, seconds: seconds) }
         t.polishOperation = { [weak t] text in
             #if DEBUG
             if let fixture = ProcessInfo.processInfo.environment["PALMY_CAPTURE_PHRASE_FIXTURE"] {
@@ -766,7 +800,7 @@ struct CaptureSessionView: View {
         let raw = liveTranscriber.rawTranscript
         guard !raw.isEmpty else { return }
         vm.voiceSeconds += liveTranscriber.recordedSeconds
-        let cleaned = formatted ?? liveTranscriber.transcript
+        let cleaned = formatted ?? SpeechPresentation.clean(liveTranscriber.transcript)
         if cleaned != raw { vm.rawVoiceText = raw }
         // The take replaces itself in place — typed text stays in front.
         let final = joinedComposerText(vm.composer, cleaned)
@@ -811,6 +845,12 @@ final class SessionVM {
     struct SessionImage: Identifiable {
         let id = UUID()
         let data: Data
+        let hasLocation: Bool
+
+        init(_ data: Data) {
+            self.data = data
+            hasLocation = PhotoLocation(imageData: data) != nil
+        }
     }
 
     enum BubbleKind {
@@ -822,6 +862,7 @@ final class SessionVM {
 
     var turns: [String] = []
     var images: [SessionImage] = []
+    var includePhotoLocations = false
     var pdfs: [SessionPDF] = []
     var composer = ""
     var listening = false
@@ -908,6 +949,7 @@ final class SessionVM {
 
     func removeImage(_ img: SessionImage) {
         images.removeAll { $0.id == img.id }
+        if !images.contains(where: \.hasLocation) { includePhotoLocations = false }
         reparse()
     }
 
@@ -998,7 +1040,7 @@ final class SessionVM {
             CaptureBundle(text: combinedText(), images: images.map(\.data),
                           pdfURLs: pdfs.map(\.url), source: entrySource,
                           voiceSeconds: voiceSeconds > 0 ? voiceSeconds : nil,
-                          originalText: rawVoiceText),
+                          originalText: rawVoiceText, includePhotoLocations: includePhotoLocations),
             reminder: reminderDraft())
     }
 }

@@ -23,13 +23,28 @@ final class MeetingSession {
     var savedCount = 0
 
     @ObservationIgnored weak var env: AppEnvironment?
+    @ObservationIgnored var voiceReporter: ((Int) -> Void)?
     @ObservationIgnored private var activity = MeetingActivity()
+    @ObservationIgnored private var liveAsk: MeetingAskViewModel?
     @ObservationIgnored private var monitor: Timer?
     @ObservationIgnored private var lastPhase: MeetingRecorder.Phase = .idle
     @ObservationIgnored private var backgroundSaveTask: UIBackgroundTaskIdentifier = .invalid
 
     var active: Bool {
         recorder?.phase == .recording || recorder?.phase == .paused
+    }
+
+    func askWhileRecording() -> MeetingAskViewModel? {
+        guard let recorder, let env, active else { return nil }
+        if let liveAsk { return liveAsk }
+        let model = MeetingAskViewModel(env: env, recorder: recorder, title: title)
+        liveAsk = model
+        return model
+    }
+
+    private func closeLiveAsk() {
+        liveAsk?.closeLiveSession()
+        liveAsk = nil
     }
 
     /// Meeting id the finished recording should merge into (Resume) —
@@ -59,6 +74,24 @@ final class MeetingSession {
             return token
         }
         rec.polishOperation = { [weak self] text in try await self?.env?.polishSpeech(text) }
+        rec.stitchOperation = { [weak self] window in try await self?.env?.stitchSpeech(window) }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingStitch") {
+            rec.unreliableConnection = { false }
+            rec.polishOperation = nil
+            rec.stitchOperation = { window in
+                try await Task.sleep(for: .milliseconds(300))
+                switch window.text {
+                case "by Friday.":
+                    return .init(action: .merge, text: "We need the report by Friday.")
+                case "The budget is approved":
+                    return .init(action: .keep, text: "The budget is approved.")
+                default:
+                    return .init(action: .merge, text: window.previous + " " + window.text)
+                }
+            }
+        }
+        #endif
         rec.onInactivityChange = { [weak self, weak rec] pending in
             guard let rec else { return }
             self?.updateInactivityNotification(recordingId: rec.recordingId, pending: pending)
@@ -66,10 +99,23 @@ final class MeetingSession {
         rec.onStopped = { [weak self, weak rec] in
             if let rec { self?.finish(rec) }
         }
+        rec.onStarted = { [weak self, weak rec] in
+            guard let self, let rec else { return }
+            self.activity.start(title: title, recorder: rec)
+            MeetingCommands.register(recordingId: rec.recordingId) { [weak self, weak rec] command in
+                guard let self, let rec else { return }
+                rec.handleCommand(command)
+                if rec.phase != .stopped {
+                    self.lastPhase = rec.phase
+                    self.lastActivityMuted = rec.muted
+                    self.activity.update(recorder: rec)
+                }
+                await self.activity.waitForUpdate()
+            }
+        }
         recorder = rec
         lastPhase = .idle
         presented = true
-        activity.start(title: title, startedAt: Date())
         monitor?.invalidate()
         monitor = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -89,6 +135,7 @@ final class MeetingSession {
         content.title = String(localized: "Still recording?")
         content.body = String(localized: "If there’s no response or speech, Palmy will stop and save this meeting.")
         content.categoryIdentifier = "meeting-inactivity"
+        content.sound = .default
         content.userInfo = ["meetingRecordingId": recordingId.uuidString]
         Task {
             try? await center.add(UNNotificationRequest(identifier: key, content: content, trigger: nil))
@@ -101,6 +148,7 @@ final class MeetingSession {
     /// Last time the Live Activity got a transcript-line refresh — lines
     /// repost at most every 10 s, phase changes always push.
     @ObservationIgnored private var lastActivityLinePush = Date.distantPast
+    @ObservationIgnored private var lastActivityMuted = false
 
     /// Poll the recorder: keep the Live Activity in sync and run the
     /// finish→save flow as soon as the meeting stops — works even when the
@@ -112,10 +160,13 @@ final class MeetingSession {
             return
         }
         rec.updateConnectivity()
-        if rec.phase != lastPhase {
+        if rec.phase != lastPhase || lastActivityMuted != rec.muted {
+            let wasIdle = lastPhase == .idle
             lastPhase = rec.phase
+            lastActivityMuted = rec.muted
             lastActivityLinePush = Date()
-            activity.update(recorder: rec)
+            if wasIdle { activity.start(title: title, recorder: rec) }
+            else { activity.update(recorder: rec) }
         } else if rec.phase == .recording || rec.phase == .paused,
                   Date().timeIntervalSince(lastActivityLinePush) >= 10 {
             lastActivityLinePush = Date()
@@ -128,9 +179,11 @@ final class MeetingSession {
     private func finish(_ rec: MeetingRecorder) {
         guard lastPhase != .stopped else { return }
         lastPhase = .stopped
+        closeLiveAsk()
+        MeetingCommands.clear(recordingId: rec.recordingId)
         monitor?.invalidate()
         monitor = nil
-        activity.saving()
+        activity.saving(durationSeconds: rec.storedDuration)
         backgroundSaveTask = UIApplication.shared.beginBackgroundTask(withName: "Save meeting") { [weak self] in
             Task { @MainActor in self?.endBackgroundSave() }
         }
@@ -153,9 +206,38 @@ final class MeetingSession {
         // Mark stopped + kill the monitor first so tick can't race a
         // second finish().
         lastPhase = .stopped
+        closeLiveAsk()
         monitor?.invalidate(); monitor = nil
         rec.stop()
+        MeetingCommands.clear(recordingId: rec.recordingId)
+        activity.saving(durationSeconds: rec.storedDuration)
         await finishAsync(rec)
+    }
+
+    func discard(_ rec: MeetingRecorder) {
+        guard recorder === rec, active else { return }
+        // Hide this take from recovery before giving up control of the recording.
+        // Its sibling takes belong to the previously saved meeting.
+        lastPhase = .stopped
+        closeLiveAsk()
+        monitor?.invalidate()
+        monitor = nil
+        rec.stop(discarding: true)
+        reportVoice(for: rec)
+        do { try rec.discardAudio() }
+        catch { NSLog("Could not remove a discarded meeting take") }
+        activity.cancel()
+        MeetingCommands.clear(recordingId: rec.recordingId)
+        recorder = nil
+        presented = false
+        resumingItemId = nil
+    }
+
+    private func reportVoice(for rec: MeetingRecorder) {
+        let seconds = rec.cloudVoiceSeconds
+        guard seconds > 0 else { return }
+        if let voiceReporter { voiceReporter(seconds) }
+        else { env?.reportVoiceUsage(words: 0, seconds: seconds) }
     }
 
     /// Set or clear the hidden `transcription.pending` marker, preserving
@@ -193,9 +275,14 @@ final class MeetingSession {
         let id = AppPrefs.dictationLocale
         let tr = MeetingBatchTranscriber(
             locale: id.isEmpty ? .current : Locale(identifier: id))
-        let transcribe = transcribe ?? { await tr.transcribe($0) }
+        let whisper = WhisperDecoder()
+        let transcribe = transcribe ?? { file in
+            if let segments = try? await whisper.transcribe(file, language: id) { return segments }
+            guard !Task.isCancelled else { return nil }
+            return await tr.transcribe(file)
+        }
         for meetingId in ids {
-            // Marked items belong to the DeferredTranscriber (cloud first).
+            // Marked items belong to the DeferredTranscriber.
             if ((try? env.repo.fields(itemId: meetingId)) ?? [])
                 .contains(where: { $0.key == MeetingItem.transcriptionPendingKey }) {
                 continue
@@ -327,9 +414,9 @@ final class MeetingSession {
     }
 
     private func finishAsync(_ rec: MeetingRecorder) async {
-        guard let env else { return }
+        guard let env else { activity.cancel(); return }
         await rec.finishStream()
-        activity.finish(durationSeconds: Int(rec.elapsed), todoCount: 0)
+        reportVoice(for: rec)
         let now = env.now()
         let pendingAudio = rec.hasPendingAudio
         if resumingItemId == rec.meetingId,
@@ -362,6 +449,9 @@ final class MeetingSession {
             }
             if wroteItem, (try? env.repo.setFields(itemId: existing.id, fields)) != nil {
                 try? rec.finalizeAudio()
+                activity.finish(durationSeconds: rec.storedDuration, transcriptionPending: pendingAudio)
+            } else {
+                activity.cancel()
             }
             Task {
                 if pendingAudio {
@@ -406,6 +496,9 @@ final class MeetingSession {
         }
         if wroteItem, (try? env.repo.setFields(itemId: item.id, fields)) != nil {
             try? rec.finalizeAudio()
+            activity.finish(durationSeconds: rec.storedDuration, transcriptionPending: pendingAudio)
+        } else {
+            activity.cancel()
         }
         Task {
             if pendingAudio {

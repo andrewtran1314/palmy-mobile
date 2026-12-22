@@ -1,6 +1,50 @@
 import XCTest
 @testable import PalmyCore
 
+final class MeetingSummaryStreamTests: XCTestCase {
+    func testPreviewDoesNotExposeSplitTokensAndKeepsPartialBullet() {
+        XCTAssertEqual(MeetingSummaryPreview.render("#").sections, [])
+        XCTAssertEqual(MeetingSummaryPreview.render("##").sections, [])
+        XCTAssertEqual(MeetingSummaryPreview.render("## Action items\n-").sections, [.init(heading: "Action items")])
+        let preview = MeetingSummaryPreview.render("## Action items\r\n- Linh will send the")
+        XCTAssertEqual(preview.sections, [.init(heading: "Action items", bullets: ["Linh will send the"])])
+        XCTAssertNil(preview.emailSubject)
+    }
+
+    func testPreviewRendersEmailBlocksButNotSubjectAndMetadataMarkers() {
+        let preview = MeetingSummaryPreview.render("""
+            SUBJECT: Sprint recap
+            Hi all,
+
+            Here is the recap.
+
+            ## Next steps
+            - Send the deck.
+            <<<META>>>
+            {"title":"internal"}
+            """, email: true)
+        XCTAssertEqual(preview.emailSubject, "Sprint recap")
+        XCTAssertEqual(preview.sections, [
+            .init(paragraph: "Hi all,"), .init(paragraph: "Here is the recap."),
+            .init(heading: "Next steps", bullets: ["Send the deck."]),
+        ])
+    }
+
+    func testMeetingSummarySSEMapsWireActionItemsToCachedModel() throws {
+        let json = """
+            {"title":"Sync","emailSubject":null,"sections":[{"heading":"Progress","bullets":["Design done"]}],
+            "actionItems":[{"text":"Send the deck","owner":"Mai","due":"2026-12-11"}],"decisions":["Ship Friday"]}
+            """
+        let done = try XCTUnwrap(ProxyExtractionProvider.summaryEvent(.init(event: "done", data: json)))
+        guard case .done(let summary) = done else { return XCTFail("Expected summary") }
+        XCTAssertEqual(summary.actionItems, [.init(title: "Send the deck", owner: "Mai", dueDate: "2026-12-11")])
+        XCTAssertEqual(try JSONDecoder().decode(MeetingSummaryResult.self, from: JSONEncoder().encode(summary)), summary)
+        XCTAssertEqual(ProxyExtractionProvider.summaryEvent(.init(event: "delta", data: "{\"t\":\"## Risks\\n- Waiting\"}")),
+                       .delta("## Risks\n- Waiting"))
+        XCTAssertEqual(ProxyExtractionProvider.summaryEvent(.init(event: "error", data: #"{"code":"invalid_model_output"}"#)),
+                       .error(code: "invalid_model_output"))
+    }
+}
 final class MeetingSupportTests: XCTestCase {
 
     func testTranscriptStampsAndRender() {

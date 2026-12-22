@@ -40,8 +40,19 @@ final class EditableDatesTests: XCTestCase {
 
         // The user edits it — it stays editable and is what save() resolves.
         let picked = fixedNow.addingTimeInterval(5 * 86400)
-        vm.editableDate = picked
+        vm.setDate(picked)
+        await vm.parse("Pay internet next Friday")
         XCTAssertEqual(vm.editableDate, picked)
+    }
+
+    @MainActor
+    func testPastParsedTimeDoesNotReplaceFutureDefault() async {
+        let vm = ReminderComposerViewModel(provider: DraftProvider(draft: .init(
+            title: "Pay internet", anchorFieldKey: nil, offsetSeconds: nil, fireAt: fixedNow.addingTimeInterval(-10))),
+            now: { [fixedNow] in fixedNow })
+        let fallback = vm.editableDate
+        await vm.parse("Pay internet yesterday")
+        XCTAssertEqual(vm.editableDate, fallback)
     }
 
     /// "Add date" → Due date writes a user field and plants the suggested

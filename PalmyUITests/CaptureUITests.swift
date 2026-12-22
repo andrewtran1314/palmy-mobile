@@ -48,10 +48,8 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         save.tap()
 
-        let pending = app.staticTexts
-            .matching(NSPredicate(format: "label CONTAINS 'Reading your note' OR label CONTAINS 'saved'"))
-            .firstMatch
-        XCTAssertTrue(pending.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Reading your note…"].exists)
     }
 
     /// Save shows the toast; Undo drops the item again.

@@ -81,11 +81,51 @@ final class AskRemindersTests: XCTestCase {
 
     // MARK: Ask
 
+    func testAskUsesSavedPhotoLocationContextAndAnswersFromStoredMetadata() async throws {
+        let (db, repo) = try makeStack()
+        let item = mkItem("Cafe receipt")
+        try repo.insert(item, attachments: [])
+        let address = "Hải Châu, Đà Nẵng, Việt Nam"
+        let location = ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                      deviceId: "dev", itemId: item.id, key: PhotoLocation.fieldPrefix + "0",
+                                      value: "16.0678,108.2208\n\(address)", valueType: .text,
+                                      confidence: 1, origin: .user)
+        try await db.queue.write { try location.insert($0) }
+        try await repo.reindex(itemId: item.id)
+        let other = mkItem("Other receipt")
+        try repo.insert(other, attachments: [])
+        var unrelated = location
+        unrelated.id = UUID()
+        unrelated.itemId = other.id
+        unrelated.value = "21.03,105.85\nHà Nội, Việt Nam"
+        let unrelatedLocation = unrelated
+        try await db.queue.write { try unrelatedLocation.insert($0) }
+        try await repo.reindex(itemId: other.id)
+        let index = SearchIndex(db: db)
+        let vm = AskViewModel(parseQuery: { _, _, _, photoContext in
+            XCTAssertEqual(photoContext, [address], "The model receives only saved, matched addresses")
+            return SearchQuery(kind: .receipt, photoLocation: "Da Nang")
+        }, isOnline: { true }, index: index, repo: repo)
+        await vm.send("Receipts taken in Da Nang")
+        XCTAssertEqual(vm.messages.last?.sources.map(\.id), [item.id])
+        XCTAssertTrue(vm.messages.last?.text.contains(address) == true)
+        XCTAssertFalse(vm.messages.last?.text.contains("108.2208") == true)
+
+        let offlineVM = AskViewModel(parseQuery: { _, _, _, _ in XCTFail("offline should not contact AI"); return SearchQuery() },
+                                     isOnline: { false }, index: index, repo: repo)
+        await offlineVM.send("Ảnh chụp ở Đà Nẵng")
+        XCTAssertEqual(offlineVM.messages.last?.sources.map(\.id), [item.id])
+    }
+
     func testOfflineSearchFallsBackToKeywords() async throws {
         let (db, repo) = try makeStack()
         let item = mkItem("Highlands Coffee")
         try repo.insert(item, attachments: [])
-        let vm = AskViewModel(provider: ThrowingProvider(), index: SearchIndex(db: db),
+        var online = true
+        let vm = AskViewModel(parseQuery: { text, now, timeZone, _ in
+            online = false
+            return try await ThrowingProvider().parseQuery(text, now: now, timeZone: timeZone)
+        }, isOnline: { online }, index: SearchIndex(db: db),
                               repo: repo, now: { [clock] in clock.now }, calendar: cal)
         await vm.send("coffee")
         XCTAssertEqual(vm.messages.count, 2)
@@ -170,15 +210,16 @@ final class AskRemindersTests: XCTestCase {
     func testRemindersGroupsOverdueSuggestedUpcoming() async throws {
         let (db, _) = try makeStack()
         let overdue = mkReminder("Water bill", state: .scheduled, fireAt: now.addingTimeInterval(-3600))
-        let suggested = mkReminder("Electricity bill", state: .suggested, fireAt: nil)
+        let suggested = mkReminder("Electricity bill", state: .suggested, fireAt: now.addingTimeInterval(3600))
+        let expiredSuggestion = mkReminder("Expired", state: .suggested, fireAt: now.addingTimeInterval(-60))
         let upcoming = mkReminder("Flight", state: .scheduled, fireAt: now.addingTimeInterval(2 * 86400))
         let done = mkReminder("Old", state: .done, fireAt: now.addingTimeInterval(-86400))
         try await db.queue.write { d in
-            for r in [overdue, suggested, upcoming, done] { try r.insert(d) }
+            for r in [overdue, suggested, expiredSuggestion, upcoming, done] { try r.insert(d) }
         }
         let vm = RemindersViewModel(db: db, now: { [clock] in clock.now }, calendar: cal)
         vm.start()
-        XCTAssertTrue(waitFor(vm) { $0.reminders.count == 4 })
+        XCTAssertTrue(waitFor(vm) { $0.reminders.count == 5 })
         XCTAssertEqual(vm.overdue.map { $0.id }, [overdue.id])
         XCTAssertEqual(vm.suggested.map { $0.id }, [suggested.id])
         XCTAssertEqual(vm.upcomingGroups.count, 1)

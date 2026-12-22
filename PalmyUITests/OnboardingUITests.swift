@@ -1,53 +1,113 @@
 import XCTest
 
-/// First launch → 3-step onboarding incl. the AI disclosure; after "Got it"
-/// it never shows again.
 final class OnboardingUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
 
-    private var shotDir: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]
-            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots")
+    func testOnboardingShowsFeaturesAndDisclosureOnce() {
+        for appearance in ["Light", "Dark"] {
+            let dark = appearance == "Dark"
+            let titles = dark
+                ? ["Lưu lại ngay khi vừa nghĩ tới", "Tìm lại điều đã lưu", "Chủ động trước hạn"]
+                : ["Save it while it’s fresh", "Find the details later", "Stay ahead of due dates"]
+            let app = XCUIApplication()
+            let args = launchArguments(appearance: appearance, language: dark ? "vi" : "en")
+            app.launchArguments = args + ["-PalmyResetOnboarding"]
+            app.launch()
+
+            let primary = app.buttons["onboardingPrimary"]
+            let back = app.buttons["onboardingBack"]
+            let skip = app.buttons["onboardingSecondary"]
+            let tag = appearance.lowercased()
+            assertPage(titles[0], in: app)
+            XCTAssertTrue(app.staticTexts[dark ? "Nhận dạng giọng nói ngoại tuyến" : "Offline speech"].exists)
+            XCTAssertFalse(skip.exists)
+            shoot("app-onboarding-1-\(tag)")
+            primary.tap()
+
+            assertPage(titles[1], in: app)
+            shoot("app-onboarding-2-\(tag)")
+            back.tap()
+            assertPage(titles[0], in: app)
+            primary.tap()
+            primary.tap()
+
+            assertPage(titles[2], in: app)
+            let disclosure = app.staticTexts["onboardingDisclosure"]
+            XCTAssertTrue(disclosure.isHittable)
+            XCTAssertTrue(disclosure.label.contains("Palmy Cloud"))
+            XCTAssertTrue(disclosure.label.contains(dark ? "âm thanh" : "sends audio"))
+            XCTAssertGreaterThanOrEqual(primary.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(skip.frame.height, 44)
+            shoot("app-onboarding-3-\(tag)")
+            skip.tap()
+            assertAccountGate(in: app)
+
+            app.terminate()
+            app.launchArguments = args
+            app.launch()
+            assertAccountGate(in: app)
+            app.terminate()
+        }
+    }
+
+    func testNotificationChoiceStillAdvancesToSignIn() {
+        let app = XCUIApplication()
+        app.launchArguments = launchArguments(appearance: "Light", language: "en") + ["-PalmyOnboarding", "2"]
+        app.launch()
+        assertPage("Stay ahead of due dates", in: app)
+        let allowNotifications = app.buttons["onboardingPrimary"]
+        XCTAssertEqual(allowNotifications.label, "Allow notifications")
+        allowNotifications.tap()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.firstMatch.buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        assertAccountGate(in: app)
+    }
+
+    func testDisclosureCanScrollAtAccessibilityTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = launchArguments(appearance: "Dark", language: "en")
+            + ["-PalmyOnboarding", "2", "-UIPreferredContentSizeCategoryName",
+               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        assertPage("Stay ahead of due dates", in: app)
+        let disclosure = app.staticTexts["onboardingDisclosure"]
+        let skip = app.buttons["onboardingSecondary"]
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<4 where !disclosure.isHittable {
+            XCTAssertTrue(skip.isHittable)
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(disclosure.isHittable)
+        XCTAssertTrue(skip.isHittable)
+        skip.tap()
+        assertAccountGate(in: app)
+    }
+
+    private func launchArguments(appearance: String, language: String) -> [String] {
+        ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "vi" ? "vi_VN" : "en_US",
+         "-PalmyForce\(appearance)", "-PalmyTempStore", "-PalmyNoPasteChip",
+         "-PalmyForceAuthGate", "-PalmySignOut"]
+    }
+
+    private func assertPage(_ title: String, in app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                            "onboardingTitle", title))
+            .firstMatch.waitForExistence(timeout: 10))
+    }
+
+    private func assertAccountGate(in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["continueWithEmail"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["onboardingTitle"].exists)
     }
 
     private func shoot(_ name: String) {
-        let shot = XCUIScreen.main.screenshot()
-        try? shot.pngRepresentation.write(to: shotDir.appendingPathComponent(name))
-    }
-
-    func testOnboardingShowsAIDisclosureOnce() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-PalmyTempStore", "-PalmyNoPasteChip",
-                               "-PalmyResetOnboarding"]
-        app.launch()
-
-        // Step 1.
-        XCTAssertTrue(app.staticTexts["Hi, I'm Palmy."].waitForExistence(timeout: 10))
-        shoot("app-onboarding-1-light.png")
-        app.buttons["Continue"].tap()
-
-        // Step 2 — skip the notification prompt.
-        XCTAssertTrue(app.staticTexts["Never miss a due date"].waitForExistence(timeout: 5))
-        shoot("app-onboarding-2-light.png")
-        app.buttons["Not now"].tap()
-
-        // Step 3 — AI disclosure copy.
-        XCTAssertTrue(app.staticTexts["How Palmy reads your things"]
-            .waitForExistence(timeout: 5))
-        shoot("app-onboarding-3-light.png")
-        XCTAssertTrue(app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS[c] 'sent to an AI service'"))
-            .firstMatch.exists)
-        app.buttons["Got it"].tap()
-
-        // Onboarding is gone.
-        XCTAssertTrue(app.staticTexts["How Palmy reads your things"]
-            .waitForNonExistence(timeout: 5))
-
-        // Relaunch without the reset flag — onboarding must not reappear.
-        app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-PalmyTempStore", "-PalmyNoPasteChip"]
-        app.launch()
-        XCTAssertFalse(app.staticTexts["Hi, I'm Palmy."].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Ask Palmy or search"].waitForExistence(timeout: 10))
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 }

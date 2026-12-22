@@ -10,9 +10,11 @@ final class TestClock: @unchecked Sendable {
 final class StubExtractionProvider: ExtractionProvider, @unchecked Sendable {
     var results: [Result<ExtractionResult, Error>] = []
     var calls = 0
+    var lastSource: ItemSource?
 
     func extract(text: String, locale: Locale, source: ItemSource?, knownTags: [String] = [], purpose: String? = nil, meetingDate: Date? = nil) async throws -> ExtractionResult {
         calls += 1
+        lastSource = source
         let r = results.isEmpty ? .failure(ProviderError.server(status: 500)) : results.removeFirst()
         return try r.get()
     }
@@ -132,26 +134,41 @@ final class QueueTests: XCTestCase {
                          cleanedText: cleanedText)
     }
 
-    func testCleanedTextAppliedToTypedNote() async throws {
+    func testPlainNoteDoesNotTrustReclassificationOrRewrittenText() async throws {
         let provider = StubExtractionProvider()
-        provider.results = [.success(stubResult(cleanedText: "Hôm nay trả tiền điện."))]
+        var response = ExtractionResult(
+            schemaVersion: 1, kind: .bill, title: "Bill", summary: "Pay 214 today",
+            language: "vi", fields: [
+                FieldDraft(key: "amount", value: "214", valueType: .money, confidence: 1),
+                FieldDraft(key: "dueDate", value: "2030-01-01", valueType: .date, confidence: 1),
+            ], cleanedText: "Changed the pickup code")
+        response.recurring = RecurringInfo(cycle: "month", vendor: "Vendor", amount: "214", currency: "VND")
+        provider.results = [.success(response)]
         let (queue, repo, _) = try makeQueue(provider: provider)
-        var item = makeItem(rawText: "hom nay tra tien dien")
+        let text = "Ghe quay 214\nMa nhan `0042-A`\n2 kg gao"
+        var item = makeItem(rawText: text)
         item.source = .text
         try await repo.insert(item, attachments: [])
         try await queue.enqueueExtract(itemId: item.id)
 
         await queue.drain()
         let saved = try await repo.item(id: item.id)
-        XCTAssertEqual(saved?.summary, "Hôm nay trả tiền điện.")
+        XCTAssertEqual(saved?.kind, .note)
+        XCTAssertEqual(saved?.status, .ready)
+        XCTAssertEqual(saved?.title, "Ghe quay 214")
+        XCTAssertEqual(saved?.rawText, text)
+        XCTAssertEqual(saved?.summary, "")
         let fields = try await repo.fields(itemId: item.id)
-        XCTAssertEqual(fields.first { $0.key == "originalText" }?.value,
-                       "hom nay tra tien dien")
+        XCTAssertTrue(fields.isEmpty)
+        let reminders = try await repo.db.queue.read { db in try Reminder.fetchCount(db) }
+        XCTAssertEqual(reminders, 0)
     }
 
     func testCleanedTextIgnoredForScannedItem() async throws {
         let provider = StubExtractionProvider()
-        provider.results = [.success(stubResult(cleanedText: "tidied")) ]
+        var result = stubResult(cleanedText: "tidied")
+        result.kind = .document
+        provider.results = [.success(result)]
         let (queue, repo, _) = try makeQueue(provider: provider)
         let item = makeItem() // source: .camera
         try await repo.insert(item, attachments: [])
@@ -162,6 +179,48 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(saved?.summary, "ai summary")
         let fields = try await repo.fields(itemId: item.id)
         XCTAssertNil(fields.first { $0.key == "originalText" })
+    }
+
+    func testGeneralDocumentDiscardsNewAndLegacyAIFieldsEvenWhenMisclassified() async throws {
+        for kind: ItemKind in [.document, .bill, .receipt] {
+            let provider = StubExtractionProvider()
+            let text = "Tài liệu dịch về poker\n- Bộ video có phụ đề và PDF, giá 120K.\n- Xem 54 ván đấu."
+            let summary = "Tài liệu về poker.\n- Bộ video có giá 120K."
+            var result = ExtractionResult(schemaVersion: 1, kind: kind, title: "Tài liệu poker",
+                                          summary: summary, language: "vi", fields: [
+                FieldDraft(key: "amount", value: "120K", valueType: .money, confidence: 1),
+                FieldDraft(key: "currency", value: "VND", valueType: .text, confidence: 1),
+                FieldDraft(key: "dueDate", value: "2030-12-10", valueType: .date, confidence: 1),
+                FieldDraft(key: "hands", value: "54", valueType: .text, confidence: 1),
+            ])
+            result.recurring = .init(cycle: "month", vendor: "Video", amount: "120K", currency: "VND")
+            provider.results = [.success(result)]
+            let (queue, repo, db) = try makeQueue(provider: provider)
+            let item = makeItem(rawText: text)
+            try await repo.insert(item, attachments: [])
+            let location = ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                                          deviceId: item.deviceId, itemId: item.id, key: "\(PhotoLocation.fieldPrefix)0",
+                                          value: "16.0678,108.2208", valueType: .text, confidence: 1, origin: .user)
+            var legacy = location
+            legacy.id = UUID()
+            legacy.key = "currency"
+            legacy.origin = .ai
+            legacy.value = "VND"
+            try await repo.setFields(itemId: item.id, [legacy])
+            try repo.insertPhotoLocations(itemId: item.id, [location])
+            try await queue.enqueueExtract(itemId: item.id)
+            await queue.drain()
+
+            let saved = try await repo.item(id: item.id)
+            XCTAssertEqual(saved?.kind, .document)
+            XCTAssertEqual(saved?.status, .ready)
+            XCTAssertEqual(saved?.rawText, text)
+            XCTAssertEqual(saved?.summary, summary)
+            let fields = try await repo.fields(itemId: item.id)
+            XCTAssertEqual(fields, [location])
+            let reminders = try await db.queue.read { db in try Reminder.fetchCount(db) }
+            XCTAssertEqual(reminders, 0)
+        }
     }
 
     func testCaptureUserFieldsSurviveExtraction() async throws {
@@ -182,7 +241,7 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(fields.first { $0.key == "durationSeconds" }?.value, "12")
     }
 
-    func testUserEditedKeepsTitleSummaryButGetsTagsAndFields() async throws {
+    func testEditedNoteKeepsUserSummaryAndDateButNotInferredFields() async throws {
         let provider = StubExtractionProvider()
         provider.results = [.success(ExtractionResult(
             schemaVersion: 1, kind: .note, title: "AI title",
@@ -194,21 +253,25 @@ final class QueueTests: XCTestCase {
         var item = makeItem(rawText: "my edited body")
         item.source = .text
         item.title = "My title"
-        item.summary = "my edited body"
+        item.summary = "my own summary"
         try await repo.insert(item, attachments: [])
         try await repo.setFields(itemId: item.id, [
             ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                            deviceId: "dev", itemId: item.id, key: "userEdited",
-                           value: "1", valueType: .text, confidence: 1, origin: .user)
+                           value: "1", valueType: .text, confidence: 1, origin: .user),
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: "dev", itemId: item.id, key: "issuedAt",
+                           value: "2030-01-03", valueType: .date, confidence: 1, origin: .user),
         ])
         try await queue.enqueueExtract(itemId: item.id)
 
         await queue.drain()
         let saved = try await repo.item(id: item.id)
         XCTAssertEqual(saved?.title, "My title")
-        XCTAssertEqual(saved?.summary, "my edited body")
+        XCTAssertEqual(saved?.summary, "my own summary")
         let fields = try await repo.fields(itemId: item.id)
-        XCTAssertNotNil(fields.first { $0.key == "dueDate" })
+        XCTAssertNil(fields.first { $0.key == "dueDate" })
+        XCTAssertEqual(fields.first { $0.key == "issuedAt" }?.value, "2030-01-03")
         XCTAssertNotNil(fields.first { $0.key == "userEdited" })
         let tags = try await repo.tags(itemId: item.id)
         XCTAssertEqual(tags.map(\.name), ["bills"])
@@ -259,6 +322,56 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(saved?.status, .ready)
         let job = try await jobFor(itemId: item.id, repo: repo)
         XCTAssertEqual(job.state, .done)
+    }
+
+    func testNewMeetingUsesKnownAIQuotaUntilTheQueueIsUnblocked() async throws {
+        let provider = StubExtractionProvider()
+        let reset = now.addingTimeInterval(86_400)
+        provider.results = [.failure(ProviderError.quotaExceeded(kind: "ai", resetsAt: reset))]
+        let (queue, repo, db) = try makeQueue(provider: provider)
+        let first = makeMeeting(rawText: "[0:01] Budget")
+        try repo.insert(first, attachments: [])
+        try await queue.enqueueExtract(itemId: first.id)
+        await queue.drain()
+
+        let second = makeMeeting(rawText: "[0:01] Launch")
+        try repo.insert(second, attachments: [])
+        try await queue.enqueueExtract(itemId: second.id)
+        try await queue.enqueueExtract(itemId: second.id)
+        let queued = try await db.queue.read { db in
+            try AIJob.summaryJobs.filter(Column("itemId") == second.id).fetchAll(db)
+        }
+        XCTAssertEqual(queued.count, 1)
+        let paused = try XCTUnwrap(queued.first)
+        XCTAssertTrue(paused.isAIQuotaPaused)
+        XCTAssertEqual(paused.nextAttemptAt, reset)
+        await queue.drain()
+        XCTAssertEqual(provider.calls, 1)
+
+        try await queue.retryQuotaJobs()
+        let resumed = try await jobFor(itemId: second.id, repo: repo)
+        XCTAssertFalse(resumed.isAIQuotaPaused)
+        XCTAssertEqual(resumed.nextAttemptAt, now)
+    }
+
+    func testRenamedMeetingKeepsTitleWhileAIStillWritesSummary() async throws {
+        let provider = StubExtractionProvider()
+        provider.results = [.success(ExtractionResult(
+            schemaVersion: 1, kind: .meeting, title: "AI title",
+            summary: "AI summary", language: "en", fields: []))]
+        let (queue, repo, db) = try makeQueue(provider: provider)
+        let original = makeMeeting(rawText: "[0:01] budget discussion")
+        try repo.insert(original, attachments: [])
+        try repo.renameMeeting(id: original.id, title: "  Project Cedar  ", now: now)
+        try repo.setFields(itemId: original.id, [])
+        try repo.update(original)
+        try await queue.enqueueExtract(itemId: original.id)
+        await queue.drain()
+
+        let extracted = try XCTUnwrap(repo.item(id: original.id))
+        XCTAssertEqual(extracted.title, "Project Cedar")
+        XCTAssertEqual(extracted.summary, "AI summary")
+        XCTAssertEqual(try SearchIndex(db: db).search(SearchQuery(keywords: "Cedar")).map(\.id), [original.id])
     }
 
     /// askSuggestions from the meeting extract land in the hidden field.

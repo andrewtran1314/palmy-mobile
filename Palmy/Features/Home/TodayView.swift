@@ -22,6 +22,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 askBar
+                HomeNoticeSlot()
                 greetingRow
                 if viewModel.isEmpty {
                     emptyState
@@ -309,7 +310,9 @@ struct TodayView: View {
     /// for a connection, or paused until the weekly quota resets).
     private func readingBadge(_ item: Item) -> some View {
         HStack(spacing: 4) {
-            ProgressView().controlSize(.mini)
+            if viewModel.pendingKind(item) == .reading {
+                ProgressView().controlSize(.mini)
+            }
             Text(viewModel.pendingTitle(item))
                 .font(.system(size: 11))
                 .foregroundStyle(PalmyTheme.fgMuted)

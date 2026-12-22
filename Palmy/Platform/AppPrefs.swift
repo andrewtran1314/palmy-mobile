@@ -36,6 +36,10 @@ enum AppPrefs {
         get { UserDefaults.standard.string(forKey: dictationStyleKey) ?? "asSpoken" }
         set { UserDefaults.standard.set(newValue, forKey: dictationStyleKey) }
     }
+    static var dictationTone: String {
+        get { UserDefaults.standard.string(forKey: "palmy.dictationTone") ?? "neutral" }
+        set { UserDefaults.standard.set(newValue, forKey: "palmy.dictationTone") }
+    }
 
     /// Launch straight into the capture session when true.
     static let openCaptureKey = "palmy.openCaptureOnLaunch"
@@ -59,6 +63,12 @@ enum AppPrefs {
     static let summaryStyleKey = "palmy.summaryStyle"
     static var summaryStyle: String {
         UserDefaults.standard.string(forKey: summaryStyleKey) ?? "default"
+    }
+    static func customSummaryFormat(for account: String) -> String {
+        UserDefaults.standard.string(forKey: "palmy.customSummaryFormat.\(account)") ?? ""
+    }
+    static func saveCustomSummaryFormat(_ value: String, for account: String) {
+        UserDefaults.standard.set(value, forKey: "palmy.customSummaryFormat.\(account)")
     }
     static let summaryToneKey = "palmy.summaryTone"
     static var summaryTone: String {

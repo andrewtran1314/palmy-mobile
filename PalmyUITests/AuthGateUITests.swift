@@ -1,8 +1,6 @@
 import XCTest
 
 /// Auth gate screenshots + the chat-style meeting-ask shots.
-/// Uses the real backend for email/check and password sign-in via the
-/// LocalDebug.xcconfig test account (skipped without it).
 final class AuthGateUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -42,90 +40,104 @@ final class AuthGateUITests: XCTestCase {
         return (email, password)
     }
 
-    private func launchGate(style: String) -> XCUIApplication {
+    private func launchGate(style: String, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-PalmyNoOnboarding", "-PalmyTempStore",
                                "-PalmyNoPasteChip", "-PalmyForceAuthGate",
-                               "-PalmySignOut", "-PalmyForce\(style)"]
+                               "-PalmySignOut", "-PalmyForce\(style)"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["continueWithEmail"]
             .waitForExistence(timeout: 15), "gate root")
         return app
     }
 
-    /// Gate root + email step + password step (existing account) +
-    /// create-account step (new email), in light and dark.
-    func testAuthGateScreenshots() throws {
-        let creds = try credentials()
-        for (style, tag) in [("Light", "light"), ("Dark", "dark")] {
-            var app = launchGate(style: style)
-            shoot("auth-gate-\(tag).png")
+    func testSignInCoversHomeUntilStoreReadyAndOffersOfflineSpeechInSettings() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
+                               "-PalmyForceAuthGate", "-PalmySignOut", "-PalmyStubSignIn", "-PalmyForceLight"]
+        app.launch()
+        let google = app.buttons["continueWithGoogle"]
+        let home = app.buttons["Open menu"].firstMatch
+        XCTAssertTrue(google.waitForExistence(timeout: 10))
+        XCTAssertFalse(home.exists, "Signed-out screens must not expose the shell")
+        google.tap()
+        let success = app.staticTexts.matching(NSPredicate(format: "label == %@", "You're in")).firstMatch
+        XCTAssertTrue(success.waitForExistence(timeout: 5))
+        XCTAssertFalse(home.exists, "A session must not expose the shell while the new store is preparing")
+        let gateShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        gateShot.name = "auth-store-readying"
+        gateShot.lifetime = .keepAlways
+        add(gateShot)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertFalse(success.exists)
+        home.tap()
+        app.buttons["Settings"].tap()
+        let offline = app.buttons["offlineSpeechDownload"]
+        let ready = app.descendants(matching: .any)["offlineSpeechReady"].firstMatch
+        XCTAssertTrue(offline.waitForExistence(timeout: 5) || ready.exists)
+        let settingsShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        settingsShot.name = "settings-offline-speech"
+        settingsShot.lifetime = .keepAlways
+        add(settingsShot)
+    }
 
+    func testEmailCodeFlowInLightAndDark() {
+        for (style, tag) in [("Light", "light"), ("Dark", "dark")] {
+            let app = launchGate(style: style, extra: ["-PalmyStubEmailCode"])
+            XCTAssertTrue(app.staticTexts["Less to remember."].exists)
+            XCTAssertTrue(app.buttons["continueWithApple"].exists)
+            XCTAssertTrue(app.buttons["continueWithGoogle"].exists)
+            attachShot("otp-gate-\(tag)")
             app.buttons["continueWithEmail"].tap()
             let emailField = app.textFields["emailField"]
             XCTAssertTrue(emailField.waitForExistence(timeout: 5))
             emailField.tap()
-            emailField.typeText(creds.email)
-            sleep(1)
-            shoot("auth-email-step-\(tag).png")
+            emailField.typeText("reader@example.test")
             app.buttons["emailContinue"].tap()
-            XCTAssertTrue(app.secureTextFields["Password"]
-                .waitForExistence(timeout: 15), "existing account → password")
-            sleep(1)
-            shoot("auth-password-existing-\(tag).png")
-
-            app.terminate()
-            // Fresh launch for the create-account step — the email field
-            // keeps old text, so retyping would append.
-            app = launchGate(style: style)
-            app.buttons["continueWithEmail"].tap()
-            let email2 = app.textFields["emailField"]
-            XCTAssertTrue(email2.waitForExistence(timeout: 5))
-            email2.tap()
-            email2.typeText("new-\(UUID().uuidString.prefix(6))@example.com")
-            app.buttons["emailContinue"].tap()
-            XCTAssertTrue(app.secureTextFields["New password"]
-                .waitForExistence(timeout: 15), "new email → create account")
-            sleep(1)
-            shoot("auth-create-account-\(tag).png")
+            let field = app.textFields["emailCodeField"]
+            let verify = app.buttons["verifyEmailCode"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertFalse(verify.isEnabled)
+            XCTAssertFalse(app.buttons["resendEmailCode"].isEnabled)
+            XCTAssertFalse(app.buttons["Open menu"].exists)
+            attachShot("otp-verify-\(tag)")
+            field.tap()
+            field.typeText("654321")
+            verify.tap()
+            XCTAssertTrue(app.staticTexts["That code doesn’t match. Try the latest code from your email."]
+                .waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "012345")
+            verify.tap()
+            XCTAssertTrue(app.buttons["Open menu"].firstMatch.waitForExistence(timeout: 15))
             app.terminate()
         }
     }
 
-    /// Success hold: real sign-in → "You're in" covers the shell.
-    func testAuthSuccessScreenshot() throws {
+    func testExistingPasswordRouteUsesReviewAccount() throws {
         let creds = try credentials()
-        for (style, tag) in [("Light", "light"), ("Dark", "dark")] {
-            let app = launchGate(style: style)
-            app.buttons["continueWithEmail"].tap()
-            let emailField = app.textFields["emailField"]
-            XCTAssertTrue(emailField.waitForExistence(timeout: 5))
-            emailField.tap()
-            emailField.typeText(creds.email)
-            app.buttons["emailContinue"].tap()
-            let pw = app.secureTextFields["Password"]
-            XCTAssertTrue(pw.waitForExistence(timeout: 15))
-            pw.tap()
-            pw.typeText(creds.password)
-            app.buttons["emailSubmit"].tap()
-            // Poll fast — the hold lasts ~0.35–2s.
-            let success = app.otherElements["authSuccess"]
-            var caught = false
-            for _ in 0..<60 where !caught {
-                if success.exists {
-                    shoot("auth-success-\(tag).png")
-                    caught = true
-                }
-                usleep(50_000)
-            }
-            if !caught && success.waitForExistence(timeout: 2) {
-                shoot("auth-success-\(tag).png")
-            }
-            XCTAssertTrue(app.buttons["Open menu"].firstMatch
-                .waitForExistence(timeout: 30), "shell after sign-in")
-            app.terminate()
-        }
+        let app = launchGate(style: "Light")
+        app.buttons["continueWithEmail"].tap()
+        let emailField = app.textFields["emailField"]
+        XCTAssertTrue(emailField.waitForExistence(timeout: 5))
+        emailField.tap()
+        emailField.typeText(creds.email)
+        app.buttons["existingPassword"].tap()
+        XCTAssertTrue(app.secureTextFields["Password"].waitForExistence(timeout: 5))
+        app.terminate()
+
+        app.launchArguments += ["-PalmyTestLogin"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Open menu"].firstMatch.waitForExistence(timeout: 25))
+    }
+
+    private func attachShot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// Chat-style ask sheet: two rounds with citations + action row,

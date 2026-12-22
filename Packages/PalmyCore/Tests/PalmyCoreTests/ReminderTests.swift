@@ -137,7 +137,8 @@ final class ReminderTests: XCTestCase {
         let queue = AIJobQueue(repo: repo, provider: provider,
                                validator: ExtractionValidator(),
                                now: { clock.now }, dailyCap: 50)
-        let item = makeItem()
+        var item = makeItem()
+        item.rawText = "Hóa đơn tiền điện\nHạn thanh toán: 20/12/2026"
         try await repo.insert(item, attachments: [])
         try await queue.enqueueExtract(itemId: item.id)
         await queue.drain()

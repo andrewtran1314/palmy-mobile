@@ -7,6 +7,7 @@ import PalmyCore
 /// in a continuous PDFView. Toolbar: close, share, save to Files.
 struct AttachmentViewer: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let pages: [Attachment]
     let pdf: Attachment?
     let filesDir: URL?
@@ -141,7 +142,7 @@ struct AttachmentViewer: View {
     }
 
     private var currentContentType: UTType {
-        currentAttachment?.mime == "application/pdf" ? .pdf : .jpeg
+        currentAttachment.flatMap { UTType(mimeType: $0.mime) } ?? .data
     }
 
     private var currentFilename: String {
@@ -150,23 +151,17 @@ struct AttachmentViewer: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            PalmyTheme.bg.ignoresSafeArea()
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(PalmyTheme.border)
             content
-            topBar
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            Divider().overlay(PalmyTheme.border)
+            fileActions
         }
+        .background(PalmyTheme.bg.ignoresSafeArea())
         .accessibilityElement(children: .contain)
-        .overlay(alignment: .bottom) {
-            if !showingPDF && pages.count > 1 {
-                Text("\(index + 1) of \(pages.count)")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(PalmyTheme.surfaceRaised.opacity(0.92), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-                    .padding(.bottom, 24)
-            }
-        }
         .fileExporter(isPresented: $exporting, document: exportDoc,
                       contentType: currentContentType,
                       defaultFilename: currentFilename) { _ in }
@@ -176,29 +171,32 @@ struct AttachmentViewer: View {
         if showingPDF, let pdf {
             if let url = resolve(pdf) {
                 PDFPageView(url: url)
-                    .ignoresSafeArea(edges: .bottom)
-                    .padding(.top, 52)
             } else {
                 downloadPlaceholder(for: pdf)
                     .task { ensureLocal(pdf) }
             }
-        } else {
+        } else if pages.count > 1 {
             TabView(selection: $index) {
                 ForEach(Array(pages.enumerated()), id: \.offset) { i, a in
-                    if let url = resolve(a) {
-                        ZoomableImageView(url: url)
-                            .tag(i)
-                    } else {
-                        downloadPlaceholder(for: a)
-                            .tag(i)
-                    }
+                    photoPage(a).tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .padding(.top, 52)
             .task(id: index) {
                 if let a = currentAttachment { ensureLocal(a) }
             }
+        } else if let page = pages.first {
+            photoPage(page)
+                .task { ensureLocal(page) }
+        }
+    }
+
+    @ViewBuilder private func photoPage(_ attachment: Attachment) -> some View {
+        if let url = resolve(attachment) {
+            AttachmentPhotoPage(url: url)
+                .padding(PalmyTheme.Spacing.lg)
+        } else {
+            downloadPlaceholder(for: attachment)
         }
     }
 
@@ -218,7 +216,8 @@ struct AttachmentViewer: View {
                     } label: {
                         Text("Retry")
                             .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 18).padding(.vertical, 8)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 44)
                             .background(PalmyTheme.accent, in: Capsule())
                             .foregroundStyle(PalmyTheme.onAccent)
                     }
@@ -240,106 +239,211 @@ struct AttachmentViewer: View {
                 }
             }
         }
+        .padding(PalmyTheme.Spacing.lg)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var topBar: some View {
-        HStack(spacing: 4) {
+    private var header: some View {
+        ZStack(alignment: .leading) {
+            Group {
+                if showingPDF { Text("PDF") }
+                else if pages.count > 1 { Text("\(index + 1) of \(pages.count)") }
+                else { Text("Photo") }
+            }
+            .font(PalmyFont.body.weight(.semibold))
+            .foregroundStyle(PalmyTheme.fg)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 52)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("attachmentTitle")
+
             Button { dismiss() } label: {
                 PalmyIcon(.close, size: 20)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(AttachmentActionStyle())
             .accessibilityLabel("Close")
-            Spacer()
+            .accessibilityIdentifier("attachmentClose")
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.vertical, PalmyTheme.Spacing.sm)
+    }
+
+    private var fileActions: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: PalmyTheme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: PalmyTheme.Spacing.sm))
+        return layout {
             if let url = currentURL {
-                ShareLink(item: url) {
-                    PalmyIcon(.share, size: 20)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                ShareLink(item: url) { actionLabel("Share", icon: .share) }
+                    .accessibilityIdentifier("attachmentShare")
+            } else {
+                Button {} label: { actionLabel("Share", icon: .share) }
+                    .disabled(true)
+            }
+            Button {
+                if let url = currentURL, let data = try? Data(contentsOf: url) {
+                    exportDoc = BinaryDocument(data: data)
+                    exporting = true
                 }
-                .accessibilityLabel("Share")
-                Button {
-                    if let data = try? Data(contentsOf: url) {
-                        exportDoc = BinaryDocument(data: data)
-                        exporting = true
-                    }
-                } label: {
-                    PalmyIcon(.import, size: 20)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            } label: {
+                actionLabel("Save to Files", icon: .import)
+            }
+            .disabled(currentURL == nil)
+            .accessibilityIdentifier("attachmentSave")
+        }
+        .buttonStyle(AttachmentActionStyle())
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.vertical, PalmyTheme.Spacing.sm)
+        .background(PalmyTheme.surface.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func actionLabel(_ title: LocalizedStringKey, icon: PalmyIconName) -> some View {
+        HStack(spacing: PalmyTheme.Spacing.sm) {
+            PalmyIcon(icon, size: 20)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(PalmyFont.body.weight(.medium))
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.sm)
+        .padding(.vertical, PalmyTheme.Spacing.sm)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct AttachmentActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? PalmyTheme.fg : PalmyTheme.fgMuted)
+            .background {
+                if configuration.isPressed {
+                    RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                        .fill(PalmyTheme.surfaceRaised)
                 }
-                .accessibilityLabel("Save to Files")
+            }
+    }
+}
+
+private struct AttachmentPhotoPage: View {
+    let url: URL
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                ZoomableImageView(image: image)
+            } else if failed {
+                Text("Couldn't open this photo")
+                    .font(PalmyFont.body)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .multilineTextAlignment(.center)
+            } else {
+                ProgressView()
             }
         }
-        .foregroundStyle(PalmyTheme.fg)
-        .padding(.horizontal, 8)
-        .padding(.top, 4)
-        .background(PalmyTheme.bg.ignoresSafeArea(edges: .top))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: url) {
+            let loaded = await Task.detached(priority: .userInitiated) {
+                UIImage(contentsOfFile: url.path)
+            }.value
+            guard !Task.isCancelled else { return }
+            image = loaded
+            failed = loaded == nil
+        }
     }
 }
 
 // MARK: - Zoomable image page
 
 /// UIScrollView-backed zoom: pinch to 4x, double-tap toggles 1x/2.5x.
-struct ZoomableImageView: UIViewRepresentable {
-    let url: URL
+private struct ZoomableImageView: UIViewRepresentable {
+    let image: UIImage
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UIScrollView {
-        let scroll = UIScrollView()
-        scroll.minimumZoomScale = 1
-        scroll.maximumZoomScale = 4
-        scroll.showsVerticalScrollIndicator = false
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.bouncesZoom = true
-        scroll.delegate = context.coordinator
-
-        let imageView = UIImageView(image: UIImage(contentsOfFile: url.path))
-        imageView.contentMode = .scaleAspectFit
-        imageView.isUserInteractionEnabled = true
-        context.coordinator.imageView = imageView
-        scroll.addSubview(imageView)
-
-        let doubleTap = UITapGestureRecognizer(target: context.coordinator,
-                                               action: #selector(Coordinator.doubleTapped(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        scroll.addGestureRecognizer(doubleTap)
-
-        DispatchQueue.main.async { self.layout(imageView, in: scroll) }
-        return scroll
+    func makeUIView(context: Context) -> ZoomScrollView {
+        ZoomScrollView()
     }
 
-    func updateUIView(_ scroll: UIScrollView, context: Context) {
-        layout(context.coordinator.imageView, in: scroll)
+    func updateUIView(_ scroll: ZoomScrollView, context: Context) {
+        scroll.reduceMotion = reduceMotion
+        scroll.show(image)
     }
 
-    private func layout(_ imageView: UIImageView?, in scroll: UIScrollView) {
-        guard let imageView, let image = imageView.image else { return }
-        let bounds = scroll.bounds.size
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        let fit = min(bounds.width / image.size.width, bounds.height / image.size.height)
-        let size = CGSize(width: image.size.width * fit, height: image.size.height * fit)
-        imageView.frame = CGRect(origin: .zero, size: size)
-        scroll.contentSize = size
-    }
+    final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
+        private let imageView = UIImageView()
+        private var fittedBounds = CGSize.zero
+        var reduceMotion = false
 
-    final class Coordinator: NSObject, UIScrollViewDelegate {
-        weak var imageView: UIImageView?
+        init() {
+            super.init(frame: .zero)
+            minimumZoomScale = 1
+            maximumZoomScale = 4
+            showsVerticalScrollIndicator = false
+            showsHorizontalScrollIndicator = false
+            contentInsetAdjustmentBehavior = .never
+            delegate = self
+            imageView.contentMode = .scaleAspectFit
+            imageView.isAccessibilityElement = true
+            imageView.accessibilityLabel = String(localized: "Photo")
+            imageView.accessibilityIdentifier = "attachmentImage"
+            addSubview(imageView)
+
+            let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+            doubleTap.numberOfTapsRequired = 2
+            addGestureRecognizer(doubleTap)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func show(_ image: UIImage) {
+            guard imageView.image !== image else { return }
+            imageView.image = image
+            fittedBounds = .zero
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let size = bounds.size
+            guard fittedBounds != size, size.width > 0, size.height > 0,
+                  let image = imageView.image, image.size.width > 0, image.size.height > 0 else { return }
+            fittedBounds = size
+            setZoomScale(minimumZoomScale, animated: false)
+            let fit = min(size.width / image.size.width, size.height / image.size.height)
+            let fitted = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+            imageView.frame = CGRect(origin: .zero, size: fitted)
+            contentSize = fitted
+            centerImage()
+            contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+        }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
+        func scrollViewDidZoom(_ scrollView: UIScrollView) { centerImage() }
+
+        private func centerImage() {
+            let x = max(0, (bounds.width - contentSize.width) / 2)
+            let y = max(0, (bounds.height - contentSize.height) / 2)
+            let insets = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+            if contentInset != insets { contentInset = insets }
+        }
+
         @objc func doubleTapped(_ g: UITapGestureRecognizer) {
-            guard let scroll = g.view as? UIScrollView else { return }
-            if scroll.zoomScale > scroll.minimumZoomScale + 0.01 {
-                scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+            if zoomScale > minimumZoomScale + 0.01 {
+                setZoomScale(minimumZoomScale, animated: !reduceMotion)
             } else {
                 let point = g.location(in: imageView)
-                let size = scroll.bounds.size
+                let size = bounds.size
                 let rect = CGRect(x: point.x - size.width / 5, y: point.y - size.height / 5,
                                   width: size.width / 2.5, height: size.height / 2.5)
-                scroll.zoom(to: rect, animated: true)
+                zoom(to: rect, animated: !reduceMotion)
             }
         }
     }
@@ -399,7 +503,7 @@ private extension Int64 {
 // MARK: - Export document
 
 struct BinaryDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.data, .pdf, .jpeg] }
+    static var readableContentTypes: [UTType] { [.data, .pdf, .jpeg, .png] }
     var data: Data
 
     init(data: Data) { self.data = data }

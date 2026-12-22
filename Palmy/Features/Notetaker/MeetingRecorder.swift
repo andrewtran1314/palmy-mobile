@@ -33,6 +33,7 @@ final class MeetingRecorder {
     private(set) var muted = false
     private(set) var offlineHint = false
     private(set) var audioWarning = false
+    private(set) var hasAskTranscript = false
     private(set) var awaitingInactivityResponse = false
     private(set) var startedAt: Date?
     private(set) var accumulatedSeconds: TimeInterval = 0
@@ -40,10 +41,11 @@ final class MeetingRecorder {
     @ObservationIgnored private(set) var level: Float = 0
     @ObservationIgnored var visible = false
     @ObservationIgnored private var networkMode = MeetingNetworkMode()
-    @ObservationIgnored private var segments: [MeetingSegment] = []
+    @ObservationIgnored private var liveTranscript = LiveMeetingTranscript()
     @ObservationIgnored private let polisher = LiveSpeechPolisher()
     @ObservationIgnored private var queuedPolish: [Int] = []
-    @ObservationIgnored private var pendingPolish: Set<Int> = []
+    @ObservationIgnored private var readyPolish: [Int] = []
+    @ObservationIgnored private var pendingPolish: Int?
     @ObservationIgnored private var speechPause = SpeechPause()
     @ObservationIgnored private var liveLine = ""
     @ObservationIgnored private var levels = Array(repeating: Float(0), count: 24)
@@ -58,6 +60,9 @@ final class MeetingRecorder {
     private var manifestSaved = false
     private var engine: AppleSpeechEngine?
     private var dgStream: DeepgramMeetingStream?
+    @ObservationIgnored private var cloudAudio: MeetingStartupAudio?
+    @ObservationIgnored private var cloudReady = false
+    @ObservationIgnored private var previousCloudSeconds: TimeInterval = 0
     private var timeMap = DeepgramTimeMap()
     private var tokenTask: Task<Void, Never>?
     private var tick: Timer?
@@ -73,14 +78,18 @@ final class MeetingRecorder {
     var unreliableConnection: (() -> Bool)?
     var sttTokenFetcher: (() async -> String?)?
     var polishOperation: LiveSpeechPolisher.Operation?
+    var stitchOperation: LiveSpeechPolisher.StitchOperation?
     var onInactivityChange: ((Bool) -> Void)?
+    var onStarted: (() -> Void)?
     var onStopped: (() -> Void)?
     var maxLength: TimeInterval = TimeInterval(AppPrefs.notetakerMaxMinutes * 60)
 
     #if DEBUG
     private let forceOffline = ProcessInfo.processInfo.arguments.contains("-PalmyForceOfflineMeeting")
+    private let fakeStitch = ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingStitch")
     #else
     private let forceOffline = false
+    private let fakeStitch = false
     #endif
 
     init(language: MeetingSpeechLanguage, title: String = "", resuming meetingId: UUID? = nil,
@@ -98,6 +107,7 @@ final class MeetingRecorder {
         audioDirectory = directory
         writer = PendingAudioWriter(directory: directory)
         #if DEBUG
+        if fakeStitch { fakeWords = [] }
         if ProcessInfo.processInfo.arguments.contains("-PalmyFastMeetingInactivity") {
             inactivity = MeetingInactivity(silenceLimit: 2, responseWindow: 8)
         }
@@ -111,23 +121,24 @@ final class MeetingRecorder {
         #endif
     }
 
-    var transcript: String { MeetingTranscript.render(segments.filter { !$0.text.isEmpty }) }
+    var transcript: String { MeetingTranscript.render(liveTranscript.visibleLines.map(\.segment)) }
+    var askSegments: [MeetingSegment] { liveTranscript.visibleLines.map(\.segment) }
     var lastLine: String {
-        liveLine.isEmpty ? (segments.last { !$0.text.isEmpty }?.text ?? "") : liveLine
+        liveLine.isEmpty ? liveTranscript.lastLine : liveLine
     }
     var storedDuration: Int { Int(ceil(elapsed)) }
+    var cloudVoiceSeconds: Int { Int(ceil(previousCloudSeconds + (dgStream?.sentSeconds ?? 0))) }
     var hasPendingAudio: Bool {
         networkMode.deferred && manifestSaved
             && !PendingAudioWriter.segments(in: audioDirectory).isEmpty
     }
 
-    func start() {
+    func start(captureAudio: Bool = true) {
         guard phase == .idle else { return }
         elapsed = resumeBaseSeconds
         accumulatedSeconds = resumeBaseSeconds
         startedAt = Date()
         noteSpeechActivity()
-        _ = MeetingCommands.take()
         phase = .recording
         updateConnectivity()
         #if DEBUG
@@ -147,10 +158,11 @@ final class MeetingRecorder {
             }
         }
         #endif
-        if fakeWords == nil && !forceOffline {
+        if captureAudio && fakeWords == nil && !forceOffline {
             prepareAudio()
             if !networkMode.deferred { startLiveRecognition() }
             writer.start(baseSeconds: elapsed, saveAudio: manifestSaved)
+            if visible && !networkMode.deferred { startApple() }
         }
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.onTick()
@@ -158,6 +170,7 @@ final class MeetingRecorder {
         levelTick = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             self?.sampleLevel()
         }
+        onStarted?()
     }
 
     private func prepareAudio() {
@@ -181,22 +194,29 @@ final class MeetingRecorder {
         offlineHint = true
         MainActor.assumeIsolated { polisher.cancel() }
         queuedPolish.removeAll()
-        pendingPolish.removeAll()
+        readyPolish.removeAll()
+        pendingPolish = nil
         tokenTask?.cancel()
         tokenTask = nil
         stopApple()
-        dgStream?.cancel()
-        dgStream = nil
+        closeCloudStream()
         liveLine = ""
         if visible { mirrorTranscript() }
     }
 
     private func startLiveRecognition() {
         if dgStream != nil { return }
-        if visible { startApple() }
-        guard tokenTask == nil, let fetch = sttTokenFetcher else {
-            if engine == nil && visible { deferTranscription() }
-            return
+        guard tokenTask == nil else { return }
+        guard let fetch = sttTokenFetcher else { return }
+        let audio = MeetingStartupAudio()
+        cloudAudio = audio
+        timeMap = DeepgramTimeMap()
+        timeMap.anchor(sent: 0, meeting: elapsed)
+        let encoder = MeetingPCM16Encoder()
+        writer.forwardCloudAudio { [weak self] buffer in
+            if audio.append(encoder.encode(buffer)) {
+                DispatchQueue.main.async { self?.drainCloudAudio(audio) }
+            }
         }
         tokenTask = Task { @MainActor [weak self] in
             let token = await fetch()
@@ -204,7 +224,10 @@ final class MeetingRecorder {
             self.tokenTask = nil
             guard self.phase == .recording || self.phase == .paused else { return }
             if let token { self.adoptDeepgram(token) }
-            else if self.engine == nil { self.deferTranscription() }
+            else {
+                self.clearCloudAudio()
+                if self.engine == nil { self.deferTranscription() }
+            }
         }
     }
 
@@ -229,21 +252,18 @@ final class MeetingRecorder {
         writer.forwardAudio { [weak speech] in speech?.appendAudio($0) }
     }
 
-    private func stopApple() {
+    private func stopApple(keepTranscript: Bool = true) {
         guard let engine else { return }
         writer.forwardAudio(to: nil)
-        foldUtterances()
+        if keepTranscript && cloudAudio == nil { foldUtterances() }
         engine.stop()
         self.engine = nil
+        liveLine = ""
     }
 
     private func adoptDeepgram(_ token: String) {
         guard !networkMode.deferred else { return }
-        stopApple()
-        timeMap = DeepgramTimeMap()
-        timeMap.anchor(sent: 0, meeting: clock)
         let stream = DeepgramMeetingStream()
-        stream.sending = phase == .recording
         stream.onResult = { [weak self, weak stream] result in
             guard let self, self.dgStream === stream else { return }
             self.speechPause.markActivity(at: ProcessInfo.processInfo.systemUptime)
@@ -251,9 +271,12 @@ final class MeetingRecorder {
                 self.noteSpeechActivity()
             }
             if result.isFinal {
-                self.appendFinal(MeetingSegment(
-                    seconds: Int(self.timeMap.meetingSeconds(for: result.start)), text: result.transcript),
-                    atBoundary: self.phase != .recording)
+                let seconds = Int(self.timeMap.meetingSeconds(for: result.start))
+                let range = self.timeMap.stitchRange(start: result.speechStart, end: result.speechEnd)
+                self.appendFinal(.init(segment: MeetingSegment(seconds: seconds, text: result.transcript),
+                                       start: range?.lowerBound, end: range?.upperBound,
+                                       speaker: result.speaker, mixedSpeakers: result.mixedSpeakers),
+                                 atBoundary: self.phase != .recording)
                 self.liveLine = ""
             } else if self.phase == .recording {
                 self.liveLine = result.transcript
@@ -271,18 +294,37 @@ final class MeetingRecorder {
         }
         stream.onFailure = { [weak self, weak stream] in
             guard let self, self.dgStream === stream else { return }
-            self.writer.forwardAudio(to: nil)
             self.deferTranscription()
         }
         dgStream = stream
-        stream.start(accessToken: token, language: speechLanguage)
-        writer.forwardAudio { [weak stream] in stream?.appendAudio($0) }
+        stream.start(accessToken: token, language: speechLanguage) { [weak self, weak stream] in
+            guard let self, self.dgStream === stream, let cloudAudio = self.cloudAudio else { return }
+            self.stopApple(keepTranscript: false)
+            self.liveTranscript.startNewGroup()
+            self.cloudReady = true
+            self.drainCloudAudio(cloudAudio, opened: true)
+        }
     }
 
-    private func currentUtterances() -> [MeetingSegment] {
+    private func drainCloudAudio(_ audio: MeetingStartupAudio, opened: Bool = false) {
+        guard cloudAudio === audio else { return }
+        guard let frames = audio.drain(opened: opened) else {
+            deferTranscription()
+            return
+        }
+        for frame in frames { dgStream?.appendPCM16(frame) }
+    }
+
+    private func clearCloudAudio() {
+        writer.forwardCloudAudio(to: nil)
+        cloudAudio = nil
+        cloudReady = false
+    }
+
+    private func currentUtterances() -> [LiveMeetingTranscript.Utterance] {
         guard let engine else { return [] }
-        return UtteranceSplitter.utterances(from: engine.timedWords,
-                                           offsetSeconds: takeBaseSeconds + engine.taskTimeOffset)
+        return UtteranceSplitter.timedUtterances(from: engine.timedWords,
+                                                offsetSeconds: takeBaseSeconds + engine.taskTimeOffset)
     }
 
     private func foldUtterances() {
@@ -290,36 +332,57 @@ final class MeetingRecorder {
         liveLine = ""
     }
 
-    private func appendFinal(_ segment: MeetingSegment, atBoundary: Bool = true) {
-        let index = segments.count
-        segments.append(segment)
+    private func appendFinal(_ utterance: LiveMeetingTranscript.Utterance, atBoundary: Bool = true) {
+        let id = appendTranscript(utterance)
         guard !networkMode.deferred else { return }
-        queuedPolish.append(index)
+        if queuedPolish.count + readyPolish.count < 3 { queuedPolish.append(id) }
         if atBoundary { settleQueuedSegments() }
     }
 
+    @discardableResult
+    private func appendTranscript(_ utterance: LiveMeetingTranscript.Utterance) -> Int {
+        if !hasAskTranscript, !utterance.segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            hasAskTranscript = true
+        }
+        return liveTranscript.append(utterance)
+    }
+
     private func settleQueuedSegments() {
-        guard !queuedPolish.isEmpty else { return }
-        for index in queuedPolish {
-            let pending = MainActor.assumeIsolated {
-                polisher.submit(segments[index].text, operation: polishOperation, onSettled: { [weak self] in
+        readyPolish.append(contentsOf: queuedPolish)
+        queuedPolish.removeAll()
+        polishNextLine()
+    }
+
+    private func polishNextLine() {
+        while pendingPolish == nil, !readyPolish.isEmpty {
+            let id = readyPolish.removeFirst()
+            guard let line = liveTranscript[id] else { continue }
+            let accepted = MainActor.assumeIsolated {
+                if let window = liveTranscript.window(for: id), let stitchOperation {
+                    return polisher.submit(window, operation: stitchOperation) { [weak self] result in
+                        guard let self else { return }
+                        if let result { self.liveTranscript.apply(result, to: window) }
+                        self.pendingPolish = nil
+                        self.polishNextLine()
+                    }
+                }
+                return polisher.submit(line.segment.text, operation: polishOperation, onSettled: { [weak self] in
                     guard let self else { return }
-                    self.pendingPolish.remove(index)
-                    if self.visible { self.mirrorTranscript() }
+                    self.pendingPolish = nil
+                    self.polishNextLine()
                 }) { [weak self] polished in
-                    self?.segments[index].text = polished
+                    self?.liveTranscript.replace(polished, at: id)
                 }
             }
-            if pending { pendingPolish.insert(index) }
+            if accepted { pendingPolish = id }
         }
-        queuedPolish.removeAll()
         if visible { mirrorTranscript() }
     }
 
     private func mirrorTranscript() {
-        let tentative = pendingPolish.union(queuedPolish)
-        viewState.lines = segments.enumerated().compactMap { index, segment in
-            segment.text.isEmpty ? nil : .init(id: index, segment: segment, isTentative: tentative.contains(index))
+        let tentative = Set(queuedPolish + readyPolish + [pendingPolish].compactMap { $0 })
+        viewState.lines = liveTranscript.visibleLines.map { line in
+            .init(id: line.id, segment: line.segment, isTentative: tentative.contains(line.id))
         }
         viewState.liveLine = liveLine
         viewState.elapsed = elapsed
@@ -334,17 +397,19 @@ final class MeetingRecorder {
         accumulatedSeconds + (startedAt.map { Date().timeIntervalSince($0) } ?? 0)
     }
 
-    private func handleCommand(_ command: String) {
+    func handleCommand(_ command: String) {
+        guard phase == .recording || phase == .paused else { return }
         switch command {
         case "pause": pause()
         case "resume": resume()
         case "stop": stop()
+        case "mute": if !muted { toggleMute() }
+        case "unmute": if muted { toggleMute() }
         default: break
         }
     }
 
     private func onTick() {
-        if let command = MeetingCommands.take() { handleCommand(command) }
         guard phase == .recording else { return }
         elapsed = clock
         if visible { viewState.elapsed = elapsed }
@@ -355,13 +420,15 @@ final class MeetingRecorder {
             fakeTick()
         } else {
             level = writer.level
-            if networkMode.deferred && !muted && level > 0.08 { noteSpeechActivity() }
+            if (networkMode.deferred || (cloudAudio != nil && !cloudReady)), !muted, level > 0.08 {
+                noteSpeechActivity()
+            }
             if writer.failed { audioWarning = true }
             if engine != nil {
                 let utterances = currentUtterances()
-                let finalized = utterances.dropLast()
+                let finalized = cloudAudio == nil ? utterances.dropLast() : utterances.prefix(0)
                 let new = finalized.dropFirst(emittedInTake)
-                let line = utterances.last?.text ?? ""
+                let line = utterances.last?.segment.text ?? ""
                 if !new.isEmpty || line != liveLine {
                     for segment in new { appendFinal(segment) }
                     emittedInTake = max(emittedInTake, finalized.count)
@@ -369,7 +436,7 @@ final class MeetingRecorder {
                     if !muted, !new.isEmpty || !line.isEmpty { noteSpeechActivity() }
                     lastUtteranceAt = Date()
                     if visible { mirrorTranscript() }
-                } else if !utterances.isEmpty && Date().timeIntervalSince(lastUtteranceAt) > 2 {
+                } else if cloudAudio == nil, !utterances.isEmpty && Date().timeIntervalSince(lastUtteranceAt) > 2 {
                     foldUtterances()
                     engine?.restartTask()
                     emittedInTake = 0
@@ -407,7 +474,6 @@ final class MeetingRecorder {
         bankClock()
         writer.stop()
         stopApple()
-        dgStream?.sending = false
         settleQueuedSegments()
         liveLine = ""
         level = 0
@@ -420,15 +486,17 @@ final class MeetingRecorder {
         startedAt = Date()
         noteSpeechActivity()
         phase = .recording
+        liveTranscript.startNewGroup()
         updateConnectivity()
         guard fakeWords == nil, !forceOffline else { return }
-        if let stream = dgStream {
-            timeMap.anchor(sent: stream.sentSeconds, meeting: elapsed)
-            stream.sending = true
-        } else if !networkMode.deferred {
+        if let audio = cloudAudio {
+            timeMap.anchor(sent: audio.seconds, meeting: elapsed)
+        }
+        if dgStream == nil, !networkMode.deferred {
             startLiveRecognition()
         }
         writer.start(baseSeconds: elapsed, saveAudio: manifestSaved)
+        if dgStream == nil, engine == nil, visible, !networkMode.deferred { startApple() }
     }
 
     func toggleMute() {
@@ -437,9 +505,10 @@ final class MeetingRecorder {
             writer.isMuted = true
             level = 0
         } else {
-            if let stream = dgStream {
-                timeMap.anchor(sent: stream.sentSeconds, meeting: clock)
+            if let audio = cloudAudio {
+                timeMap.anchor(sent: audio.seconds, meeting: clock)
             }
+            liveTranscript.startNewGroup()
             writer.isMuted = false
         }
     }
@@ -450,14 +519,26 @@ final class MeetingRecorder {
         startedAt = nil
     }
 
-    func stop() {
+    func stop(discarding: Bool = false) {
         guard phase == .recording || phase == .paused else { return }
         setInactivityPrompt(false)
-        updateConnectivity()
+        if !discarding { updateConnectivity() }
         bankClock()
         writer.stop()
+        if !discarding, let audio = cloudAudio {
+            if cloudReady { drainCloudAudio(audio) }
+            else { deferTranscription() }
+        }
         stopApple()
-        settleQueuedSegments()
+        if discarding {
+            MainActor.assumeIsolated { polisher.cancel() }
+            queuedPolish.removeAll()
+            readyPolish.removeAll()
+            pendingPolish = nil
+            closeCloudStream()
+        } else {
+            settleQueuedSegments()
+        }
         tokenTask?.cancel()
         tokenTask = nil
         tick?.invalidate(); tick = nil
@@ -465,18 +546,46 @@ final class MeetingRecorder {
         liveLine = ""
         level = 0
         phase = .stopped
-        onStopped?()
+        if !discarding { onStopped?() }
     }
 
     @MainActor
     func finishStream() async {
-        await dgStream?.finish()
-        dgStream = nil
+        if let stream = dgStream, stream.sentSeconds > 0, !(await stream.finish()) {
+            deferTranscription()
+        } else {
+            closeCloudStream()
+        }
         settleQueuedSegments()
         await polisher.finish(grace: .milliseconds(650))
-        pendingPolish.removeAll()
+        readyPolish.removeAll()
+        pendingPolish = nil
         if visible { mirrorTranscript() }
     }
+
+    private func closeCloudStream() {
+        clearCloudAudio()
+        guard let stream = dgStream else { return }
+        previousCloudSeconds += stream.sentSeconds
+        stream.cancel()
+        dgStream = nil
+    }
+
+    func discardAudio() throws {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: audioDirectory.path) else { return }
+        let holding = audioDirectory.deletingLastPathComponent()
+            .appendingPathComponent(".discarded-\(recordingId.uuidString)")
+        do { try manager.moveItem(at: audioDirectory, to: holding) }
+        catch { try manager.removeItem(at: audioDirectory); return }
+        try? manager.removeItem(at: holding)
+    }
+
+    #if DEBUG
+    func setTestCloudSeconds(_ seconds: TimeInterval) {
+        previousCloudSeconds = seconds
+    }
+    #endif
 
     func finalizeAudio() throws {
         guard manifestSaved else { return }
@@ -506,13 +615,31 @@ final class MeetingRecorder {
     }
 
     private func fakeTick() {
+        #if DEBUG
+        if fakeStitch {
+            let fixture: [(reveal: Double, start: Double, end: Double, speaker: Int, text: String)] = [
+                (1, 1, 2.7, 0, "We need the report"),
+                (4, 3, 3.9, 0, "by Friday."),
+                (6, 4, 5.2, 0, "The budget is approved"),
+                (8, 6, 7.2, 1, "Who will own the launch?"),
+            ]
+            if fixture.indices.contains(fakeIndex), elapsed >= fixture[fakeIndex].reveal {
+                let line = fixture[fakeIndex]
+                fakeIndex += 1
+                appendFinal(.init(segment: .init(seconds: Int(line.start), text: line.text),
+                                  start: line.start, end: line.end, speaker: line.speaker))
+                noteSpeechActivity()
+            }
+            return
+        }
+        #endif
         guard let fakeWords, fakeIndex < fakeWords.count else { level = 0; return }
         let end = min(fakeIndex + 2, fakeWords.count)
         liveLine = (liveLine + " " + fakeWords[fakeIndex..<end].joined(separator: " "))
             .trimmingCharacters(in: .whitespaces)
         fakeIndex = end
         if liveLine.count > 60 || end == fakeWords.count {
-            segments.append(MeetingSegment(seconds: Int(elapsed), text: liveLine))
+            appendTranscript(.init(segment: MeetingSegment(seconds: Int(elapsed), text: liveLine)))
             liveLine = ""
         }
         level = Float.random(in: 0.3...0.8)

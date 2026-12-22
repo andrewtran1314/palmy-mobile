@@ -3,15 +3,22 @@ import Observation
 import GRDB
 import PalmyCore
 
-/// Drives the Ask Palmy conversation: online parseQuery → SearchIndex,
-/// offline → keyword fallback with an "Offline —" line.
+/// Drives Ask Palmy, using local keyword search when AI parsing is unavailable.
 @Observable
 final class AskViewModel {
+    typealias QueryParser = (String, Date, TimeZone, [String]) async throws -> SearchQuery
+
     private(set) var messages: [ChatMessage] = []
     private(set) var thinking = false
     private(set) var fieldsByItem: [UUID: [ExtractedField]] = [:]
+    var showsQuotaPrompt: Bool { quotaPrompt == .visible }
 
-    private let provider: any ExtractionProvider
+    private enum QuotaPrompt { case eligible, visible, dismissed }
+    private enum Fallback { case offline, keyword }
+
+    private var quotaPrompt: QuotaPrompt = .eligible
+    private let parseQuery: QueryParser
+    private let isOnline: () -> Bool
     private let index: SearchIndex
     private let repo: ItemRepository
     private let now: () -> Date
@@ -21,10 +28,12 @@ final class AskViewModel {
     /// Real question sent on open (Library's "Ask Palmy: <query>" row).
     private let initialQuestion: String?
 
-    init(provider: any ExtractionProvider, index: SearchIndex, repo: ItemRepository,
+    init(parseQuery: @escaping QueryParser, isOnline: @escaping () -> Bool,
+         index: SearchIndex, repo: ItemRepository,
          now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
          fakeQuestion: String? = nil, initialQuestion: String? = nil) {
-        self.provider = provider
+        self.parseQuery = parseQuery
+        self.isOnline = isOnline
         self.index = index
         self.repo = repo
         self.now = now
@@ -46,6 +55,10 @@ final class AskViewModel {
         Task { await send(q) }
     }
 
+    func dismissQuotaPrompt() {
+        if quotaPrompt == .visible { quotaPrompt = .dismissed }
+    }
+
     func send(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !thinking else { return }
@@ -54,15 +67,32 @@ final class AskViewModel {
         defer { thinking = false }
 
         let query: SearchQuery
-        var offline = false
+        let fallback: Fallback?
+        let place = PhotoLocationQuestion.constraint(in: trimmed)
+        let offlineQuery = place.map { SearchQuery(photoLocation: $0) } ?? SearchQuery(keywords: trimmed)
         if fakeQuestion != nil {
             query = Self.stubQuery(now: now(), calendar: calendar)
+            fallback = nil
+        } else if !isOnline() {
+            query = offlineQuery
+            fallback = .offline
         } else {
             do {
-                query = try await provider.parseQuery(trimmed, now: now(), timeZone: calendar.timeZone)
+                let context = (try? index.photoLocationContext(for: trimmed)) ?? []
+                query = try await parseQuery(trimmed, now(), calendar.timeZone, context)
+                fallback = nil
+                dismissQuotaPrompt()
             } catch {
-                query = SearchQuery(keywords: trimmed)
-                offline = true
+                query = offlineQuery
+                switch error as? ProviderError {
+                case .quotaExceeded(kind: "ai", resetsAt: _) where quotaPrompt == .eligible:
+                    quotaPrompt = .visible
+                    fallback = .keyword
+                case .offline where !isOnline():
+                    fallback = .offline
+                default:
+                    fallback = .keyword
+                }
             }
         }
 
@@ -80,15 +110,31 @@ final class AskViewModel {
         }
         fieldsByItem.merge(fields) { _, new in new }
 
-        let answer = AnswerSummary.text(count: results.count, kind: query.kind,
-                                        dateRange: query.dateRange,
-                                        items: results, fieldsByItem: fields,
-                                        calendar: calendar)
-        let body = offline
-            ? String(localized: "Offline — searched by keyword.") + "\n" + answer : answer
+        var answer = AnswerSummary.text(count: results.count, kind: query.kind,
+                                        dateRange: query.dateRange, items: results,
+                                        fieldsByItem: fields, calendar: calendar)
+        if let place = query.photoLocation {
+            var seen = Set<String>()
+            let places = results.flatMap { (fields[$0.id] ?? []).compactMap(PhotoLocation.init(field:)) }
+                .filter { $0.matches(place: place) }
+                .map(\.displayText)
+                .filter { seen.insert($0).inserted }
+            if !places.isEmpty {
+                answer += "\n" + String(localized: "Photo locations:") + "\n" + places.prefix(3).joined(separator: "\n")
+            }
+        }
+        let body: String
+        switch fallback {
+        case .offline:
+            body = String(localized: "Offline — searched by keyword.") + "\n" + answer
+        case .keyword:
+            body = String(localized: "Searched by keyword.") + "\n" + answer
+        case nil:
+            body = answer
+        }
         messages.append(ChatMessage(role: .palmy, text: body,
                                     sources: results,
-                                    totalResults: results.count, offline: offline))
+                                    totalResults: results.count, offline: fallback == .offline))
     }
 
     /// Reply when the server flags a request as off-topic.

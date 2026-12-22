@@ -1,61 +1,36 @@
-import ActivityKit
 import AppIntents
 import Foundation
 
-/// Pause/resume/stop commands from the Live Activity buttons. As
-/// `LiveActivityIntent`s these run in the app process, so `perform()` updates
-/// the activity immediately for instant feedback and then hands the command
-/// to the recorder through the shared App Group defaults (it polls once a
-/// second — a stale write is cleared at recording start).
-public enum MeetingCommands {
-    public static let key = "palmy.meeting.command"
+@MainActor
+enum MeetingCommands {
+    private static var target: UUID?
+    private static var handle: ((String) async -> Void)?
 
-    /// Cached — constructing the suite defaults each poll was per-tick I/O.
-    private static let defaults: UserDefaults? = {
-        UserDefaults(suiteName: Bundle.main
-            .object(forInfoDictionaryKey: "PalmyAppGroup") as? String
-            ?? "group.com.palmy.app")
-    }()
-
-    public static func send(_ command: String) {
-        defaults?.set(command, forKey: key)
+    static func register(recordingId: UUID, handle: @escaping (String) async -> Void) {
+        target = recordingId
+        self.handle = handle
     }
 
-    /// Recorder side: read once, then clear.
-    public static func take() -> String? {
-        guard let v = defaults?.string(forKey: key) else { return nil }
-        defaults?.removeObject(forKey: key)
-        return v
+    static func send(_ command: String, recordingId: String) async {
+        guard let id = UUID(uuidString: recordingId), id == target else { return }
+        await handle?(command)
     }
 
-    /// Instant UI feedback: patch the activity's phase before the recorder's
-    /// own (authoritative) update lands ~1 s later.
-    static func applyImmediate(_ phase: String) async {
-        for activity in Activity<MeetingActivityAttributes>.activities {
-            var state = activity.content.state
-            switch phase {
-            case "paused":
-                // Freeze the clock where the timer had got to.
-                state.pausedElapsed += max(0, Date().timeIntervalSince(state.startedAt))
-            case "recording":
-                // Resume the timer from the frozen elapsed.
-                state.startedAt = Date()
-            default:
-                break
-            }
-            state.phase = phase
-            await activity.update(.init(state: state, staleDate: nil))
-        }
+    static func clear(recordingId: UUID) {
+        guard target == recordingId else { return }
+        target = nil
+        handle = nil
     }
 }
 
 public struct PauseMeetingIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Pause recording"
     public static let openAppWhenRun = false
+    @Parameter(title: "Recording ID") var recordingId: String
     public init() {}
+    init(recordingId: UUID) { self.recordingId = recordingId.uuidString }
     public func perform() async throws -> some IntentResult {
-        await MeetingCommands.applyImmediate("paused")
-        MeetingCommands.send("pause")
+        await MeetingCommands.send("pause", recordingId: recordingId)
         return .result()
     }
 }
@@ -63,10 +38,27 @@ public struct PauseMeetingIntent: LiveActivityIntent {
 public struct ResumeMeetingIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Resume recording"
     public static let openAppWhenRun = false
+    @Parameter(title: "Recording ID") var recordingId: String
     public init() {}
+    init(recordingId: UUID) { self.recordingId = recordingId.uuidString }
     public func perform() async throws -> some IntentResult {
-        await MeetingCommands.applyImmediate("recording")
-        MeetingCommands.send("resume")
+        await MeetingCommands.send("resume", recordingId: recordingId)
+        return .result()
+    }
+}
+
+public struct MuteMeetingIntent: LiveActivityIntent {
+    public static let title: LocalizedStringResource = "Change microphone state"
+    public static let openAppWhenRun = false
+    @Parameter(title: "Recording ID") var recordingId: String
+    @Parameter(title: "Muted") var muted: Bool
+    public init() {}
+    init(recordingId: UUID, muted: Bool) {
+        self.recordingId = recordingId.uuidString
+        self.muted = muted
+    }
+    public func perform() async throws -> some IntentResult {
+        await MeetingCommands.send(muted ? "mute" : "unmute", recordingId: recordingId)
         return .result()
     }
 }
@@ -74,10 +66,11 @@ public struct ResumeMeetingIntent: LiveActivityIntent {
 public struct StopMeetingIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Stop and save"
     public static let openAppWhenRun = false
+    @Parameter(title: "Recording ID") var recordingId: String
     public init() {}
+    init(recordingId: UUID) { self.recordingId = recordingId.uuidString }
     public func perform() async throws -> some IntentResult {
-        await MeetingCommands.applyImmediate("saving")
-        MeetingCommands.send("stop")
+        await MeetingCommands.send("stop", recordingId: recordingId)
         return .result()
     }
 }

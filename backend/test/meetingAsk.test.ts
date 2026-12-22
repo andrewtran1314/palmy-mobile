@@ -55,9 +55,9 @@ describe("POST /v1/meeting/ask", () => {
       .fetch(post({ question, context: ctx, language: "vi", uiLocale: "en_US" }));
     expect(res.status).toBe(200);
     expect(JSON.parse(sent.messages[1].content)).toMatchObject({ question, language: "vi" });
-    expect(sent.messages[0].content).toContain("explicit reply/translation language");
-    expect(sent.messages[0].content).toContain("latest question is clearly written in another language");
-    expect(sent.messages[0].content).toContain("For ambiguous, very short or mixed-language questions");
+    expect(sent.messages[0].content).toContain("always reply in the language of the user's latest");
+    expect(sent.messages[0].content).toContain("explicitly asks to reply or translate into another language");
+    expect(sent.messages[0].content).toContain("Detect the question's dominant language even for short questions");
   });
 
   it("answers with filtered citations and sanitized fields", async () => {
@@ -74,6 +74,16 @@ describe("POST /v1/meeting/ask", () => {
     expect(json.actionItems).toEqual([{ text: "Send the deck", due: "2026-12-11" }]);
     expect(json.email.subject).toBe("Launch recap");
     expect(json.offTopic).toBe(false);
+  });
+
+  it("normalizes the email draft without flattening the body paragraphs", async () => {
+    const res = await handler({
+      ...goodAnswer, email: { subject: "Subject: Launch recap", body: "Subject: Launch recap\nHi all,\nShip in January.\nBest regards," },
+    }).fetch(post({ question: "Draft a launch recap email", context: ctx }));
+    expect(res.status).toBe(200);
+    expect((await res.json() as any).email).toEqual({
+      subject: "Launch recap", body: "Hi all,\n\nShip in January.\n\nBest regards,",
+    });
   });
 
   it("400s on empty/missing question and context", async () => {

@@ -36,3 +36,11 @@ GOOGLE_CLIENT_IDS = "199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n.apps.googleus
 # RevenueCat secrets are set with `wrangler secret`:
 #   RC_WEBHOOK_SECRET — exact Authorization header on the webhook
 #   RC_SECRET_KEY     — REST secret key for /v1/plan/refresh
+
+# Email OTP and welcome mail (verified Resend sending domain required):
+#   RESEND_API_KEY — Resend sending key, set with `wrangler secret put`
+#   EMAIL_FROM     — Palmy sender address, set with `wrangler secret put` or as a Worker var
+
+# Owner notices and short-lived account-deletion usage carryover (Worker secrets):
+#   ADMIN_SECRET — bearer credential held only by the owner
+#   USAGE_CARRYOVER_PEPPER — separate high-entropy key for anonymous usage aliases

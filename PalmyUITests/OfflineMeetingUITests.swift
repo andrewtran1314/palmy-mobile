@@ -25,6 +25,91 @@ final class OfflineMeetingUITests: XCTestCase {
          "-PalmyForceOfflineMeeting"]
     }
 
+    func testStopDialogOffersDiscardAndLeavesNoMeeting() {
+        let app = XCUIApplication()
+        app.launchArguments = baseArgs + ["-PalmyForceLight", "-PalmyOpenSection", "notetaker",
+                                          "-AppleLanguages", "(en)"]
+        app.launch()
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        newMeeting.tap()
+        let start = app.buttons["startRecording"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        let stop = app.buttons["stopRecording"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        stop.tap()
+        let dialog = app.alerts["Stop this recording?"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        XCTAssertTrue(dialog.buttons["Stop and save"].exists)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "meeting-discard-dialog"
+        shot.lifetime = .keepAlways
+        add(shot)
+        dialog.buttons["Keep recording"].tap()
+        XCTAssertTrue(stop.isHittable)
+        stop.tap()
+        dialog.buttons["Discard recording"].tap()
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["meetingTab-transcript"].exists)
+        XCTAssertFalse(app.staticTexts["Transcribing when you're back online…"].exists)
+    }
+
+    func testLiveActivityLockScreenControlsAndSavedLink() {
+        let app = XCUIApplication()
+        app.launchArguments = baseArgs + ["-PalmyOpenSection", "notetaker", "-AppleLanguages", "(en)"]
+        app.launch()
+        let newMeeting = app.buttons["newMeeting"]
+        XCTAssertTrue(newMeeting.waitForExistence(timeout: 15))
+        newMeeting.tap()
+        let start = app.buttons["startRecording"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        XCTAssertTrue(app.buttons["stopRecording"].waitForExistence(timeout: 8))
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertTrue(springboard.icons["Palmy"].waitForExistence(timeout: 8))
+        let compactShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        compactShot.name = "meeting-live-activity-compact"
+        compactShot.lifetime = .keepAlways
+        add(compactShot)
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.034)).press(forDuration: 1)
+        if springboard.buttons["Stop and save"].waitForExistence(timeout: 3) {
+            let expandedShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            expandedShot.name = "meeting-live-activity-expanded"
+            expandedShot.lifetime = .keepAlways
+            add(expandedShot)
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.72)).tap()
+        }
+        let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.0))
+        let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.7))
+        top.press(forDuration: 0.05, thenDragTo: middle)
+        let pause = springboard.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        let allow = springboard.buttons["Allow"]
+        if allow.exists { allow.tap() }
+        let recordingShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        recordingShot.name = "meeting-live-activity-lockscreen"
+        recordingShot.lifetime = .keepAlways
+        add(recordingShot)
+        springboard.buttons["Mute"].tap()
+        XCTAssertTrue(springboard.staticTexts["Microphone muted"].waitForExistence(timeout: 8))
+        springboard.buttons["Unmute"].tap()
+        XCTAssertTrue(springboard.staticTexts["Palmy · Recording"].waitForExistence(timeout: 8))
+        pause.tap()
+        let resume = springboard.buttons["Resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 8))
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 8))
+        let stop = springboard.buttons["Stop and save"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        let saved = springboard.staticTexts["Meeting saved"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 12))
+        saved.tap()
+        XCTAssertTrue(app.buttons["meetingTab-transcript"].waitForExistence(timeout: 8))
+    }
+
     func testSilencePromptsThenSavesWhenThereIsNoResponse() throws {
         let app = XCUIApplication()
         app.launchArguments = baseArgs + ["-PalmyOpenSection", "notetaker",

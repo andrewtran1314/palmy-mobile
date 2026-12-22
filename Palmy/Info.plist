@@ -42,6 +42,13 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>mailto</string>
+		<string>googlegmail</string>
+		<string>ms-outlook</string>
+		<string>readdle-spark</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Palmy needs the camera to scan bills and documents.</string>
 	<key>NSMicrophoneUsageDescription</key>

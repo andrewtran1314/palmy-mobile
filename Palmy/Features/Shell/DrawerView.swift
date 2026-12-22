@@ -156,8 +156,10 @@ struct DrawerView: View {
                 meter(label: "AI",
                       value: "\(min(u?.ai.used ?? 0, u?.ai.limit ?? 50).formatted())/\((u?.ai.limit ?? 50).formatted())",
                       fraction: min(1, Double(u?.ai.used ?? 0) / Double(max(1, u?.ai.limit ?? 50))))
-                meter(label: "Voice", value: voiceMeterText(u),
-                      fraction: u?.voiceFraction ?? 0)
+                meter(label: "Voice",
+                      value: Self.voiceMeterText(seconds: u?.voice.seconds ?? 0,
+                                                limit: u?.voice.secondLimit ?? 1800),
+                      fraction: min(1, Double(u?.voice.seconds ?? 0) / Double(max(1, u?.voice.secondLimit ?? 1800))))
                 Button { onNavigate(.paywall) } label: {
                     Text("Upgrade to Pro")
                         .font(PalmyFont.footnote.weight(.semibold))
@@ -175,15 +177,9 @@ struct DrawerView: View {
         .task { await env.refreshUsage() }
     }
 
-    /// "640/1,500 words" or minutes — whichever limit is closer.
-    private func voiceMeterText(_ u: UsageStatus?) -> String {
-        guard let u else { return "0/\(1500.formatted()) \(String(localized: "words"))" }
-        let wordsF = Double(u.voice.words) / Double(max(1, u.voice.wordLimit))
-        let secsF = Double(u.voice.seconds) / Double(max(1, u.voice.secondLimit))
-        if wordsF >= secsF {
-            return "\(u.voice.words.formatted())/\(u.voice.wordLimit.formatted()) \(String(localized: "words"))"
-        }
-        return "\((u.voice.seconds / 60).formatted())/\((u.voice.secondLimit / 60).formatted()) min"
+    static func voiceMeterText(seconds: Int, limit: Int) -> String {
+        let minutes = (1..<60).contains(seconds) ? "<1" : (seconds / 60).formatted()
+        return String(localized: "\(minutes)/\((limit / 60).formatted()) min")
     }
 
     private func meter(label: LocalizedStringKey, value: String, fraction: Double) -> some View {

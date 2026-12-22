@@ -51,6 +51,7 @@ struct SettingsView: View {
             }
             List {
                 generalSection
+                offlineSpeechSection
                 notificationsSection
                 notetakerSection
                 privacySection
@@ -195,6 +196,52 @@ struct SettingsView: View {
 
     // MARK: Notifications
 
+    private var offlineSpeechSection: some View {
+        let download = OfflineSpeechDownload.shared
+        return Section {
+            switch download.state {
+            case .notInstalled, .failed:
+                let failed = download.state == .failed
+                row(failed ? String(localized: "Retry download") : String(localized: "Download voice model"),
+                    subtitle: failed
+                        ? String(localized: "Download couldn’t finish. Check your connection and available storage.")
+                        : String(localized: "190 MB · English and Vietnamese"),
+                    chevron: true) {
+                    download.start { env.runDeferredTranscription() }
+                }
+                .accessibilityIdentifier("offlineSpeechDownload")
+            case .downloading(let fraction):
+                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.sm) {
+                    ProgressView(value: fraction) {
+                        Text(fraction == 1 ? "Checking model…" : "Downloading voice model…")
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                    } currentValueLabel: {
+                        Text(fraction, format: .percent.precision(.fractionLength(0)))
+                            .font(PalmyFont.footnote.monospacedDigit())
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    .tint(PalmyTheme.accent)
+                    Button("Cancel download") { download.cancel() }
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                }
+                .accessibilityIdentifier("offlineSpeechProgress")
+            case .installed:
+                row(String(localized: "Ready offline"),
+                    subtitle: String(localized: "Voice model downloaded"))
+                    .accessibilityIdentifier("offlineSpeechReady")
+            }
+        } header: {
+            Text("Offline speech")
+        } footer: {
+            Text("Transcribe on this iPhone without internet. The model stays installed when Palmy updates.")
+        }
+    }
+
     private var notificationsSection: some View {
         Section {
             row(String(localized: "Reminder notifications"),
@@ -263,9 +310,9 @@ struct SettingsView: View {
         .confirmationDialog("Tone",
                             isPresented: $showSummaryTone,
                             titleVisibility: .visible) {
-            Button(String(localized: "Neutral")) { summaryTone = "neutral" }
-            Button(String(localized: "Formal")) { summaryTone = "formal" }
-            Button(String(localized: "Friendly")) { summaryTone = "friendly" }
+            ForEach(EmailTone.allCases) { tone in
+                Button(tone.label) { summaryTone = tone.rawValue }
+            }
             Button(String(localized: "Cancel"), role: .cancel) {}
         }
         .confirmationDialog("Length",
@@ -288,6 +335,7 @@ struct SettingsView: View {
     /// id → display name, shared with the meeting-detail style picker.
     static let summaryStyles: [(String, String)] = [
         ("default", String(localized: "Default")),
+        ("daily", String(localized: "Daily standup")),
         ("todo", String(localized: "To-do list")),
         ("report", String(localized: "Report")),
         ("email", String(localized: "Email recap")),
@@ -299,11 +347,7 @@ struct SettingsView: View {
             ?? String(localized: "Default")
     }
     private func toneLabel(_ id: String) -> String {
-        switch id {
-        case "formal": return String(localized: "Formal")
-        case "friendly": return String(localized: "Friendly")
-        default: return String(localized: "Neutral")
-        }
+        (EmailTone(rawValue: id) ?? .neutral).label
     }
     private func lengthLabel(_ id: String) -> String {
         id == "detailed" ? String(localized: "Detailed") : String(localized: "Short")

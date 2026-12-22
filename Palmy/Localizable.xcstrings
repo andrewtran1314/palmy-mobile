@@ -1,6 +1,162 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Price unavailable" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chưa có giá" } } } },
+    "Meeting transcripts and summaries" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bản chép lời và tóm tắt cuộc họp" } } } },
+    "Pro AI and online voice are subject to fair-use limits." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "AI và giọng nói trực tuyến của Pro áp dụng giới hạn sử dụng hợp lý." } } } },
+    "Mark complete" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đánh dấu đã xong" } } } },
+    "Mark incomplete" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đánh dấu chưa xong" } } } },
+    "Writing summary…" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang viết bản tóm tắt…" } } } },
+    "Task checklist" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Danh sách việc cần làm" } } } },
+    "Palmy remembers your last format for next time." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Palmy sẽ nhớ định dạng gần nhất cho lần sau." } } } },
+    "Daily standup" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Họp hằng ngày" } } } },
+    "Custom…" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tùy chỉnh…" } } } },
+    "Custom format" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Định dạng tùy chỉnh" } } } },
+    "Edit custom format…" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sửa định dạng tùy chỉnh…" } } } },
+    "What should the summary cover?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bạn muốn tóm tắt những gì?" } } } },
+    "Concise" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Ngắn gọn" } } } },
+    "Edit email" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chỉnh sửa email" } } } },
+    "Email draft" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Email nháp" } } } },
+    "Subject" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tiêu đề" } } } },
+    "Open in Mail" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mở trong ứng dụng email" } } } },
+    "What should change?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bạn muốn thay đổi gì?" } } } },
+    "Revise draft" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chỉnh sửa bản nháp" } } } },
+    "Revise with AI" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chỉnh sửa bằng AI" } } } },
+    "Revising draft…" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang chỉnh sửa bản nháp…" } } } },
+    "Connect to the internet to revise with AI." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Kết nối mạng để chỉnh sửa với AI." } } } },
+    "Shorten the draft or your instructions and try again." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Rút ngắn bản nháp hoặc yêu cầu rồi thử lại." } } } },
+    "Couldn’t revise the draft. Your email is unchanged." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không thể chỉnh sửa bản nháp. Email của bạn chưa thay đổi." } } } },
+    "Name the sections and details to include. Palmy will use only what was said in the meeting." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nêu các mục và chi tiết cần có. Palmy chỉ dùng những gì đã được nói trong cuộc họp." } } } },
+    "Format instructions" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Yêu cầu định dạng" } } } },
+    "Start with decisions, then list action items by owner." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nêu các quyết định trước, sau đó liệt kê việc cần làm theo người phụ trách." } } } },
+    "Keep your format to 500 characters." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Yêu cầu định dạng không được quá 500 ký tự." } } } },
+    "%lld / 500" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "%lld / 500" } } } },
+    "Start with an example" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Thử một mẫu có sẵn" } } } },
+    "Decisions and next steps" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Quyết định và bước tiếp theo" } } } },
+    "Risks and owners" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Rủi ro và người phụ trách" } } } },
+    "Customer feedback and follow-ups" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Phản hồi khách hàng và việc cần theo dõi" } } } },
+    "Generate summary" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tạo bản tóm tắt" } } } },
+    "Connect to update the summary." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Kết nối mạng để cập nhật bản tóm tắt." } } } },
+    "Couldn’t finish this summary." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chưa thể hoàn tất bản tóm tắt này." } } } },
+    "Use %@" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dùng mẫu %@" } } } },
+    "Answers use only the transcript from this recording so far. This chat isn’t saved with the meeting." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Palmy chỉ dùng phần đã chép lời của bản ghi hiện tại. Cuộc trò chuyện này không được lưu cùng cuộc họp." } } } },
+    "Ask about what’s been said" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hỏi về nội dung đã nói" } } } },
+    "Ask this meeting" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hỏi về cuộc họp này" } } } },
+    "Keep your question to 500 characters." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Câu hỏi không được quá 500 ký tự." } } } },
+    "New audio will be transcribed after you stop." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Phần âm thanh mới sẽ được chép lời sau khi bạn dừng ghi." } } } },
+    "Recording paused" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã tạm dừng ghi âm" } } } },
+    "Still recording" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Vẫn đang ghi âm" } } } },
+    "Palmy will transcribe this recording after you stop and reconnect." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Palmy sẽ chép lời bản ghi này sau khi bạn dừng ghi và kết nối mạng trở lại." } } } },
+    "Transcript excerpts" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Trích đoạn bản chép lời" } } } },
+    "Type a question…" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nhập câu hỏi…" } } } },
+    "Waiting for the first transcribed words." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang đợi phần chép lời đầu tiên." } } } },
+    "What are the next steps?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Các bước tiếp theo là gì?" } } } },
+    "What have we decided so far?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đến giờ đã thống nhất những gì?" } } } },
+    "You've reached your weekly AI limit." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bạn đã dùng hết lượt AI trong tuần này." } } } },
+    "Change microphone state" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đổi trạng thái micrô" } } } },
+    "Choose a time in the future." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chọn thời gian chưa tới." } } } },
+    "Couldn't save the reminder" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không lưu được lời nhắc" } } } },
+    "Delete reminder?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xóa lời nhắc?" } } } },
+    "Enable notifications" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bật thông báo" } } } },
+    "Find time in text" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tìm thời gian trong lời nhắc" } } } },
+    "Meeting saved" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã lưu cuộc họp" } } } },
+    "Microphone muted" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã tắt micrô" } } } },
+    "Mute" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tắt micrô" } } } },
+    "Muted" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã tắt micrô" } } } },
+    "No future time found. Pick one below." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không tìm thấy thời gian phù hợp. Hãy chọn giờ bên dưới." } } } },
+    "Open linked item" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mở mục được liên kết" } } } },
+    "Open Palmy to check recording" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mở Palmy để kiểm tra bản ghi" } } } },
+    "Open Settings" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mở Cài đặt" } } } },
+    "Recording ID" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mã bản ghi" } } } },
+    "Remind you %@?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nhắc bạn vào %@ nhé?" } } } },
+    "Reminder notifications are off" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Thông báo lời nhắc đang tắt" } } } },
+    "Transcription pending" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang chờ chép lời" } } } },
+    "Unmute" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bật micrô" } } } },
+    "Your reminders are saved here, but won’t alert you until notifications are enabled." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lời nhắc vẫn được lưu tại đây. Bật thông báo để nhận lời nhắc đúng giờ." } } } },
+    "Dismiss notice" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đóng thông báo" } } } },
+    "Get the latest improvements from the App Store." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tải bản mới nhất với các cải tiến từ App Store." } } } },
+    "Palmy update available" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã có bản Palmy mới" } } } },
+    "This version is no longer supported. Install the latest version to keep using Palmy. Your notes and recordings stay on this device." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Phiên bản này không còn được hỗ trợ. Hãy cài bản mới nhất để tiếp tục dùng Palmy. Ghi chú và bản ghi âm vẫn được giữ trên thiết bị này." } } } },
+    "Update on App Store" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Cập nhật trên App Store" } } } },
+    "Update" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Cập nhật" } } } },
+    "Update Palmy to continue" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Cập nhật Palmy để tiếp tục" } } } },
+    "Open in Maps" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mở trong Bản đồ" } } } },
+    "Photo location" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Vị trí chụp ảnh" } } } },
+    "Photo locations:" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Địa điểm chụp ảnh:" } } } },
+    "Remove photo location" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xóa vị trí chụp ảnh" } } } },
+    "Remove saved photo location?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xóa vị trí chụp ảnh đã lưu?" } } } },
+    "Save photo location" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lưu vị trí chụp ảnh" } } } },
+    "The photo stays in Palmy. Its saved location will no longer appear in search." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Ảnh vẫn được giữ trong Palmy. Vị trí đã lưu sẽ không còn xuất hiện khi tìm kiếm." } } } },
+    "Look up the photo’s GPS in Maps. Saved places sync and can appear in Ask Palmy." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dùng GPS trong ảnh để tra trên Bản đồ. Địa điểm được đồng bộ và có thể xuất hiện trong Hỏi Palmy." } } } },
+    "%@/%@ min" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "%@/%@ phút" } } } },
+    "Discard recording" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bỏ bản ghi" } } } },
+    "Discarding deletes this recording. Cloud transcription time already used still counts." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bản ghi này sẽ bị xóa. Thời lượng chép lời qua mạng đã dùng vẫn được tính." } } } },
+    "Stop this recording?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dừng bản ghi này?" } } } },
+    "Change email" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đổi email" } } } },
+    "Check your email" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Kiểm tra email" } } } },
+    "Enter the six-digit code sent to:" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nhập mã sáu chữ số đã gửi đến:" } } } },
+    "Less to remember." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nhẹ đầu hơn mỗi ngày." } } } },
+    "Resend code" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Gửi lại mã" } } } },
+    "Resend in %llds" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Gửi lại sau %lld giây" } } } },
+    "Save notes, files and meetings.\nFind what matters when you need it." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lưu ghi chú, tài liệu và cuộc họp.\nTìm lại điều quan trọng khi cần." } } } },
+    "Send code" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Gửi mã" } } } },
+    "Sign in with password" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đăng nhập bằng mật khẩu" } } } },
+    "Six-digit code" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mã sáu chữ số" } } } },
+    "That code doesn’t match. Try the latest code from your email." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mã không đúng. Hãy dùng mã mới nhất trong email." } } } },
+    "The code expires after 10 minutes." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mã hết hạn sau 10 phút." } } } },
+    "This code can’t be used anymore. Request a new one." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mã này không còn dùng được. Hãy yêu cầu mã mới." } } } },
+    "Use an existing password" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dùng mật khẩu đã có" } } } },
+    "Verify and sign in" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xác minh và đăng nhập" } } } },
+    "We couldn’t send a code right now. Try again shortly." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chưa gửi được mã. Hãy thử lại sau ít phút." } } } },
+    "We’ll email you a six-digit code. No password needed." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Palmy sẽ gửi mã sáu chữ số qua email. Không cần mật khẩu." } } } },
+    "Save it while it’s fresh" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lưu lại ngay khi vừa nghĩ tới" } } }
+    },
+    "Speak in English or Vietnamese, scan a document, or start a new note right from Library." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nói tiếng Anh hoặc tiếng Việt, quét tài liệu hoặc tạo ghi chú mới ngay trong Thư viện." } } }
+    },
+    "Download the voice model in Settings to transcribe without internet." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tải mô hình giọng nói trong Cài đặt để chép lại lời nói khi không có mạng." } } }
+    },
+    "Pick up my passport on Friday." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lấy hộ chiếu vào thứ Sáu." } } }
+    },
+    "Find the details later" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tìm lại điều đã lưu" } } }
+    },
+    "Notetaker turns meetings into transcripts and summaries. Search Library or ask Palmy about what you saved." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tính năng Ghi họp tạo bản chép lời và tóm tắt. Tìm trong Thư viện hoặc hỏi Palmy về những gì bạn đã lưu." } } }
+    },
+    "What did we decide about the launch?" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Mình đã chốt gì về đợt ra mắt?" } } }
+    },
+    "Send the draft by Friday." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Gửi bản nháp chậm nhất vào thứ Sáu." } } }
+    },
+    "Launch planning" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Kế hoạch ra mắt" } } }
+    },
+    "Stay ahead of due dates" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chủ động trước hạn" } } }
+    },
+    "See what’s due on Home and choose when you want to be reminded." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xem việc sắp đến hạn ở Trang chủ và chọn khi nào bạn muốn được nhắc." } } }
+    },
+    "Electricity bill" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hóa đơn điện" } } }
+    },
+    "Flight check-in" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Làm thủ tục chuyến bay" } } }
+    },
+    "Friday" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Thứ Sáu" } } }
+    },
+    "Palmy reads text on your iPhone first. AI processing can send text or photos, and online transcription sends audio. Palmy Cloud syncs your items after sign-in. On Free, cloud files expire after 7 days; on-device copies stay." : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Palmy đọc văn bản trên iPhone trước. AI có thể gửi văn bản hoặc ảnh để xử lý, còn chép lời trực tuyến sẽ gửi âm thanh. Palmy Cloud đồng bộ nội dung sau khi bạn đăng nhập. Với gói Miễn phí, tệp trên đám mây hết hạn sau 7 ngày; bản lưu trên máy vẫn còn." } } }
+    },
+    "Step %lld of %lld" : {
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bước %lld trên %lld" } } }
+    },
     "Add reminder" : {
       "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Thêm lời nhắc" } } }
     },
@@ -190,18 +346,20 @@
         }
       }
     },
-    "·" : {
-
-    },
-    "· %@" : {
-
-    },
+    "·" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "·" } } } },
+    "· %@" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "· %@" } } } },
     "[Terms of Use](%@) · [Privacy Policy](%@)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "[Terms of Use](%1$@) · [Privacy Policy](%2$@)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Điều khoản sử dụng](%1$@) · [Chính sách quyền riêng tư](%2$@)"
           }
         }
       }
@@ -245,9 +403,7 @@
         }
       }
     },
-    "%@" : {
-
-    },
+    "%@" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "%@" } } } },
     "%@ — I'll read them after you save." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -266,6 +422,12 @@
             "state" : "new",
             "value" : "%1$@ · %2$@"
           }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
         }
       }
     },
@@ -274,6 +436,12 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "%1$@ %2$@"
           }
         }
@@ -335,16 +503,6 @@
         }
       }
     },
-    "%@ min · %@ to-dos" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ min · %2$@ to-dos"
-          }
-        }
-      }
-    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -352,12 +510,16 @@
             "state" : "new",
             "value" : "%1$@ of %2$@"
           }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ trên %2$@"
+          }
         }
       }
     },
-    "%@." : {
-
-    },
+    "%@." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "%@." } } } },
     "%lld files" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -504,12 +666,8 @@
         }
       }
     },
-    "•" : {
-
-    },
-    "+%@" : {
-
-    },
+    "•" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "•" } } } },
+    "+%@" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "+%@" } } } },
     "≈ %@ %@ · %@ %@" : {
       "localizations" : {
         "en" : {
@@ -517,12 +675,16 @@
             "state" : "new",
             "value" : "≈ %1$@ %2$@ · %3$@ %4$@"
           }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "≈ %1$@ %2$@ · %3$@ %4$@"
+          }
         }
       }
     },
-    "▾" : {
-
-    },
+    "▾" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "▾" } } } },
     "✦ Summary" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -534,9 +696,7 @@
         }
       }
     },
-    "✨" : {
-
-    },
+    "✨" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "✨" } } } },
     "1 day before" : {
       "localizations" : {
         "vi" : {
@@ -808,6 +968,101 @@
         }
       }
     },
+    "Offline speech" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Nhận dạng giọng nói ngoại tuyến" } }
+      }
+    },
+    "Download voice model" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tải mô hình giọng nói" } }
+      }
+    },
+    "Retry download" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tải lại" } }
+      }
+    },
+    "190 MB · English and Vietnamese" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "190 MB · Tiếng Anh và tiếng Việt" } }
+      }
+    },
+    "Download couldn’t finish. Check your connection and available storage." : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không tải được mô hình. Hãy kiểm tra kết nối và dung lượng trống." } }
+      }
+    },
+    "Checking model…" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang kiểm tra mô hình…" } }
+      }
+    },
+    "Downloading voice model…" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang tải mô hình giọng nói…" } }
+      }
+    },
+    "Cancel download" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Hủy tải xuống" } }
+      }
+    },
+    "Ready offline" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sẵn sàng dùng ngoại tuyến" } }
+      }
+    },
+    "Voice model downloaded" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã tải mô hình giọng nói" } }
+      }
+    },
+    "Transcribe on this iPhone without internet. The model stays installed when Palmy updates." : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Chuyển giọng nói thành văn bản trên iPhone này mà không cần mạng. Mô hình vẫn được giữ khi Palmy cập nhật." } }
+      }
+    },
+    "AI limit reached" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã hết hạn mức AI" } }
+      }
+    },
+    "Edit meeting title" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Sửa tên cuộc họp" } }
+      }
+    },
+    "Couldn't save the title" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không lưu được tên cuộc họp" } }
+      }
+    },
+    "Items deleted" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã xóa các mục" } }
+      }
+    },
+    "Summary paused" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đã tạm dừng tóm tắt" } }
+      }
+    },
+    "You’ve reached your weekly AI limit. Your transcript is saved, and the summary will resume when your limit resets." : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bạn đã hết hạn mức AI tuần này. Bản ghi lời thoại đã được lưu và Palmy sẽ tiếp tục tóm tắt khi hạn mức được cấp lại." } }
+      }
+    },
+    "No speech detected. Try again or type your reminder." : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không nghe thấy lời nói. Hãy thử lại hoặc nhập lời nhắc." } }
+      }
+    },
+    "Stop recording" : {
+      "localizations" : {
+        "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dừng ghi âm" } }
+      }
+    },
     "Add" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1072,7 +1327,6 @@
       }
     },
     "Allow notifications" : {
-      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {
@@ -1585,6 +1839,12 @@
             "state" : "new",
             "value" : "By continuing you agree to our [Terms](%1$@) and [Privacy Policy](%2$@)."
           }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi tiếp tục, bạn đồng ý với [Điều khoản](%1$@) và [Chính sách quyền riêng tư](%2$@) của Palmy."
+          }
         }
       }
     },
@@ -2093,6 +2353,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Không mở được tệp PDF này"
+          }
+        }
+      }
+    },
+    "Couldn't open this photo" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không mở được ảnh này"
           }
         }
       }
@@ -3442,7 +3712,6 @@
       }
     },
     "How Palmy reads your things" : {
-      "extractionState" : "stale",
       "localizations" : {
         "vi" : {
           "stringUnit" : {
@@ -3711,6 +3980,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tiếp tục ghi"
+          }
+        }
+      }
+    },
+    "Keyword search still works." : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn vẫn có thể tìm theo từ khóa."
           }
         }
       }
@@ -4228,6 +4507,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cuộc họp mới"
+          }
+        }
+      }
+    },
+    "New note" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghi chú mới"
           }
         }
       }
@@ -5079,9 +5368,7 @@
         }
       }
     },
-    "PDF" : {
-
-    },
+    "PDF" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "PDF" } } } },
     "Photo" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5388,7 +5675,7 @@
       }
     },
     "Record a meeting — Palmy keeps the transcript, summary and to-dos." : {
-
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Ghi âm cuộc họp để Palmy lưu bản chép lời, tóm tắt và danh sách việc cần làm." } } }
     },
     "Record a meeting and Palmy will keep the transcript, a summary and the to-dos." : {
       "extractionState" : "stale",
@@ -5402,7 +5689,7 @@
       }
     },
     "Recording · " : {
-
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang ghi · " } } }
     },
     "Recording · %@" : {
       "extractionState" : "stale",
@@ -5416,7 +5703,7 @@
       }
     },
     "Recording · 0:00" : {
-
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang ghi · 0:00" } } }
     },
     "Recording now…" : {
       "localizations" : {
@@ -5666,7 +5953,7 @@
       }
     },
     "Reminders, %@ overdue" : {
-
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lời nhắc, %@ quá hạn" } } }
     },
     "Reminders, %lld overdue" : {
       "extractionState" : "stale",
@@ -5952,9 +6239,7 @@
         }
       }
     },
-    "Save %@%%" : {
-
-    },
+    "Save %@%%" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tiết kiệm %@%%" } } } },
     "Save %lld%" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6072,7 +6357,7 @@
       }
     },
     "Saving…" : {
-
+      "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Đang lưu…" } } }
     },
     "Say or type more…" : {
       "extractionState" : "stale",
@@ -6146,9 +6431,7 @@
         }
       }
     },
-    "Search by meaning is paused until %@ — Upgrade" : {
-
-    },
+    "Search by meaning is paused until %@ — Upgrade" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Tạm dừng tìm theo ý nghĩa đến %@ — Nâng cấp" } } } },
     "Search everything Palmy has seen." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6213,9 +6496,7 @@
         }
       }
     },
-    "See all %@" : {
-
-    },
+    "See all %@" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xem tất cả %@" } } } },
     "See all %lld" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6349,6 +6630,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cài đặt điện thoại › Action Button › Shortcut → “Capture with Palmy”."
+          }
+        }
+      }
+    },
+    "Searched by keyword." : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã tìm theo từ khóa."
           }
         }
       }
@@ -6796,6 +7087,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tóm tắt"
+          }
+        }
+      }
+    },
+    "Summary (optional)" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tóm tắt (không bắt buộc)"
           }
         }
       }
@@ -7709,6 +8010,16 @@
         }
       }
     },
+    "View plans" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xem gói"
+          }
+        }
+      }
+    },
     "Voice" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8216,9 +8527,7 @@
         }
       }
     },
-    "z" : {
-
-    }
+    "z" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "z" } } } }
   },
   "version" : "1.0"
 }

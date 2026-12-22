@@ -20,8 +20,8 @@ enum DictateStyle: String, CaseIterable, Identifiable {
     var apiValue: String { rawValue }
 }
 
-enum DictateTone: String, CaseIterable, Identifiable {
-    case neutral, formal, friendly
+enum EmailTone: String, CaseIterable, Identifiable {
+    case neutral, formal, friendly, concise
     var id: String { rawValue }
 
     var label: String {
@@ -29,6 +29,7 @@ enum DictateTone: String, CaseIterable, Identifiable {
         case .neutral:  return String(localized: "Neutral")
         case .formal:   return String(localized: "Formal")
         case .friendly: return String(localized: "Friendly")
+        case .concise:  return String(localized: "Concise")
         }
     }
 }

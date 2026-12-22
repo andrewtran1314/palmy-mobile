@@ -33,7 +33,7 @@ enum RemindMePicks {
         guard let tomorrow = calendar.date(
             byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return now }
         let t = reminderTime
-        return cal.nextDate(after: tomorrow,
+        return cal.nextDate(after: tomorrow.addingTimeInterval(-1),
                             matching: DateComponents(hour: t.hour, minute: t.minute, weekday: 2),
                             matchingPolicy: .nextTime) ?? tomorrow
     }
@@ -60,7 +60,7 @@ struct RemindMeSheet: View {
         self.calendar = calendar
         self.onPick = onPick
         self.onRemove = onRemove
-        _date = State(initialValue: max(initial, now()))
+        _date = State(initialValue: initial > now() ? initial : ReminderComposerViewModel.defaultDate(now()))
     }
 
     var body: some View {
@@ -127,6 +127,7 @@ struct RemindMeSheet: View {
                                     in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
                 }
                 .padding(.top, PalmyTheme.Spacing.sm)
+                .disabled(date <= now())
                 .accessibilityIdentifier("remindMeSave")
             }
             Spacer(minLength: 0)
@@ -152,6 +153,7 @@ struct RemindMeSheet: View {
     }
 
     private func choose(_ d: Date) {
+        guard d > now() else { return }
         onPick(d)
         dismiss()
     }

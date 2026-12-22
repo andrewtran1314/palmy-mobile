@@ -30,6 +30,44 @@ export function isExtractionResult(v: unknown): boolean {
   );
 }
 
+export function isPlainNoteSource(source: unknown): boolean {
+  return source === "text" || source === "voice" || source === "paste";
+}
+
+const FINANCIAL_FIELDS = new Map([
+  ["amount", "money"], ["currency", "text"], ["vendor", "text"],
+  ["dueDate", "date"], ["issuedAt", "date"], ["billingPeriod", "text"],
+]);
+const TRAVEL_FIELDS = new Map([
+  ["flightNumber", "text"], ["bookingCode", "text"], ["flightAt", "dateTime"],
+  ["flightTimezone", "text"], ["from", "text"], ["to", "text"], ["location", "text"],
+]);
+
+function hasTransactionEvidence(text: string): boolean {
+  const lines = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d")
+    .split(/\r\n?|\n/u).map((line) => line.trim()).filter(Boolean);
+  const heading = /^(?:(?:(?:tax|sales|payment|purchase|subscription|electricity|water|gas|phone|internet|utility)\s+)?(?:invoice|receipt|bill)|hoa don(?:\s+(?:gia tri gia tang|ban hang|tien dien|tien nuoc|dien tu))?|bien lai(?:\s+thu tien)?|phieu thu)(?:\s*(?:(?:no\.?|so|[:#-])\s*)?[a-z]*[0-9][a-z0-9/-]*)?$/u;
+  const settlement = /^(?:grand total|total (?:due|paid)|amount (?:due|paid)|balance due|tong (?:tien )?thanh toan|tong so tien phai tra|so tien (?:phai tra|phai thanh toan|da thanh toan))\s*[:=\-]?\s*(?:[a-z]{3}\s*|[$€£₫]\s*)?[0-9]/u;
+  return lines.slice(0, 6).some((line) => heading.test(line)) || lines.some((line) => settlement.test(line));
+}
+
+export function sanitizeDocumentFields(output: Record<string, unknown>, text: string): void {
+  const financial = output.kind === "bill" || output.kind === "receipt";
+  const confirmed = financial && hasTransactionEvidence(text);
+  if (financial && !confirmed) output.kind = "document";
+  if (output.kind === "meeting") output.kind = "document";
+  const allowed = confirmed ? FINANCIAL_FIELDS : output.kind === "travel" ? TRAVEL_FIELDS : null;
+  output.fields = allowed && Array.isArray(output.fields)
+    ? output.fields.filter((f: unknown) => isObj(f) && isStr(f.key) && allowed.get(f.key) === f.valueType)
+    : [];
+  if (!confirmed || !isRecurring(output.recurring)) delete output.recurring;
+}
+
+export function plainNoteTitle(text: string): string {
+  const firstLine = text.split(/\r\n|[\n\r]/u).map((line) => line.trim()).find(Boolean) ?? "";
+  return firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine;
+}
+
 export function isQueryFilter(v: unknown): boolean {
   if (!isObj(v)) return false;
   if (!isStr(v.keywords)) return false;
@@ -40,6 +78,7 @@ export function isQueryFilter(v: unknown): boolean {
   }
   if (!isObj(v.fieldEquals)) return false;
   if (v.offTopic !== undefined && typeof v.offTopic !== "boolean") return false;
+  if (v.photoLocation != null && !(isStr(v.photoLocation) && v.photoLocation.length <= 240)) return false;
   return Object.values(v.fieldEquals).every(isStr);
 }
 

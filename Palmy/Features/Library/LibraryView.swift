@@ -1,17 +1,19 @@
 import SwiftUI
+import PDFKit
 import PalmyCore
 
 /// Library — one home for everything Palmy keeps: instant local search,
-/// tag and date filters, and an Ask row at the end.
+/// tag and date filters, and Ask beside local search results.
 struct LibraryView: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var viewModel: LibraryViewModel
     /// Overdue reminders count for the header bell's dot.
     var overdue = 0
     let onMenu: () -> Void
     let onBell: () -> Void
     let onOpenItem: (Item) -> Void
-    /// Opens Ask with a question already sent ("" → just open).
+    let onNewNote: () -> Void
     let onAsk: (String) -> Void
     /// Opens the paywall (quota-paused semantic search, usage meters).
     var onUpgrade: () -> Void = {}
@@ -24,17 +26,23 @@ struct LibraryView: View {
     @State private var editingItem: Item?
     @State private var tagItem: Item?
     @State private var remindItem: Item?
-    @State private var deletedInfo: (id: UUID, since: Date)?
+    @State private var deletedInfo: (ids: Set<UUID>, since: Date)?
     @State private var renameTarget: Tag?
     @State private var renameText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            searchField
+            searchControls
             if viewModel.allItemsCount > 0 { chipsRow }
             if viewModel.isFiltering { summaryRow }
+            if !viewModel.selecting, !searchQuestion.isEmpty {
+                askRow(question: searchQuestion)
+            }
             content
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if viewModel.selecting { selectBar }
         }
         .background(PalmyTheme.bg)
         .dismissKeyboardOnTap()
@@ -71,15 +79,20 @@ struct LibraryView: View {
                 .presentationDetents([.medium, .large])
         } // PROBE-REMOVE
         .sheet(item: $editingItem) { item in
+            let isNote = viewModel.usesNoteLayout(item)
+            let userEdited = viewModel.fieldsByItem[item.id]?.value("userEdited") != nil
+            let summary = isNote && userEdited && item.summary != item.rawText ? item.summary : ""
             NoteEditSheet(
-                title: item.title,
-                body: item.summary.isEmpty ? item.rawText : item.summary) { title, body in
+                title: isNote && !userEdited && item.kind != .note
+                    ? NoteFormatter.noteTitle(from: item.rawText) : item.title,
+                body: isNote || item.summary.isEmpty ? item.rawText : item.summary,
+                summary: isNote ? summary : nil) { title, body, summary in
                     Task {
                         let vm = ItemDetailViewModel(item: item, db: env.db,
                                                      repo: env.repo,
                                                      filesDir: env.filesDir,
                                                      now: env.now)
-                        try? await vm.saveEditedContent(title: title, body: body)
+                        try? await vm.saveEditedContent(title: title, body: body, noteSummary: summary)
                     }
                 }
         }
@@ -141,51 +154,59 @@ struct LibraryView: View {
 
     private var header: some View {
         MainTabHeader(overdue: overdue, onMenu: onMenu, onBell: onBell) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(viewModel.gridView ? "Files" : "Library")
-                    .font(PalmyFont.largeTitle)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if viewModel.allItemsCount > 0 {
-                    Text("\(viewModel.allItemsCount)")
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
-                        .tabular()
-                }
-            }
-            Spacer()
-            // list ⇄ Files grid toggle
-            Button {
-                withAnimation(PalmyTheme.spring) { viewModel.gridView.toggle() }
-            } label: {
-                PalmyIcon(viewModel.gridView ? .checklist : .grid, size: 20)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(viewModel.gridView
-                                ? "Show as list" : "Show files grid")
-            .accessibilityIdentifier("libraryViewToggle")
-            Button {
-                withAnimation(PalmyTheme.spring) { viewModel.selecting.toggle() }
-            } label: {
-                // Narrow widths: collapse the label to its icon.
-                ViewThatFits(in: .horizontal) {
-                    Text(viewModel.selecting
-                         ? String(localized: "Done") : String(localized: "Select"))
-                        .font(PalmyFont.body.weight(.medium))
+            HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(viewModel.gridView ? "Files" : "Library")
+                        .font(PalmyFont.largeTitle)
+                        .foregroundStyle(PalmyTheme.fg)
                         .lineLimit(1)
-                    PalmyIcon(viewModel.selecting ? .checkRead : .checkCircle, size: 22)
+                        .minimumScaleFactor(0.7)
+                    if viewModel.allItemsCount > 0 {
+                        Text("\(viewModel.allItemsCount)")
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
                 }
-                .foregroundStyle(PalmyTheme.accent)
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                viewToggle
+                selectToggle
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("librarySelectToggle")
         }
+    }
+
+    private var viewToggle: some View {
+        Button {
+            withAnimation(PalmyTheme.spring) { viewModel.gridView.toggle() }
+        } label: {
+            PalmyIcon(viewModel.gridView ? .checklist : .grid, size: 20)
+                .foregroundStyle(PalmyTheme.fg)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(viewModel.gridView ? "Show as list" : "Show files grid")
+        .accessibilityIdentifier("libraryViewToggle")
+    }
+
+    private var selectToggle: some View {
+        let title = viewModel.selecting ? String(localized: "Done") : String(localized: "Select")
+        return Button {
+            searchFocused = false
+            withAnimation(PalmyTheme.spring) { viewModel.selecting.toggle() }
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Text(title).font(PalmyFont.body.weight(.medium))
+                PalmyIcon(viewModel.selecting ? .checkRead : .checkCircle, size: 22)
+            }
+            .foregroundStyle(PalmyTheme.fg)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("librarySelectToggle")
     }
 
     /// Semantic-only hits below the keyword results — keyword order untouched.
@@ -198,7 +219,7 @@ struct LibraryView: View {
                             .foregroundStyle(PalmyTheme.fgMuted)
                         Text("Search by meaning is paused until \(until.formatted(.dateTime.weekday(.wide))) — Upgrade")
                             .font(PalmyFont.footnote)
-                            .foregroundStyle(PalmyTheme.accent)
+                            .foregroundStyle(PalmyTheme.fg)
                             .lineLimit(2)
                         Spacer()
                     }
@@ -235,6 +256,38 @@ struct LibraryView: View {
 
     // MARK: - search field
 
+    private var searchControls: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PalmyTheme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: PalmyTheme.Spacing.sm))
+        return layout {
+            searchField
+            if !viewModel.selecting {
+                Button {
+                    searchFocused = false
+                    onNewNote()
+                } label: {
+                    HStack(spacing: 6) {
+                        PalmyIcon(.documentAdd, size: 18)
+                        Text("New note")
+                            .font(PalmyFont.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(PalmyTheme.fg)
+                    .padding(.horizontal, PalmyTheme.Spacing.md)
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(PalmyTheme.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("libraryNewNote")
+            }
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.top, PalmyTheme.Spacing.md)
+    }
+
     private var searchField: some View {
         HStack(spacing: 10) {
             PalmyIcon(.search, size: 18)
@@ -261,11 +314,9 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .background(PalmyTheme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
-        .padding(.horizontal, PalmyTheme.Spacing.lg)
-        .padding(.top, PalmyTheme.Spacing.md)
     }
 
     // MARK: - filter chips
@@ -610,20 +661,21 @@ struct LibraryView: View {
                 try? await env.syncEngine?.enqueuePendingPurge(since: since)
             }
             await env.rescheduleNotifications()
-            if let since { deletedInfo = (item.id, since) }
+            if let since { deletedInfo = ([item.id], since) }
         }
     }
 
     private var deleteToast: some View {
         HStack(spacing: 12) {
-            Text("Item deleted")
+            Text(deletedInfo?.ids.count == 1
+                 ? String(localized: "Item deleted") : String(localized: "Items deleted"))
                 .font(PalmyFont.body.weight(.semibold))
                 .foregroundStyle(PalmyTheme.fg)
             Spacer()
             Button {
                 if let info = deletedInfo {
                     Task {
-                        try? env.repo.restore(id: info.id, deletedSince: info.since)
+                        for id in info.ids { try? env.repo.restore(id: id, deletedSince: info.since) }
                         await env.rescheduleNotifications()
                     }
                 }
@@ -754,11 +806,6 @@ struct LibraryView: View {
                         || viewModel.semanticPausedUntil != nil {
                         semanticSection
                     }
-                    if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        askRow
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
                     Color.clear.frame(height: 80)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -770,10 +817,7 @@ struct LibraryView: View {
                     await env.syncNow()
                 }
                 }
-                if viewModel.selecting {
-                    selectBar
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else if deletedInfo != nil {
+                if !viewModel.selecting && deletedInfo != nil {
                     deleteToast
                         .padding(.bottom, 84)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -936,6 +980,9 @@ struct LibraryView: View {
                             Image(uiImage: img)
                                 .resizable()
                                 .scaledToFill()
+                        } else {
+                            LibraryDocumentPreview(url: viewModel.pdfURLs[item.id],
+                                                   snippet: viewModel.preview(item))
                         }
                     }
                     .clipped()
@@ -967,6 +1014,8 @@ struct LibraryView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(item.title.isEmpty ? String(localized: "Untitled") : item.title)
+        .accessibilityAddTraits(viewModel.selected.contains(item.id) ? .isSelected : [])
     }
 
     /// Bottom action bar while selecting: Tag / Delete (Undo) / count.
@@ -975,9 +1024,11 @@ struct LibraryView: View {
             Button { bulkTag = true } label: {
                 Label("Tag", systemImage: "tag")
                     .font(PalmyFont.body.weight(.medium))
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.selected.isEmpty)
+            .accessibilityIdentifier("libraryBulkTag")
             Spacer()
             Text(viewModel.selected.count == 1
                  ? String(localized: "1 selected")
@@ -990,9 +1041,11 @@ struct LibraryView: View {
                 Label("Delete", systemImage: "trash")
                     .font(PalmyFont.body.weight(.medium))
                     .foregroundStyle(PalmyTheme.danger)
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.selected.isEmpty)
+            .accessibilityIdentifier("libraryBulkDelete")
         }
         .padding(.horizontal, PalmyTheme.Spacing.lg)
         .frame(height: 52)
@@ -1010,15 +1063,18 @@ struct LibraryView: View {
         viewModel.selecting = false
         Task {
             let deleteStart = env.now()
-            var lastSince = deleteStart
+            var deleted: Set<UUID> = []
+            var storedSince: Date?
             for id in ids {
-                lastSince = (try? env.repo.softDeleteCascade(id: id, now: env.now())) ?? lastSince
+                if let since = try? env.repo.softDeleteCascade(id: id, now: deleteStart) {
+                    deleted.insert(id)
+                    storedSince = since
+                }
             }
-            try? await env.syncEngine?.enqueuePendingPurge(since: deleteStart)
+            guard let storedSince else { return }
+            try? await env.syncEngine?.enqueuePendingPurge(since: storedSince)
             await env.rescheduleNotifications()
-            if let first = ids.first {
-                await MainActor.run { deletedInfo = (id: first, since: lastSince) }
-            }
+            deletedInfo = (ids: deleted, since: storedSince)
         }
     }
 
@@ -1044,25 +1100,35 @@ struct LibraryView: View {
         .padding(.top, 40)
     }
 
-    private var askRow: some View {
-        Button {
-            onAsk(viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines))
+    private var searchQuestion: String {
+        viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func askRow(question: String) -> some View {
+        let title = Text("Ask Palmy: “\(question)”")
+        return Button {
+            searchFocused = false
+            onAsk(question)
         } label: {
             HStack(spacing: 10) {
                 PalmyMascot(state: .idle, size: 28)
-                Text("Ask Palmy: “\(viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines))”")
+                    .accessibilityHidden(true)
+                title
                     .font(PalmyFont.body)
-                    .foregroundStyle(PalmyTheme.accent)
-                    .lineLimit(1)
+                    .foregroundStyle(PalmyTheme.fg)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
             }
-            .padding(.horizontal, 14)
-            .frame(height: 52)
-            .background(PalmyTheme.accentSoft, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, PalmyTheme.Spacing.md)
+            .padding(.vertical, PalmyTheme.Spacing.sm)
+            .frame(minHeight: 48)
+            .background(PalmyTheme.accentSoft, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
         }
         .buttonStyle(.plain)
-        .padding(.top, 6)
-        .accessibilityLabel("Ask Palmy")
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("libraryAskQuery")
     }
 
     // MARK: - card
@@ -1100,7 +1166,12 @@ struct LibraryView: View {
                         .lineLimit(2)
                 }
                 HStack(spacing: 6) {
-                    if item.status == .captured || item.status == .processing {
+                    if !viewModel.usesNoteLayout(item) && viewModel.quotaPausedItems.contains(item.id) {
+                        Text("AI limit reached")
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                    } else if !viewModel.usesNoteLayout(item) && (item.status == .captured || item.status == .processing)
+                                && item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         HStack(spacing: 4) {
                             ProgressView().controlSize(.mini)
                             Text("Reading…")
@@ -1122,13 +1193,13 @@ struct LibraryView: View {
                             .foregroundStyle(PalmyTheme.fgMuted)
                             .lineLimit(1)
                     }
-                    if item.kind == .note && item.source == .voice {
+                    if viewModel.usesNoteLayout(item) && item.source == .voice {
                         waveform
                     }
                 }
             }
             Spacer(minLength: 6)
-            if let amount = viewModel.fieldsByItem[item.id]?.value("amount")?.value {
+            if let amount = viewModel.displayFields(item).value("amount")?.value {
                 Text(amount)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(PalmyTheme.fg)
@@ -1143,6 +1214,11 @@ struct LibraryView: View {
     }
 
     private func displayTitle(_ item: Item) -> String {
+        if viewModel.usesNoteLayout(item) {
+            let edited = viewModel.fieldsByItem[item.id]?.value("userEdited") != nil
+            let title = edited || item.kind == .note ? item.title : NoteFormatter.noteTitle(from: item.rawText)
+            return title.isEmpty ? String(localized: "Note") : title
+        }
         if item.kind == .travel {
             let route = viewModel.route(item)
             if route != item.title || !route.isEmpty { return route }
@@ -1164,7 +1240,7 @@ struct LibraryView: View {
                 Image(uiImage: img)
                     .resizable().scaledToFill()
             } else {
-                PalmyIcon(Self.kindIcon(item.kind), size: 22)
+                PalmyIcon(Self.kindIcon(viewModel.usesNoteLayout(item) ? .note : item.kind), size: 22)
                     .foregroundStyle(PalmyTheme.accent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(PalmyTheme.accentSoft)
@@ -1219,6 +1295,58 @@ struct LibraryView: View {
             }
         }
         .frame(height: 16)
+    }
+}
+
+private struct LibraryDocumentPreview: View {
+    let url: URL?
+    let snippet: String?
+    @State private var pageData: Data?
+
+    var body: some View {
+        GeometryReader { geometry in
+            if let pageData, let page = UIImage(data: pageData) {
+                Image(uiImage: page)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: geometry.size.width - 16, height: geometry.size.height - 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
+                    PalmyIcon(.docs, size: 22, tint: PalmyTheme.fgMuted)
+                    if let snippet, !snippet.isEmpty {
+                        Text(snippet)
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .padding(.horizontal, PalmyTheme.Spacing.sm)
+                .padding(.top, PalmyTheme.Spacing.xl)
+                .padding(.bottom, PalmyTheme.Spacing.sm)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(PalmyTheme.surfaceRaised,
+                            in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+                .overlay {
+                    RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                        .strokeBorder(PalmyTheme.border, lineWidth: 0.5)
+                }
+                .padding(.horizontal, PalmyTheme.Spacing.md)
+                .padding(.vertical, PalmyTheme.Spacing.sm)
+            }
+        }
+        .accessibilityHidden(true)
+        .background(PalmyTheme.border.opacity(0.45))
+        .task(id: url) {
+            pageData = nil
+            guard let url else { return }
+            let data = await Task.detached(priority: .utility) {
+                PDFDocument(url: url)?.page(at: 0)?
+                    .thumbnail(of: CGSize(width: 384, height: 384), for: .cropBox).pngData()
+            }.value
+            if !Task.isCancelled { pageData = data }
+        }
     }
 }
 

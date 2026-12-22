@@ -112,6 +112,19 @@ describe("counting rules per endpoint/purpose", () => {
 });
 
 describe("402 at the limit", () => {
+  it("returns the AI quota error before parsing an Ask query", async () => {
+    const env = envWithDb();
+    await env.DB.prepare(
+      "INSERT INTO usage (subject, week, ai, updated_at) VALUES (?, ?, ?, ?)")
+      .bind("device:dev1", WK, PLAN_LIMITS.free.ai, Date.now()).run();
+    const fetch = llmFetch();
+    const res = await handler(env, fetch).fetch(
+      post("/v1/parse", { text: "coffee", mode: "query" }, TZ));
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ error: "quota_exceeded", kind: "ai" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("returns quota_exceeded with kind + resetsAt once past the free cap", async () => {
     const env = envWithDb();
     const week = WK;
@@ -163,6 +176,14 @@ describe("402 at the limit", () => {
 // ---------- usage endpoints ----------
 
 describe("GET /v1/usage + POST /v1/usage/voice", () => {
+  it("counts streamed silence (positive seconds with zero recognized words)", async () => {
+    const env = envWithDb();
+    const h = handler(env);
+    const result = await h.fetch(post("/v1/usage/voice", { words: 0, seconds: 17 }, TZ));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ voice: { words: 0, seconds: 17 } });
+    expect(await readUsage(env, "device:dev1", WK)).toMatchObject({ voice_words: 0, voice_seconds: 17 });
+  });
   it("reports plan, week window and both meters", async () => {
     const env = envWithDb();
     const h = handler(env);
@@ -191,6 +212,24 @@ describe("GET /v1/usage + POST /v1/usage/voice", () => {
     expect(row.voice_words).toBe(2300); // 300 + clamp(99999 → 2000)
     expect(row.voice_seconds).toBe(720);
   });
+});
+
+it("passes only bounded photo address context to the Ask parser", async () => {
+  const model = vi.fn(async (_url, init) => {
+    const messages = JSON.parse(init.body).messages;
+    const context = JSON.parse(messages[1].content);
+    expect(context.photoLocations).toEqual(["Hải Châu, Đà Nẵng", "b".repeat(240), "c", "d", "e"]);
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      keywords: "", kind: "receipt", dateFrom: null, dateTo: null,
+      fieldEquals: {}, photoLocation: "Đà Nẵng", offTopic: false,
+    }) } }] });
+  });
+  const h = handler(envWithDb(), model);
+  const res = await h.fetch(post("/v1/parse", { mode: "query", text: "Receipts taken in Da Nang",
+    photoLocations: [" Hải Châu, Đà Nẵng ", 123, "", "b".repeat(260), "c", "d", "e", "f"] }, TZ));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ photoLocation: "Đà Nẵng" });
+  expect(model).toHaveBeenCalledTimes(1);
 });
 
 // ---------- device → user merge ----------

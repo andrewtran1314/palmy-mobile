@@ -39,6 +39,15 @@ describe("legal pages", () => {
     expect(await res.text()).toContain("Chính sách quyền riêng tư");
   });
 
+  it.each([
+    ["en", "optional download", "may send audio", "text or images", "third-party cloud hosting provider", "7 days after upload"],
+    ["vi", "nếu bạn tải thêm", "có thể gửi âm thanh", "văn bản hoặc hình ảnh", "dịch vụ lưu trữ đám mây của bên thứ ba", "7 ngày sau khi tải lên"],
+  ])("discloses privacy practices without naming internal providers or models (%s)", async (lang, ...disclosures) => {
+    const html = await (await handler().fetch(new Request(`https://x/privacy?lang=${lang}`))).text();
+    for (const disclosure of disclosures) expect(html).toContain(disclosure);
+    expect(html).not.toMatch(/\b(?:DeepSeek|Alibaba|Qwen|Cloudflare|Gemini|Deepgram|Soniox|Whisper|RevenueCat)\b/i);
+  });
+
   it("renders the support email only when configured", async () => {
     const withMail = await handler({ SUPPORT_EMAIL: "hi@palmy.app" })
       .fetch(new Request("https://x/terms"));
