@@ -222,10 +222,34 @@ final class SonioxMeetingStream: MeetingStream {
             if (t["is_final"] as? Bool) == true { heldFinals.append(t) }
             else { nonFinals.append(t) }
         }
+        // Long unbroken speech still commits in chunks — otherwise a
+        // 40 s monologue lands as one giant line. Emit through the last
+        // sentence boundary once the held text is long enough; without a
+        // boundary, hard-cap to keep lines readable.
+        if let cut = heldSplitIndex,
+           let p = Self.makeResult(from: Array(heldFinals[...cut]), isFinal: true) {
+            out.append(p)
+            heldFinals.removeFirst(cut + 1)
+        }
         // The still-open utterance rides along with the live hypothesis so
         // held finals stay visible until the <end> marker commits them.
         if let p = Self.makeResult(from: heldFinals + nonFinals, isFinal: false) { out.append(p) }
         return out
+    }
+
+    private static let terminators: Set<Character> = [".", "?", "!", "。", "？", "！"]
+
+    /// Index to cut `heldFinals` at: the last sentence-ending token once
+    /// the utterance passes ~35 words, else the cap at ~90 words.
+    private var heldSplitIndex: Int? {
+        let words = heldFinals.reduce(0) { $0 + ((($1["text"] as? String) ?? "")
+            .split(separator: " ").count) }
+        if words >= 90 { return heldFinals.count - 1 }
+        guard words >= 35 else { return nil }
+        return heldFinals.indices.reversed().first {
+            (($0 < heldFinals.count ? heldFinals[$0]["text"] as? String : nil) ?? "")
+                .last.map(Self.terminators.contains) == true
+        }
     }
 
     private func flushHeldFinals() {

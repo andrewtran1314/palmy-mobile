@@ -361,7 +361,10 @@ public final class AppEnvironment {
 
         deferredTranscriber = DeferredTranscriber(
             db: db, repo: repo, queue: queue, extraction: extraction,
-            store: dir, deviceId: deviceId, localeId: { AppPrefs.dictationLocale })
+            store: dir, deviceId: deviceId, localeId: { AppPrefs.dictationLocale },
+            canUseCloud: { [weak self] in self?.isOnline == true },
+            polishLine: { [weak self] text in
+                (try? await self?.polishSpeech(text)) ?? nil })
 
         AccountStore.current = dir
         storeAccountId = accountId

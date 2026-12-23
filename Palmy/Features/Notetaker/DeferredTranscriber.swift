@@ -17,15 +17,20 @@ actor DeferredTranscriber {
     private let deviceId: String
     /// Settings › dictation locale id at call time.
     private let localeId: @Sendable () -> String
+    private let canUseCloud: @Sendable () -> Bool
+    private let polishLine: (@Sendable (String) async -> String?)?
     private var running = false
     private var runRequested = false
 
     init(db: PalmyDatabase, repo: ItemRepository, queue: AIJobQueue,
          extraction: ProxyExtractionProvider, store: URL, deviceId: String,
-         localeId: @escaping @Sendable () -> String) {
+         localeId: @escaping @Sendable () -> String,
+         canUseCloud: @escaping @Sendable () -> Bool = { true },
+         polishLine: (@Sendable (String) async -> String?)? = nil) {
         self.db = db; self.repo = repo; self.queue = queue
         self.extraction = extraction; self.store = store; self.deviceId = deviceId
-        self.localeId = localeId
+        self.localeId = localeId; self.canUseCloud = canUseCloud
+        self.polishLine = polishLine
     }
 
     /// Items still carrying the pending marker. Skips deleted rows.
@@ -189,6 +194,14 @@ actor DeferredTranscriber {
             let dir = take.directory(for: itemId, in: store)
             let files = PendingAudioWriter.segments(in: dir)
             guard !files.isEmpty else { throw ProviderError.invalidResponse }
+            // Deferring cancelled the polish queue — give kept live lines
+            // the same cleanup (fillers, punctuation) they'd have had.
+            if automatic, let polish = polishLine {
+                transcript = await polishLiveLines(take, rawText: transcript, polish: polish)
+            }
+            // Live already covered (almost) the whole take — re-transcribing
+            // it would just spend quota to replace good text with worse.
+            if automatic, liveCoverage(take, transcript: transcript) >= 0.85 { continue }
             var segments: [MeetingSegment] = []
             for file in files {
                 try Task.checkCancellation()
@@ -199,8 +212,11 @@ actor DeferredTranscriber {
                     segments += cached
                     continue
                 }
+                // Cloud first when reachable — the async STT engine matches
+                // live quality while local Whisper drifts on mixed vi+en.
                 let result = try await transcribe(file, language: take.language,
-                                                  whisper: whisper, preferLocal: automatic)
+                                                  whisper: whisper,
+                                                  preferLocal: automatic && !canUseCloud())
                 guard AccountStore.current == store else { throw CancellationError() }
                 if automatic { try JSONEncoder().encode(result).write(to: checkpoint, options: .atomic) }
                 segments += result
@@ -211,7 +227,9 @@ actor DeferredTranscriber {
                 if automatic { continue }
                 throw ProviderError.invalidResponse
             }
-            transcript = take.replacing(rawText: transcript, with: segments)
+            transcript = automatic
+                ? mergeKeepingLive(take, rawText: transcript, new: segments)
+                : take.replacing(rawText: transcript, with: segments)
         }
         try Task.checkCancellation()
         guard try repo.replaceMeetingTranscript(itemId: itemId, original: item.rawText,
@@ -229,6 +247,73 @@ actor DeferredTranscriber {
                 }
             }
         }
+    }
+
+    /// Automatic (deferred) re-transcription fills coverage gaps only —
+    /// segments the live stream already produced stay untouched, so a
+    /// batch engine never clobbers better live text with worse guesses.
+    /// Manual re-transcribe still replaces the take's whole range.
+    private func mergeKeepingLive(_ take: MeetingAudioTake, rawText: String,
+                                  new: [MeetingSegment]) -> String {
+        let existing = MeetingTranscript.segments(from: rawText)
+        let intervals = coverageIntervals(
+            existing.filter { $0.seconds >= take.start && $0.seconds < take.end })
+        let fresh = new
+            .filter { n in !intervals.contains { $0.contains(n.seconds) } }
+            .map { n in
+                MeetingSegment(seconds: min(max(take.start, n.seconds),
+                                            max(take.start, take.end - 1)),
+                               text: n.text, speaker: n.speaker)
+            }
+        guard !fresh.isEmpty else { return rawText }
+        return MeetingTranscript.render(
+            (existing + fresh).sorted { $0.seconds < $1.seconds })
+    }
+
+    /// Polish the lines the live stream left inside the take's range —
+    /// raw live text keeps fillers ("uh", "um") once the polish queue is
+    /// cancelled, and those lines now survive as the final transcript.
+    private func polishLiveLines(_ take: MeetingAudioTake, rawText: String,
+                                 polish: @Sendable (String) async -> String?) async -> String {
+        let segments = MeetingTranscript.segments(from: rawText)
+        var changed = false
+        var out: [MeetingSegment] = []
+        for s in segments {
+            if s.seconds >= take.start && s.seconds < take.end,
+               let cleaned = await polish(s.text), !cleaned.isEmpty, cleaned != s.text {
+                changed = true
+                out.append(MeetingSegment(seconds: s.seconds, text: cleaned,
+                                          speaker: s.speaker))
+            } else { out.append(s) }
+        }
+        guard changed else { return rawText }
+        return MeetingTranscript.render(out.sorted { $0.seconds < $1.seconds })
+    }
+
+    /// Fraction of the take's [start, end) range covered by segments the
+    /// live stream already wrote (by estimated word-count durations).
+    private func liveCoverage(_ take: MeetingAudioTake, transcript: String) -> Double {
+        let span = take.end - take.start
+        guard span > 0 else { return 0 }
+        let ivs = coverageIntervals(MeetingTranscript.segments(from: transcript)
+            .filter { $0.seconds >= take.start && $0.seconds < take.end })
+        let covered = ivs.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
+        return Double(covered) / Double(span)
+    }
+
+    /// Estimated [start, end) coverage per segment — only `seconds` is
+    /// stored, so duration is inferred from word count (~160 wpm speech).
+    private func coverageIntervals(_ segments: [MeetingSegment]) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        for s in segments.sorted(by: { $0.seconds < $1.seconds }) {
+            let words = s.text.split { $0 == " " || $0 == "\n" }.count
+            let dur = min(90, max(2, Int((Double(words) / 2.7).rounded(.up))))
+            let iv = s.seconds..<(s.seconds + dur)
+            if let last = out.last, last.upperBound >= iv.lowerBound {
+                out[out.count - 1] = last.lowerBound..<max(last.upperBound, iv.upperBound)
+            } else { out.append(iv) }
+        }
+        return out
     }
 
     private func transcribe(_ file: PendingAudioWriter.SegmentFile, language: String,

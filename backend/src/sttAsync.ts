@@ -159,6 +159,20 @@ async function sonioxCreate(bytes: Uint8Array, language: string | undefined,
     file_id: uploaded.id,
     language_hints: language ? [language.toLowerCase().split("-")[0]] : ["vi", "en"],
     language_hints_strict: true,
+    // Same bias as the realtime stream — without these, strict vi+en hints
+    // vietnamize borrowed tech terms ("roadmap" → "doanh mức").
+    context: {
+      general: [
+        { key: "domain", value: "Work meeting" },
+        { key: "topic", value: "team discussion mixing Vietnamese and English technical terms" },
+      ],
+      terms: [
+        "API", "QA", "UI", "UX", "PR", "app", "backend", "frontend", "bug",
+        "deadline", "demo", "deploy", "feedback", "meeting", "merge",
+        "offline", "online", "project", "refactor", "release", "review",
+        "roadmap", "sprint", "staging", "timeline", "update",
+      ],
+    },
   };
   const created = await deps.fetch(`${SONIOX_BASE}/v1/transcriptions`, {
     method: "POST",
