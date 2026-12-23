@@ -64,8 +64,11 @@ final class MeetingSession {
         let rec = MeetingRecorder(language: language, title: title, resuming: itemId,
                                   baseSeconds: baseSeconds)
         rec.unreliableConnection = { [weak self] in
+            // Only a real drop defers the whole take: `isConstrained` blips
+            // (Low Data Mode, VPN handoffs) must not kill a healthy stream
+            // — deferred mode is sticky and would re-transcribe everything.
             guard let env = self?.env else { return false }
-            return !env.isOnline || env.meetingConnectionConstrained
+            return !env.isOnline
         }
         rec.sttTokenFetcher = { [weak self] in
             // Soniox first: its strict language hints can't flip into an

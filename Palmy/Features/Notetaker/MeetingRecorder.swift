@@ -95,9 +95,11 @@ final class MeetingRecorder {
 
     #if DEBUG
     private let forceOffline = ProcessInfo.processInfo.arguments.contains("-PalmyForceOfflineMeeting")
+    private let deferForTest = ProcessInfo.processInfo.arguments.contains("-PalmyDeferMeetingStream")
     private let fakeStitch = ProcessInfo.processInfo.arguments.contains("-PalmyFakeMeetingStitch")
     #else
     private let forceOffline = false
+    private let deferForTest = false
     private let fakeStitch = false
     #endif
 
@@ -193,7 +195,8 @@ final class MeetingRecorder {
 
     func updateConnectivity() {
         guard phase == .recording || phase == .paused else { return }
-        deferTranscription(unreliable: forceOffline || unreliableConnection?() == true)
+        deferTranscription(unreliable: forceOffline || deferForTest
+                           || unreliableConnection?() == true)
     }
 
     private func deferTranscription(unreliable: Bool = true) {

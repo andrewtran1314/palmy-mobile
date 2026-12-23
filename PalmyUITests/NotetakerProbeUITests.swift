@@ -71,4 +71,57 @@ final class NotetakerProbeUITests: XCTestCase {
         }
         dump(out, "result")
     }
+
+    /// Deferred path: force-offline recording saves with the pending marker,
+    /// then the DeferredTranscriber must cloud-transcribe and clear the
+    /// "Transcribing…" pill. Reproduces the stuck-pill bug.
+    func testDeferredProbe() throws {
+        guard FileManager.default.fileExists(atPath: "/tmp/palmy-artifacts/meeting.wav") else {
+            throw XCTSkip("missing /tmp/palmy-artifacts/meeting.wav")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-PalmyNoOnboarding", "-PalmyNoPasteChip", "-PalmyForceLight",
+            "-PalmyTestLogin", "-PalmyOpenSection", "notetaker",
+            "-PalmyAudioFile", "/tmp/palmy-artifacts/meeting.wav",
+            "-PalmyDeferMeetingStream",
+        ]
+        app.launch()
+        sleep(10)
+        app.buttons["Notetaker"].firstMatch.tap()
+        sleep(2)
+        let nm = app.buttons["newMeeting"]
+        XCTAssertTrue(nm.waitForExistence(timeout: 15))
+        nm.tap()
+        sleep(2)
+        let start = app.buttons["startRecording"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        sleep(15)
+        let stop = app.buttons["stopRecording"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        stop.tap()
+        let save = app.buttons["Stop and save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        save.tap()
+
+        // Watch the pill: it should appear, then clear once deferred
+        // transcription finishes. Log the state every 10s for 4 min.
+        var log = ""
+        var cleared = false
+        for tick in stride(from: 0, through: 240, by: 10) {
+            sleep(10)
+            let pill = app.staticTexts["Transcribing…"].exists
+                || app.staticTexts["Transcribing when you're back online…"].exists
+            let summaryPill = app.staticTexts["Polishing your summary…"].exists
+            log += "t+\(tick)s pill=\(pill) summary=\(summaryPill)\n"
+            if tick % 30 == 0 { shot("def-\(tick)") }
+            if !pill && tick > 20 { cleared = true; break }
+        }
+        shot("def-final")
+        let texts = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n")
+        dump(texts, "def-saved-texts")
+        dump(log, "def-log")
+        XCTAssertTrue(cleared, "pending marker never cleared:\n\(log)")
+    }
 }

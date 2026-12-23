@@ -57,12 +57,57 @@ actor DeferredTranscriber {
         } while runRequested
     }
 
+    /// Failures are counted in the marker's field value: once they run out
+    /// — or the failure is terminal (quota exhausted) — the marker is
+    /// cleared and the summary still generates from whatever transcript
+    /// exists. Pending takes + retained audio stay for a manual
+    /// re-transcribe, so the "Transcribing…" pill never spins forever.
+    private static let maxAttempts = 3
+
+    private static func isRateLimited(_ error: Error) -> Bool {
+        if case ProviderError.rateLimited = error { return true }
+        return false
+    }
+
+    private func registerFailure(_ itemId: UUID, terminal: Bool) async {
+        guard var fields = try? repo.fields(itemId: itemId) else { return }
+        let attempts = fields
+            .first { $0.key == MeetingItem.transcriptionPendingKey }
+            .flatMap { Int($0.value) } ?? 1
+        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
+        if !terminal && attempts < Self.maxAttempts {
+            let now = Date()
+            fields.append(ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: deviceId, itemId: itemId,
+                key: MeetingItem.transcriptionPendingKey,
+                value: "\(attempts + 1)",
+                valueType: .text, confidence: 1, origin: .user))
+            _ = try? repo.setFields(itemId: itemId, fields)
+            return
+        }
+        _ = try? repo.setFields(itemId: itemId, fields)
+        // Keep the audio retained + retranscribable: .pending takes are
+        // never pruned and hide the Re-transcribe action, so flip them.
+        for var take in MeetingAudioTake.all(for: itemId, in: store)
+            where take.state == .pending {
+            take.state = .ready
+            try? take.save(in: take.directory(for: itemId, in: store))
+        }
+        try? await queue.enqueueExtract(itemId: itemId)
+        await queue.drain()
+    }
+
     private func process(_ item: Item) async {
         let takes = MeetingAudioTake.all(for: item.id, in: store)
         for take in takes where take.state == .pending {
             do {
                 try await transcribe(itemId: item.id, takes: [take], automatic: true)
-            } catch { return }
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                await registerFailure(item.id, terminal: Self.isRateLimited(error))
+                return
+            }
         }
         // A crash can leave the marker in place before recovery finalizes the take.
         guard !takes.contains(where: { $0.state == .recording }) else { return }
@@ -73,13 +118,17 @@ actor DeferredTranscriber {
                                             ? .current : Locale(identifier: language))
         let whisper = WhisperDecoder()
         for f in files {
-            if Task.isCancelled { return }
+            if Task.isCancelled || AccountStore.current != store { return }
             var segments = try? await transcribe(f, language: language, whisper: whisper, preferLocal: true)
-            if segments == nil && !Task.isCancelled && AccountStore.current == store {
+            if segments == nil && !Task.isCancelled {
                 segments = await apple.transcribe(f)
             }
-            guard !Task.isCancelled, AccountStore.current == store, let segments,
-                  var current = try? repo.item(id: item.id) else { return }
+            if Task.isCancelled || AccountStore.current != store { return }
+            guard let segments else {
+                await registerFailure(item.id, terminal: false)
+                return
+            }
+            guard var current = try? repo.item(id: item.id) else { return }
             let existing = MeetingTranscript.segments(from: current.rawText)
             current.rawText = MeetingTranscript.render(MeetingTranscript.merged(
                 rawText: current.rawText, with: segments.filter { !existing.contains($0) }))
