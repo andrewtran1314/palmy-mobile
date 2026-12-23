@@ -92,8 +92,25 @@ final class SonioxMeetingStream: MeetingStream {
             "enable_language_identification": true,
             "enable_endpoint_detection": true,
             "enable_speaker_diarization": diarize,
+            "context": [
+                "general": [
+                    ["key": "domain", "value": "Work meeting"],
+                    ["key": "topic", "value": "team discussion mixing Vietnamese and English technical terms"],
+                ],
+                "terms": contextTerms,
+            ],
         ]
     }
+
+    /// English vocabulary Vietnamese business speech borrows wholesale —
+    /// without these, strict vi+en hints still vietnamize loanwords
+    /// ("roadmap" → "doanh mức", "QA" → "K").
+    private static let contextTerms: [String] = [
+        "API", "QA", "UI", "UX", "PR", "app", "backend", "frontend", "bug",
+        "deadline", "demo", "deploy", "feedback", "meeting", "merge",
+        "offline", "online", "project", "refactor", "release", "review",
+        "roadmap", "sprint", "staging", "timeline", "update",
+    ]
 
     private func sendConfig(language: MeetingSpeechLanguage, diarize: Bool) {
         guard let data = try? JSONSerialization.data(
