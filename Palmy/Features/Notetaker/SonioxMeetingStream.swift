@@ -185,19 +185,55 @@ final class SonioxMeetingStream: MeetingStream {
             return
         }
         let tokens = (msg["tokens"] as? [[String: Any]]) ?? []
-        let speechTokens = tokens.filter {
-            let text = $0["text"] as? String
-            return text != "<end>" && text != "<fin>"
-        }
         DispatchQueue.main.async {
-            for parsed in Self.parse(tokens: speechTokens) {
+            let ended = Self.endsUtterance(tokens)
+            for parsed in self.parseBuffered(tokens: tokens) {
                 self.onSpeechStarted()
                 self.onResult(parsed)
             }
-            if Self.endsUtterance(tokens) { self.onUtteranceEnded() }
+            if ended { self.onUtteranceEnded() }
         }
         if (msg["finished"] as? Bool) == true {
+            flushHeldFinals()
             completeDrain(true)
+        }
+    }
+
+    /// Soniox ships final tokens in arbitrary batches — a batch can end
+    /// mid-word or mid-sentence, so committing each batch directly cuts
+    /// words in half ("…are ver" / "y, very…"). Finals accumulate until an
+    /// `<end>` marker closes the utterance, then emit the whole utterance
+    /// as one committed line — like Deepgram's utterance-aligned finals.
+    private var heldFinals: [[String: Any]] = []
+
+    private func parseBuffered(tokens: [[String: Any]]) -> [Parsed] {
+        var out: [Parsed] = []
+        var nonFinals: [[String: Any]] = []
+        for t in tokens {
+            let text = t["text"] as? String
+            if text == "<end>" || text == "<fin>" {
+                if (t["is_final"] as? Bool) == true,
+                   let p = Self.makeResult(from: heldFinals, isFinal: true) {
+                    out.append(p)
+                    heldFinals.removeAll()
+                }
+                continue
+            }
+            if (t["is_final"] as? Bool) == true { heldFinals.append(t) }
+            else { nonFinals.append(t) }
+        }
+        // The still-open utterance rides along with the live hypothesis so
+        // held finals stay visible until the <end> marker commits them.
+        if let p = Self.makeResult(from: heldFinals + nonFinals, isFinal: false) { out.append(p) }
+        return out
+    }
+
+    private func flushHeldFinals() {
+        DispatchQueue.main.async {
+            guard let p = Self.makeResult(from: self.heldFinals, isFinal: true) else { return }
+            self.heldFinals.removeAll()
+            self.onSpeechStarted()
+            self.onResult(p)
         }
     }
 

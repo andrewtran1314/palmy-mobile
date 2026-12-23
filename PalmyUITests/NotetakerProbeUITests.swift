@@ -23,6 +23,13 @@ final class NotetakerProbeUITests: XCTestCase {
             "-PalmyTestLogin", "-PalmyOpenSection", "notetaker",
             "-PalmyAudioFile", "/tmp/palmy-artifacts/meeting.wav",
         ]
+        // Direct Soniox key bypasses stt-token quota — for probes on
+        // rate-limited test accounts.
+        if let key = try? String(contentsOfFile: "/tmp/palmy-artifacts/soniox.key",
+                                 encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty {
+            app.launchArguments += ["-PalmySonioxKey", key]
+        }
         app.launch()
         // TestLogin signs in async and bounces the tab back to Home — wait
         // for it to settle before driving the tab bar.

@@ -73,7 +73,13 @@ final class MeetingSession {
         rec.sttTokenFetcher = { [weak self] in
             // Soniox first: its strict language hints can't flip into an
             // unrelated language like Deepgram's bias-only hints can.
-            try? await self?.env?.extraction
+            #if DEBUG
+            if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmySonioxKey"),
+               ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+                return .soniox(apiKey: ProcessInfo.processInfo.arguments[i + 1])
+            }
+            #endif
+            return try? await self?.env?.extraction
                 .sttCredential(providers: ["soniox", "deepgram"])
         }
         rec.polishOperation = { [weak self] text in try await self?.env?.polishSpeech(text) }

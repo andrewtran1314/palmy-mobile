@@ -231,14 +231,24 @@ final class MeetingRecorder {
             }
         }
         tokenTask = Task { @MainActor [weak self] in
-            let credential = await fetch()
+            var credential = await fetch()
+            // One retry absorbs a transient blip; a durable failure (quota,
+            // backend down) still defers below.
+            if credential == nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { credential = await fetch() }
+            }
             guard let self, !Task.isCancelled else { return }
             self.tokenTask = nil
             guard self.phase == .recording || self.phase == .paused else { return }
             if let credential { self.adoptStream(credential) }
             else {
+                // Without cloud STT the Apple engine alone saves word-level
+                // garbage as the final transcript — defer so the pending
+                // audio is re-transcribed properly after save, same as a
+                // mid-meeting stream failure.
                 self.clearCloudAudio()
-                if self.engine == nil { self.deferTranscription() }
+                self.deferTranscription()
             }
         }
     }
@@ -286,6 +296,7 @@ final class MeetingRecorder {
                 self.noteSpeechActivity()
             }
             if result.isFinal {
+                PerfLog.mark("meeting STREAM FINAL: \(result.transcript)")
                 let seconds = Int(self.timeMap.meetingSeconds(for: result.start))
                 let range = self.timeMap.stitchRange(start: result.speechStart, end: result.speechEnd)
                 self.appendFinal(.init(segment: MeetingSegment(seconds: seconds,
@@ -354,7 +365,7 @@ final class MeetingRecorder {
     }
 
     private func foldUtterances() {
-        for segment in currentUtterances().dropFirst(emittedInTake) { appendFinal(segment) }
+        for segment in currentUtterances().dropFirst(emittedInTake) { PerfLog.mark("meeting FOLD FINAL: \(segment.segment.text)"); appendFinal(segment) }
         liveLine = ""
     }
 
@@ -467,7 +478,7 @@ final class MeetingRecorder {
                 let new = finalized.dropFirst(emittedInTake)
                 let line = utterances.last?.segment.text ?? ""
                 if !new.isEmpty || line != liveLine {
-                    for segment in new { appendFinal(segment) }
+                    for segment in new { PerfLog.mark("meeting APPLE FINAL: \(segment.segment.text)"); appendFinal(segment) }
                     emittedInTake = max(emittedInTake, finalized.count)
                     liveLine = line
                     if !muted, !new.isEmpty || !line.isEmpty { noteSpeechActivity() }
