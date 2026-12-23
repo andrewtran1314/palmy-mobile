@@ -74,6 +74,7 @@ final class MeetingRecorder {
     @ObservationIgnored private var previousCloudSeconds: TimeInterval = 0
     private var timeMap = DeepgramTimeMap()
     private var tokenTask: Task<Void, Never>?
+    private var deferCheckTask: Task<Void, Never>?
     private var tick: Timer?
     private var levelTick: Timer?
     @ObservationIgnored private var inactivity = MeetingInactivity()
@@ -195,8 +196,22 @@ final class MeetingRecorder {
 
     func updateConnectivity() {
         guard phase == .recording || phase == .paused else { return }
-        deferTranscription(unreliable: forceOffline || deferForTest
-                           || unreliableConnection?() == true)
+        if forceOffline || deferForTest { deferTranscription(); return }
+        // A momentary path blip (wifi↔cellular handoff, VPN toggle) must
+        // not kill a healthy stream — defer only if the connection stays
+        // unreliable for a few seconds.
+        if unreliableConnection?() == true {
+            guard deferCheckTask == nil else { return }
+            deferCheckTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled else { return }
+                self.deferCheckTask = nil
+                if self.unreliableConnection?() == true { self.deferTranscription() }
+            }
+        } else {
+            deferCheckTask?.cancel()
+            deferCheckTask = nil
+        }
     }
 
     private func deferTranscription(unreliable: Bool = true) {
@@ -232,10 +247,12 @@ final class MeetingRecorder {
         }
         tokenTask = Task { @MainActor [weak self] in
             var credential = await fetch()
-            // One retry absorbs a transient blip; a durable failure (quota,
-            // backend down) still defers below.
-            if credential == nil, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
+            // Retries absorb a transient blip (cold-start token refresh,
+            // brief connectivity drop); a durable failure (quota, backend
+            // down) still defers below. The Apple engine keeps the live
+            // preview running meanwhile.
+            for delay in [2.0, 6.0] where credential == nil && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(delay))
                 if !Task.isCancelled { credential = await fetch() }
             }
             guard let self, !Task.isCancelled else { return }

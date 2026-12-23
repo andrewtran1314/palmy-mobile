@@ -69,11 +69,21 @@ actor DeferredTranscriber {
         return false
     }
 
-    private func registerFailure(_ itemId: UUID, terminal: Bool) async {
+    /// Short error tag kept in the marker value after the attempt count
+    /// ("2:invalidResponse") — synced, so stuck meetings are diagnosable
+    /// from the backend without device access.
+    private static func errorTag(_ error: Error) -> String {
+        String(describing: error).prefix(40)
+            .prefix { $0.isLetter || $0.isNumber || $0 == "." }
+            .description
+    }
+
+    private func registerFailure(_ itemId: UUID, error: Error) async {
+        let terminal = Self.isRateLimited(error)
         guard var fields = try? repo.fields(itemId: itemId) else { return }
         let attempts = fields
             .first { $0.key == MeetingItem.transcriptionPendingKey }
-            .flatMap { Int($0.value) } ?? 1
+            .flatMap { Int($0.value.split(separator: ":").first ?? "1") } ?? 1
         fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
         if !terminal && attempts < Self.maxAttempts {
             let now = Date()
@@ -81,9 +91,16 @@ actor DeferredTranscriber {
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: deviceId, itemId: itemId,
                 key: MeetingItem.transcriptionPendingKey,
-                value: "\(attempts + 1)",
+                value: "\(attempts + 1):\(Self.errorTag(error))",
                 valueType: .text, confidence: 1, origin: .user))
             _ = try? repo.setFields(itemId: itemId, fields)
+            // Transient failures self-heal — re-run shortly instead of
+            // waiting for the next launch/save/foreground trigger.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                await self?.run()
+            }
             return
         }
         _ = try? repo.setFields(itemId: itemId, fields)
@@ -104,8 +121,10 @@ actor DeferredTranscriber {
             do {
                 try await transcribe(itemId: item.id, takes: [take], automatic: true)
             } catch {
-                guard !Task.isCancelled, !(error is CancellationError) else { return }
-                await registerFailure(item.id, terminal: Self.isRateLimited(error))
+                guard !Task.isCancelled else { return }
+                // Thrown CancellationError (store switched, item deleted)
+                // still registers — bounded attempts beat a silent marker.
+                await registerFailure(item.id, error: error)
                 return
             }
         }
@@ -125,7 +144,7 @@ actor DeferredTranscriber {
             }
             if Task.isCancelled || AccountStore.current != store { return }
             guard let segments else {
-                await registerFailure(item.id, terminal: false)
+                await registerFailure(item.id, error: ProviderError.invalidResponse)
                 return
             }
             guard var current = try? repo.item(id: item.id) else { return }
