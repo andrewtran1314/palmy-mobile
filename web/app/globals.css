@@ -171,7 +171,7 @@ main:focus { outline: none; }
   border-radius: var(--radius-device);
   box-shadow: 0 8px 22px var(--device-shadow);
 }
-.phone-frame img { width: 100%; }
+.phone-frame img, .phone-frame video { display: block; width: 100%; height: auto; }
 .desk-label { display: none; }
 .hero-desk figcaption {
   grid-column: 1 / -1;

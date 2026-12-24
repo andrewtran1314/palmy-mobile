@@ -4,6 +4,7 @@ import { copy, type Language } from "@/lib/copy";
 import { referencePrices } from "@/lib/pricing";
 import { DownloadLink, Shell } from "./shell";
 import { FeatureDemo } from "./feature-demo";
+import { HeroVideo } from "./hero-video";
 import { PlanPricing } from "./plan-pricing";
 import { ScrollShowcase } from "./scroll-showcase";
 import home from "@/assets/screenshots/home.webp";
@@ -29,7 +30,7 @@ export function Landing({ language }: { language: Language }) {
       </div>
       <figure className="hero-desk" data-scroll-scene="hero">
         <div className="phone-frame">
-          <Image src={language === "en" ? homeGlobal : home} alt={t.homeAlt} preload />
+          <HeroVideo poster={(language === "en" ? homeGlobal : home).src} label={t.homeAlt} />
         </div>
         <div className="desk-label" aria-hidden="true">
           <CalendarDays size={24} strokeWidth={1.6} />
