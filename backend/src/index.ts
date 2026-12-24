@@ -436,7 +436,7 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
   o.tags = sanitizeTags(o.tags);
   if (isPlainNoteSource(body.source) || (body.source !== "meeting" && o.kind === "note")) {
     o.kind = "note";
-    o.title = plainNoteTitle(body.text);
+    o.title = sanitizeTitle(o.title) ?? plainNoteTitle(body.text);
     o.summary = "";
     o.fields = [];
     delete o.cleanedText;

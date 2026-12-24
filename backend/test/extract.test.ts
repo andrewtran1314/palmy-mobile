@@ -100,9 +100,20 @@ describe("POST /v1/extract", () => {
     const res = await h.fetch(post("/v1/extract", { text, locale: "vi", source }));
     expect(res.status).toBe(200);
     const json = await res.json() as any;
-    expect(json).toMatchObject({ kind: "note", title: text.split("\n")[0], summary: "", fields: [], tags: ["shopping"] });
+    expect(json).toMatchObject({ kind: "note", title: "Invoice", summary: "", fields: [], tags: ["shopping"] });
     expect(json).not.toHaveProperty("cleanedText");
     expect(json).not.toHaveProperty("recurring");
+  });
+
+  it("falls back to the first line when a note has no model title", async () => {
+    const h = createHandler({
+      fetch: llmFetch({ ...goodExtraction, kind: "note", title: "", summary: "", cleanedText: undefined }) as any,
+      counter: new InMemoryUsageCounter(), now, env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: "Mua 2 kg gạo\nVà trứng", source: "text" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json).toMatchObject({ kind: "note", title: "Mua 2 kg gạo" });
   });
 
   it("drops an oversize cleanedText without failing the request", async () => {
