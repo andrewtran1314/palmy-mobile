@@ -71,9 +71,8 @@ struct SubscriptionsView: View {
         .background(PalmyTheme.bg)
         .onAppear(perform: reload)
         .sheet(isPresented: $adding) {
-            SubscriptionForm(existing: nil, defaultCurrency: defaultCurrency) { sub in
-                save(sub)
-            }
+            AddSubscriptionSheet(defaultCurrency: defaultCurrency,
+                                 onSave: { save($0) })
         }
         .sheet(item: $editing) { sub in
             SubscriptionForm(existing: sub, defaultCurrency: defaultCurrency,
@@ -100,7 +99,7 @@ struct SubscriptionsView: View {
                             .tabular()
                     }
                 }
-                Text("Services you pay for")
+                Text("Palmy reminds you before each charge")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
                     .lineLimit(1)
@@ -175,16 +174,7 @@ struct SubscriptionsView: View {
                     .foregroundStyle(PalmyTheme.fgMuted)
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                if s.trialEndsAt != nil && s.trialEndsAt! > env.now() {
-                    Text(String(localized: "trial ends ") + s.trialEndsAt!.formatted(.dateTime.day().month(.abbreviated)))
-                        .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.accent)
-                }
-                Text(s.nextRenewal.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
-                    .font(PalmyFont.footnote)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-            }
+            trailingChip(s)
         }
         .contentShape(Rectangle())
         .onTapGesture { editing = s }
@@ -206,6 +196,37 @@ struct SubscriptionsView: View {
             Button { editing = s } label: { Label("Edit", systemImage: "pencil") }
                 .tint(PalmyTheme.accent)
         }
+    }
+
+    /// Right-hand pill: active trial → "trial ends Mon 5"; renewal ≤7d →
+    /// accent "in 4d"; later → muted "in 23d". Cancelled → dimmed label.
+    private func trailingChip(_ s: Subscription) -> some View {
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day],
+            from: cal.startOfDay(for: env.now()),
+            to: cal.startOfDay(for: s.nextRenewal)).day ?? 0
+        let trialActive = s.trialEndsAt.map { $0 > env.now() } ?? false
+        let label: String
+        let urgent: Bool
+        if s.status == .cancelled {
+            label = String(localized: "cancelled")
+            urgent = false
+        } else if trialActive {
+            label = String(localized: "trial ends ")
+                + s.trialEndsAt!.formatted(.dateTime.day().month(.abbreviated))
+            urgent = true
+        } else {
+            label = String(localized: "in \(days)d")
+            urgent = days <= 7
+        }
+        return Text(label)
+            .font(PalmyFont.footnote.weight(.semibold))
+            .foregroundStyle(urgent ? PalmyTheme.accent : PalmyTheme.fgMuted)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(urgent ? PalmyTheme.accentSoft : PalmyTheme.surface,
+                        in: Capsule())
+            .overlay(Capsule().strokeBorder(urgent ? .clear : PalmyTheme.border,
+                                            lineWidth: 0.5))
     }
 
     private func cycleLabel(_ s: Subscription) -> String {
@@ -385,6 +406,211 @@ struct SubscriptionForm: View {
         s.notes = notes
         // anchor = day of nextRenewal for monthly cycles
         s.anchorDay = Calendar.current.component(.day, from: nextRenewal)
+        onSave(s)
+        dismiss()
+    }
+}
+
+/// One-line natural-language add: "Netflix 260k/month on the 15th" →
+/// AI parse → short editable confirm. Manual form stays one tap away.
+struct AddSubscriptionSheet: View {
+    let defaultCurrency: String
+    let onSave: (Subscription) -> Void
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var text = ""
+    @State private var parsing = false
+    @State private var parseFailed = false
+    @State private var manual = false
+
+    // Editable parsed fields.
+    @State private var name = ""
+    @State private var amount = ""
+    @State private var currency = "USD"
+    @State private var cycle: SubscriptionCycle = .month
+    @State private var nextRenewal = Date()
+    @State private var trialEndsAt: Date? = nil
+
+    private var parsed: Bool { !name.isEmpty || parseFailed }
+    private static let currencies = ["USD", "EUR", "VND", "BRL", "GBP", "JPY"]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Add renewal")
+                    .font(PalmyFont.headline)
+                    .foregroundStyle(PalmyTheme.fg)
+                Text("Describe it — Palmy fills the rest")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, PalmyTheme.Spacing.md)
+            .padding(.bottom, PalmyTheme.Spacing.md)
+
+            if !parsed {
+                HStack(spacing: 10) {
+                    TextField("Netflix 260k/month on the 15th", text: $text)
+                        .font(PalmyFont.body)
+                        .submitLabel(.go)
+                        .onSubmit(parse)
+                    if parsing {
+                        ProgressView()
+                    } else {
+                        Button(action: parse) {
+                            PalmyIcon(.send, size: 16)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("subscriptionParseGo")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 52)
+                .background(PalmyTheme.surface,
+                            in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            }
+
+            if parsed {
+                VStack(spacing: 0) {
+                    fieldRow(String(localized: "Name")) {
+                        TextField("Netflix", text: $name).multilineTextAlignment(.trailing)
+                    }
+                    Divider().padding(.leading, 16)
+                    fieldRow(String(localized: "Amount")) {
+                        HStack(spacing: 6) {
+                            TextField("260000", text: $amount)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                            Picker("", selection: $currency) {
+                                ForEach(Self.currencies + (Self.currencies.contains(currency) ? [] : [currency]),
+                                        id: \.self) { Text($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                    }
+                    Divider().padding(.leading, 16)
+                    fieldRow(String(localized: "Every")) {
+                        Picker("", selection: $cycle) {
+                            Text("Week").tag(SubscriptionCycle.week)
+                            Text("Month").tag(SubscriptionCycle.month)
+                            Text("Year").tag(SubscriptionCycle.year)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 210)
+                    }
+                    Divider().padding(.leading, 16)
+                    fieldRow(String(localized: "Next renewal")) {
+                        DatePicker("", selection: $nextRenewal, displayedComponents: .date)
+                            .labelsHidden()
+                    }
+                    if let trialEndsAt {
+                        Divider().padding(.leading, 16)
+                        fieldRow(String(localized: "Trial ends")) {
+                            DatePicker("", selection: Binding(
+                                get: { trialEndsAt },
+                                set: { self.trialEndsAt = $0 }),
+                                       displayedComponents: .date)
+                                .labelsHidden()
+                        }
+                    }
+                }
+                .background(PalmyTheme.surface,
+                            in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                .padding(.bottom, PalmyTheme.Spacing.md)
+
+                Button(action: save) {
+                    Text("Add renewal")
+                }
+                .buttonStyle(MeetingPrimaryButtonStyle())
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityIdentifier("subscriptionSave")
+            }
+
+            if parseFailed {
+                Text("Couldn't read that — adjust the fields or type it differently.")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.accent)
+                    .padding(.top, PalmyTheme.Spacing.sm)
+            }
+
+            Button { manual = true } label: {
+                Text("Fill in manually")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, PalmyTheme.Spacing.md)
+            .accessibilityIdentifier("subscriptionManual")
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.bottom, PalmyTheme.Spacing.sm)
+        .background(PalmyTheme.bg)
+        .presentationDetents([.medium, .large])
+        .presentationBackground(PalmyTheme.bg)
+        .sheet(isPresented: $manual) {
+            SubscriptionForm(existing: nil, defaultCurrency: defaultCurrency,
+                             onSave: { onSave($0); dismiss() })
+        }
+    }
+
+    private func fieldRow(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+            Spacer(minLength: 8)
+            content()
+                .font(PalmyFont.body)
+                .foregroundStyle(PalmyTheme.fg)
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+    }
+
+    private func parse() {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        parsing = true
+        parseFailed = false
+        Task {
+            defer { parsing = false }
+            do {
+                let draft = try await env.extraction.parseSubscription(
+                    query, now: env.now(), timeZone: .current)
+                name = draft.name
+                if let a = draft.amount { amount = "\(a as NSDecimalNumber)" }
+                if let c = draft.currency { currency = c }
+                cycle = draft.cycle
+                nextRenewal = draft.nextRenewal
+                    ?? Calendar.current.date(byAdding: .month, value: 1, to: env.now()) ?? env.now()
+                trialEndsAt = draft.trialEndsAt
+            } catch {
+                parseFailed = true
+                // Leave a blank editable card — user types fields directly.
+            }
+        }
+    }
+
+    private func save() {
+        let now = env.now()
+        let s = Subscription(
+            id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+            deviceId: env.deviceId,
+            name: name.trimmingCharacters(in: .whitespaces),
+            amount: amount.trimmingCharacters(in: .whitespaces),
+            currency: currency, cycle: cycle, intervalCount: 1,
+            anchorDay: Calendar.current.component(.day, from: nextRenewal),
+            nextRenewal: nextRenewal, trialEndsAt: trialEndsAt,
+            remindDaysBefore: AppPrefs.renewalRemindDays, remindHour: 9)
         onSave(s)
         dismiss()
     }

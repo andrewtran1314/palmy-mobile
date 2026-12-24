@@ -4010,6 +4010,94 @@
         }
       }
     },
+    "Palmy reminds you before each charge" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palmy nhắc bạn trước mỗi lần trừ tiền"
+          }
+        }
+      }
+    },
+    "Describe it — Palmy fills the rest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mô tả ngắn — Palmy điền phần còn lại"
+          }
+        }
+      }
+    },
+    "Netflix 260k/month on the 15th" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Netflix 260k/tháng ngày 15"
+          }
+        }
+      }
+    },
+    "Couldn't read that — adjust the fields or type it differently." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không đọc được — sửa các ô hoặc viết cách khác."
+          }
+        }
+      }
+    },
+    "Fill in manually" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập thủ công"
+          }
+        }
+      }
+    },
+    "cancelled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "đã hủy"
+          }
+        }
+      }
+    },
+    "in %lldd" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "còn %lld ngày"
+          }
+        }
+      }
+    },
+    "Every" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chu kỳ"
+          }
+        }
+      }
+    },
     "Palmy switches to the new language the next time you open it." : {
       "extractionState" : "manual",
       "localizations" : {

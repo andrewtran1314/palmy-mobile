@@ -156,6 +156,21 @@ export function isReminder(v: unknown): boolean {
   return true;
 }
 
+const SUB_CYCLES = new Set(["week", "month", "year"]);
+
+/// Natural-language subscription parse ("Netflix 260k/tháng ngày 15").
+export function isSubscriptionParse(v: unknown): boolean {
+  if (!isObj(v)) return false;
+  if (!isStr(v.name)) return false;
+  if (!isStr(v.cycle) || !SUB_CYCLES.has(v.cycle)) return false;
+  if (v.amount !== null && !isNum(v.amount)) return false;
+  if (v.currency !== null && !isStr(v.currency)) return false;
+  if (v.intervalCount !== null && !isNum(v.intervalCount)) return false;
+  if (v.nextRenewal !== null && !isStr(v.nextRenewal)) return false;
+  if (v.trialEndsAt !== null && !isStr(v.trialEndsAt)) return false;
+  return true;
+}
+
 /// askSuggestions is optional in the meeting output: keep the first 5 valid
 /// questions (non-empty strings, ≤80 chars after trim); drop the rest.
 export function sanitizeAskSuggestions(v: unknown): string[] {

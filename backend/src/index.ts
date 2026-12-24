@@ -12,9 +12,9 @@ import {
 import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, chatCompletionStream, visionCompletion, polishSpeech, stitchSpeech, LLMError } from "./llm";
 import { legalLang, legalPage } from "./legal";
-import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, plainNoteTitle, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
+import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, isSubscriptionParse, plainNoteTitle, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, POLISH_SYSTEM, CAPTURE_POLISH_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, PARSE_SUBSCRIPTION_SYSTEM, POLISH_SYSTEM, CAPTURE_POLISH_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -489,7 +489,9 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
   if (body instanceof Response) return body;
   if (typeof body.text !== "string") return jsonError(400, "missing_text");
   const mode = body.mode;
-  if (mode !== "query" && mode !== "reminder") return jsonError(400, "invalid_mode");
+  if (mode !== "query" && mode !== "reminder" && mode !== "subscription") {
+    return jsonError(400, "invalid_mode");
+  }
   // Ask Palmy counts; the capture-session reminder parse is free.
   if (gate && mode === "query") {
     const over = await countAi(gate);
@@ -500,7 +502,8 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
     ? body.photoLocations.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
       .slice(0, 5).map((value) => value.trim().slice(0, 240)) : [];
   const output = await chatCompletion(deps.env, deps.fetch, [
-    { role: "system", content: mode === "query" ? PARSE_QUERY_SYSTEM : PARSE_REMINDER_SYSTEM },
+    { role: "system", content: mode === "query" ? PARSE_QUERY_SYSTEM
+        : mode === "subscription" ? PARSE_SUBSCRIPTION_SYSTEM : PARSE_REMINDER_SYSTEM },
     {
       role: "user",
       content: JSON.stringify({
@@ -517,7 +520,8 @@ async function parse(request: Request, deps: HandlerDeps, gate: UsageGate | null
     if (gate) await chargeHalfAi(gate);
     return Response.json({ offTopic: true });
   }
-  const valid = mode === "query" ? isQueryFilter(output) : isReminder(output);
+  const valid = mode === "query" ? isQueryFilter(output)
+    : mode === "subscription" ? isSubscriptionParse(output) : isReminder(output);
   if (!valid) return jsonError(502, "invalid_model_output");
   return Response.json(output);
 }

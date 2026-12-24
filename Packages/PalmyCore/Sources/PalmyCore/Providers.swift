@@ -14,6 +14,31 @@ public struct ReminderDraft: Sendable {
     }
 }
 
+/// Natural-language subscription parse ("Netflix 260k/tháng ngày 15").
+/// Fields are nil when the text gave no clue — the form stays editable.
+public struct SubscriptionDraft: Sendable {
+    public var name: String
+    public var amount: Decimal?
+    public var currency: String?
+    public var cycle: SubscriptionCycle
+    public var intervalCount: Int?
+    /// Next charge date resolved by the model; nil = user picks.
+    public var nextRenewal: Date?
+    public var trialEndsAt: Date?
+
+    public init(name: String, amount: Decimal?, currency: String?,
+                cycle: SubscriptionCycle, intervalCount: Int?,
+                nextRenewal: Date?, trialEndsAt: Date?) {
+        self.name = name
+        self.amount = amount
+        self.currency = currency
+        self.cycle = cycle
+        self.intervalCount = intervalCount
+        self.nextRenewal = nextRenewal
+        self.trialEndsAt = trialEndsAt
+    }
+}
+
 public enum ProviderError: Error, Sendable {
     case unauthorized
     case rateLimited(retryAfter: TimeInterval?)
@@ -35,6 +60,9 @@ public protocol ExtractionProvider: Sendable {
                  meetingDate: Date?) async throws -> ExtractionResult
     func parseQuery(_ text: String, now: Date, timeZone: TimeZone) async throws -> SearchQuery
     func parseReminder(_ text: String, now: Date, timeZone: TimeZone) async throws -> ReminderDraft
+    /// "Netflix 260k/tháng ngày 15" → prefilled renewal form. Default
+    /// impl throws offline so stubs/dicts don't all need it.
+    func parseSubscription(_ text: String, now: Date, timeZone: TimeZone) async throws -> SubscriptionDraft
 }
 
 public struct OCRResult: Sendable, Equatable {
@@ -55,6 +83,9 @@ public extension ExtractionProvider {
                  knownTags: [String]) async throws -> ExtractionResult {
         try await extract(text: text, locale: locale, source: source,
                           knownTags: knownTags, purpose: nil, meetingDate: nil)
+    }
+    func parseSubscription(_ text: String, now: Date, timeZone: TimeZone) async throws -> SubscriptionDraft {
+        throw ProviderError.offline
     }
 }
 
@@ -340,6 +371,42 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
         return ReminderDraft(title: dto.title, anchorFieldKey: dto.anchorFieldKey,
                              offsetSeconds: dto.offsetSeconds, fireAt: fireAt)
+    }
+
+    /// `POST /v1/parse` mode "subscription" — free like reminder parse.
+    public func parseSubscription(_ text: String, now: Date, timeZone: TimeZone) async throws -> SubscriptionDraft {
+        let data = try await post("/v1/parse", body: [
+            "mode": "subscription",
+            "text": text,
+            "now": ISO8601DateFormatter().string(from: now),
+            "timeZone": timeZone.identifier,
+        ])
+        struct SubscriptionDTO: Decodable {
+            let name: String
+            let amount: Double?
+            let currency: String?
+            let cycle: String
+            let intervalCount: Int?
+            let nextRenewal: String?
+            let trialEndsAt: String?
+        }
+        guard let dto = try? JSONDecoder().decode(SubscriptionDTO.self, from: data),
+              let cycle = SubscriptionCycle(rawValue: dto.cycle) else {
+            throw ProviderError.invalidResponse
+        }
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar(identifier: .gregorian)
+        fmt.timeZone = timeZone
+        fmt.dateFormat = "yyyy-MM-dd"
+        func day(_ s: String?) -> Date? { s.flatMap { fmt.date(from: $0) } }
+        return SubscriptionDraft(
+            name: dto.name,
+            amount: dto.amount.map { Decimal($0) },
+            currency: dto.currency,
+            cycle: cycle,
+            intervalCount: dto.intervalCount,
+            nextRenewal: day(dto.nextRenewal),
+            trialEndsAt: day(dto.trialEndsAt))
     }
 
     /// `POST /v1/meeting/summarize` — re-render the summary in a chosen

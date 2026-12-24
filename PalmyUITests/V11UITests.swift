@@ -9,7 +9,7 @@ final class V11UITests: XCTestCase {
 
     private var shotDir: URL {
         let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PALMY_SHOT_DIR"]
-            ?? "/Users/chiquang/Documents/workspace/palmy-app/docs/design/shots/v11")
+            ?? "/tmp/palmy-artifacts")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -60,6 +60,29 @@ final class V11UITests: XCTestCase {
         row.press(forDuration: 1.5)
         sleep(1)
         shoot("renewals-contextmenu-light.png")
+        app.terminate()
+    }
+
+    /// Natural-language add: type a one-liner → AI parses → prefilled
+    /// editable card → Save lands the subscription in the list.
+    func testRenewalNaturalLanguageAdd() throws {
+        let app = launch(extra: demo + ["-PalmyOpenSection", "subscriptions"])
+        XCTAssertTrue(app.staticTexts["Renewals"].waitForExistence(timeout: 15))
+        app.buttons["Add renewal"].tap()
+        let field = app.textFields.matching(NSPredicate(
+            format: "placeholderValue CONTAINS 'month on the 15th' OR placeholderValue CONTAINS 'tháng ngày 15'")).firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("Gym membership 500k/tháng ngày 5")
+        let go = app.descendants(matching: .any)["subscriptionParseGo"].firstMatch
+        if go.waitForExistence(timeout: 3) { go.tap() } else { app.typeText("\n") }
+        // Parsed card: name + amount prefilled, save button appears.
+        XCTAssertTrue(app.buttons["subscriptionSave"].waitForExistence(timeout: 20))
+        let save = app.buttons["subscriptionSave"]
+        shoot("renewals-add-parsed-light.png")
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Gym membership"].waitForExistence(timeout: 10))
+        shoot("renewals-list-after-add-light.png")
         app.terminate()
     }
 
