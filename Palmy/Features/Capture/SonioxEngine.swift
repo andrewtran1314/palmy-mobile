@@ -46,10 +46,17 @@ final class SonioxEngine: TranscriptionEngine {
             "sample_rate": 16000,
             "num_channels": 1,
             "language_hints": languageHints,
+            "language_hints_strict": true,
             "enable_language_identification": true,
             "enable_endpoint_detection": true,
         ]
-        if !contextTerms.isEmpty { cfg["context"] = ["terms": contextTerms] }
+        var context: [String: Any] = [
+            "general": [
+                ["key": "topic", "value": "dictation mixing Vietnamese and English"],
+            ],
+        ]
+        if !contextTerms.isEmpty { context["terms"] = contextTerms }
+        cfg["context"] = context
         return cfg
     }
 

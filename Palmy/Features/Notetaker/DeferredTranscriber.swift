@@ -45,6 +45,10 @@ actor DeferredTranscriber {
                 let item = try Item.fetchOne(d, key: id)
                 return item?.deletedAt == nil ? item : nil
             }
+            // Newest first — the meeting the user just saved shouldn't
+            // queue behind older backlog (each item can take minutes of
+            // upload + async-STT polling).
+            .sorted { $0.createdAt > $1.createdAt }
         }) ?? []
     }
 

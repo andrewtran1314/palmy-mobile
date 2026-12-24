@@ -409,7 +409,9 @@ public enum MeetingItem {
     public static let transcriptionPendingKey = "transcription.pending"
 
     public static func hasTranscriptionPending(_ fields: [ExtractedField]) -> Bool {
-        fields.first(where: { $0.key == transcriptionPendingKey })?.value == "1"
+        // Marker presence = pending. Values are "<attempts>:<reason>" now
+        // ("1:offline"), so value equality would miss tagged markers.
+        fields.contains { $0.key == transcriptionPendingKey }
     }
 
     /// Suggested ask chips stored by the meeting extract.

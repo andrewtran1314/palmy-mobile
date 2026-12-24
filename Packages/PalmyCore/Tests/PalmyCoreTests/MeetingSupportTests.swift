@@ -305,6 +305,13 @@ final class MeetingSupportTests: XCTestCase {
                                value: "1", valueType: .text, confidence: 1,
                                origin: .user)
         XCTAssertTrue(MeetingItem.hasTranscriptionPending([f]))
+        // Reason-tagged markers ("1:finish") and retry markers ("2:err")
+        // still count as pending.
+        var tagged = f
+        tagged.value = "1:finish"
+        XCTAssertTrue(MeetingItem.hasTranscriptionPending([tagged]))
+        tagged.value = "2:offline+invalidResponse"
+        XCTAssertTrue(MeetingItem.hasTranscriptionPending([tagged]))
         XCTAssertFalse(MeetingItem.hasTranscriptionPending([]))
     }
 

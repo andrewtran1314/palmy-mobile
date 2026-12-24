@@ -179,7 +179,8 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         var headers = ["Content-Type": "audio/mp4"]
         if let language, !language.isEmpty { headers["X-Language"] = language }
         let d = try await requestData("/v1/stt/async", method: "POST",
-                                      rawBody: data, headers: headers)
+                                      rawBody: data, headers: headers,
+                                      transport: Self.sttAsyncSession)
         struct Seg: Decodable { let start: Double; let text: String }
         struct DTO: Decodable { let jobId: String?; let status: String?;
                                 let segments: [Seg]? }
@@ -198,7 +199,10 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     /// `POST /v1/stt/async/status` — nil segments until "done" arrives with
     /// file-relative `[start, text]` utterances.
     public func sttAsyncStatus(jobId: String) async throws -> SttAsyncStatus {
-        let d = try await post("/v1/stt/async/status", body: ["jobId": jobId])
+        let d = try await requestData("/v1/stt/async/status", method: "POST",
+                                      rawBody: JSONEncoder().encode(["jobId": jobId]),
+                                      headers: ["Content-Type": "application/json"],
+                                      transport: Self.sttAsyncSession)
         struct Seg: Decodable { let start: Double; let text: String }
         struct DTO: Decodable { let status: String; let segments: [Seg]? }
         guard let dto = try? JSONDecoder().decode(DTO.self, from: d) else {
@@ -222,7 +226,8 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         let data = try await requestData(
             "/v1/polish", method: "POST", rawBody: JSONEncoder().encode(body),
             headers: ["Content-Type": "application/json"],
-            transport: forCapture ? Self.capturePolishSession : Self.speechPolishSession)
+            transport: deepseek ? Self.batchPolishSession
+                : forCapture ? Self.capturePolishSession : Self.speechPolishSession)
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
             throw ProviderError.invalidResponse
         }
@@ -713,6 +718,19 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
 
     private static let speechPolishSession = makePolishSession(timeout: 2.5)
     private static let capturePolishSession = makePolishSession(timeout: 3.5)
+    /// Post-meeting DeepSeek batches rewrite whole chunks — far beyond the
+    /// 2.5s live-polish budget, but still bounded so a hang can't wedge
+    /// the deferred transcriber.
+    private static let batchPolishSession = makePolishSession(timeout: 30)
+    /// Async-STT upload + status polling must stay bounded — the shared
+    /// session's 7-day resource timeout let a stalled request wedge the
+    /// whole deferred queue behind one item.
+    private static let sttAsyncSession: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 45
+        c.timeoutIntervalForResource = 120
+        return URLSession(configuration: c)
+    }()
 
     private static func makePolishSession(timeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral

@@ -181,11 +181,16 @@ final class SpeechTranscriber {
         } else { startFallback(providers: []) }
     }
 
-    /// Two-letter language hints from the device's preferred languages.
+    /// Two-letter language hints: the device's preferred languages plus
+    /// vi+en (the mix this app's users actually dictate in) — hints are
+    /// strict, so leaving a real language out would break recognition.
     static func languageHints() -> [String] {
-        let hints = Locale.preferredLanguages
+        var seen = Set<String>()
+        let hints = (Locale.preferredLanguages
             .compactMap { Locale(identifier: $0).language.languageCode?.identifier }
-        return Array(hints.prefix(3))
+            + ["vi", "en"])
+            .filter { seen.insert($0).inserted }
+        return Array(hints.prefix(4))
     }
 
     private func adopt(_ e: any TranscriptionEngine) {

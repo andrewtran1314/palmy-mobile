@@ -12,12 +12,15 @@ final class SonioxTests: XCTestCase {
         XCTAssertEqual(cfg["sample_rate"] as? Int, 16000)
         XCTAssertEqual(cfg["num_channels"] as? Int, 1)
         XCTAssertEqual(cfg["language_hints"] as? [String], ["vi", "en"])
+        XCTAssertEqual(cfg["language_hints_strict"] as? Bool, true)
         XCTAssertEqual(cfg["enable_language_identification"] as? Bool, true)
         XCTAssertEqual(cfg["enable_endpoint_detection"] as? Bool, true)
-        let ctx = cfg["context"] as? [String: [String]]
-        XCTAssertEqual(ctx?["terms"], ["EVN", "grab"])
-        // no context key when no terms
-        XCTAssertNil(SonioxEngine(apiKey: "k").configMessage()["context"])
+        let ctx = cfg["context"] as? [String: Any]
+        XCTAssertEqual(ctx?["terms"] as? [String], ["EVN", "grab"])
+        // general topic hint is always present; terms only when provided
+        let bare = SonioxEngine(apiKey: "k").configMessage()["context"] as? [String: Any]
+        XCTAssertNotNil(bare?["general"])
+        XCTAssertNil(bare?["terms"])
     }
 
     func testTokenResponseParsing() throws {
