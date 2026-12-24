@@ -487,8 +487,16 @@ struct MeetingAskBar: View {
                             touchDown = Date()
                             listening = true
                             cancelledBySlide = false
+                            transcriber.locale = .current
+                            transcriber.canStream = {
+                                env.isOnline && !env.meetingConnectionConstrained
+                            }
+                            transcriber.streamProviders = ["soniox", "deepgram"]
                             transcriber.tokenFetcher = { p in
                                 try? await env.extraction.sttCredential(providers: p)
+                            }
+                            transcriber.onCloudUsage = { words, seconds in
+                                env.reportVoiceUsage(words: words, seconds: seconds)
                             }
                             transcriber.start()
                         }

@@ -17,6 +17,9 @@ struct AskPalmyView: View {
     @State private var viewModel: AskViewModel?
     @State private var draft = ""
     @State private var listening = false
+    /// Quick-tap latched the mic — keeps recording until tapped again.
+    @State private var latched = false
+    @State private var touchDown: Date?
     @State private var cancelledBySlide = false
     @State private var transcriber = SpeechTranscriber()
     @State private var detailItemId: UUID?
@@ -88,8 +91,16 @@ struct AskPalmyView: View {
                 viewModel = vm
                 if let contextMessage { vm.seedPalmyMessage(contextMessage) }
                 vm.autoSendIfRequested()
+                transcriber.locale = .current
+                transcriber.canStream = {
+                    env.isOnline && !env.meetingConnectionConstrained
+                }
+                transcriber.streamProviders = ["soniox", "deepgram"]
                 transcriber.tokenFetcher = { p in
                     try? await env.extraction.sttCredential(providers: p)
+                }
+                transcriber.onCloudUsage = { words, seconds in
+                    env.reportVoiceUsage(words: words, seconds: seconds)
                 }
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-PalmyAskListening") {
@@ -391,8 +402,10 @@ struct AskPalmyView: View {
                 .accessibilityIdentifier("askComposer")
             ComposerActionButton(
                 hasText: !draft.isEmpty,
-                label: draft.isEmpty
-                    ? String(localized: "Hold to talk") : String(localized: "Send")) {
+                label: latched ? String(localized: "Stop")
+                    : (draft.isEmpty
+                       ? String(localized: "Hold to talk") : String(localized: "Send")),
+                recording: latched) {
                 if !draft.isEmpty { send(draft) }
             }
             .padding(.trailing, 6)
@@ -401,6 +414,7 @@ struct AskPalmyView: View {
                     .onChanged { v in
                         guard draft.isEmpty else { return }
                         if !listening {
+                            touchDown = Date()
                             listening = true
                             cancelledBySlide = false
                             transcriber.start()
@@ -408,16 +422,30 @@ struct AskPalmyView: View {
                         if v.translation.width < -80 { cancelledBySlide = true }
                     }
                     .onEnded { _ in
+                        defer { touchDown = nil }
                         guard listening else { return }
+                        // A quick tap (< ~0.3s) latches the mic on — a plain
+                        // tap used to start+stop within milliseconds and look
+                        // like the button did nothing. Tap again to finish.
+                        let quickTap = touchDown
+                            .map { Date().timeIntervalSince($0) < 0.3 } ?? true
+                        if quickTap, !latched, !cancelledBySlide {
+                            latched = true
+                            return
+                        }
+                        latched = false
                         listening = false
                         transcriber.stop()
                         if !cancelledBySlide {
                             let text = transcriber.transcript
                             if !text.isEmpty { send(text) }
                         }
+                        cancelledBySlide = false
                     }
             )
-            .accessibilityLabel(draft.isEmpty ? String(localized: "Hold to talk") : String(localized: "Send"))
+            .accessibilityLabel(latched ? String(localized: "Stop")
+                : (draft.isEmpty
+                   ? String(localized: "Hold to talk") : String(localized: "Send")))
         }
         .padding(.leading, 16)
         .frame(height: 56)
@@ -432,6 +460,11 @@ struct AskPalmyView: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         draft = ""
+        if listening {
+            latched = false
+            listening = false
+            transcriber.stop()
+        }
         Task { await viewModel?.send(t) }
     }
 }

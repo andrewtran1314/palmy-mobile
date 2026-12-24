@@ -28,6 +28,8 @@ final class SpeechTranscriber {
     /// in tests or when unconfigured.
     var tokenFetcher: ([String]) async -> ProxyExtractionProvider.SttCredential? = { _ in nil }
     var canStream: () -> Bool = { false }
+    /// Preferred realtime providers for the cloud fallback path, in order.
+    var streamProviders: [String] = ["deepgram", "soniox"]
     var polishOperation: LiveSpeechPolisher.Operation?
 
     @ObservationIgnored private var engine: (any TranscriptionEngine)?
@@ -113,7 +115,7 @@ final class SpeechTranscriber {
                 }
             }
         } else {
-            startFallback(providers: ["deepgram", "soniox"])
+            startFallback(providers: streamProviders)
         }
     }
 
@@ -171,8 +173,12 @@ final class SpeechTranscriber {
         pendingCloudSeconds += failed.cloudAudioSeconds
         engine = nil
         let quickFail = Date().timeIntervalSince(engineStartedAt) < 3
-        if failed is WhisperSpeechEngine { startFallback(providers: ["deepgram", "soniox"]) }
-        else { startFallback(providers: quickFail && failed is DeepgramEngine ? ["soniox"] : []) }
+        if failed is WhisperSpeechEngine { startFallback(providers: streamProviders) }
+        else if quickFail {
+            let dead = failed is DeepgramEngine ? "deepgram"
+                : failed is SonioxEngine ? "soniox" : ""
+            startFallback(providers: streamProviders.filter { $0 != dead })
+        } else { startFallback(providers: []) }
     }
 
     /// Two-letter language hints from the device's preferred languages.
