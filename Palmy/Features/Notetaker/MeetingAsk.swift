@@ -444,6 +444,8 @@ struct MeetingAskBar: View {
     @State private var latched = false
     @State private var touchDown: Date?
     @State private var cancelledBySlide = false
+    /// Waits out the last polish jobs before auto-sending a dictated question.
+    @State private var settleTask: Task<Void, Never>?
     @State private var transcriber = SpeechTranscriber()
     @Environment(AppEnvironment.self) private var env
 
@@ -498,6 +500,9 @@ struct MeetingAskBar: View {
                             transcriber.onCloudUsage = { words, seconds in
                                 env.reportVoiceUsage(words: words, seconds: seconds)
                             }
+                            transcriber.polishOperation = { text in
+                                try await env.polishSpeech(text)
+                            }
                             transcriber.start()
                         }
                         if v.translation.width < -80 { cancelledBySlide = true }
@@ -516,12 +521,19 @@ struct MeetingAskBar: View {
                         }
                         latched = false
                         listening = false
-                        transcriber.stop()
-                        if !cancelledBySlide {
-                            let text = transcriber.transcript
-                            if !text.isEmpty { send(text) }
-                        }
+                        let cancelled = cancelledBySlide
                         cancelledBySlide = false
+                        transcriber.stop(allowPolishCompletion: true)
+                        if !cancelled {
+                            // Let in-flight polish (uh/um cleanup, spelling)
+                            // land before the question auto-sends.
+                            settleTask = Task { @MainActor in
+                                await transcriber.finishPolishing(grace: .milliseconds(650))
+                                guard !Task.isCancelled else { return }
+                                let text = transcriber.transcript
+                                if !text.isEmpty { send(text) }
+                            }
+                        }
                     }
             )
             .accessibilityLabel(latched ? String(localized: "Stop")
@@ -539,6 +551,8 @@ struct MeetingAskBar: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         draft = ""
+        settleTask?.cancel()
+        settleTask = nil
         if listening {
             latched = false
             listening = false
