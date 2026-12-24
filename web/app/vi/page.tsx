@@ -1,5 +1,11 @@
 import { Landing } from "@/components/landing";
-import { metadataFor } from "@/lib/site";
+import { jsonLd, metadataFor } from "@/lib/site";
 
 export const metadata = metadataFor("vi");
-export default function Page() { return <Landing language="vi" />; }
+export default function Page() {
+  return <>
+    <script type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd("vi")) }} />
+    <Landing language="vi" />
+  </>;
+}

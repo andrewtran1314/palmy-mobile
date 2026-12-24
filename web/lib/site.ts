@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { legalContent } from "../../backend/src/legal";
 import { copy, pathFor, type Language, type Section } from "./copy";
 
-export const origin = process.env.PALMY_SITE_URL || "https://palmy.app";
+export const origin = process.env.PALMY_SITE_URL || "https://palmyapp.com";
 
 function appStoreUrl() {
   try {
@@ -40,6 +40,34 @@ export function metadataFor(language: Language, section?: Section): Metadata {
       type: "website", title: `Palmy — ${title}`, description, url: canonical,
       siteName: "Palmy", locale: language === "vi" ? "vi_VN" : "en_US",
       alternateLocale: language === "vi" ? "en_US" : "vi_VN",
+      images: [{ url: "/palmy/og.png", width: 1200, height: 630,
+        alt: `Palmy — ${title}` }],
+    },
+    twitter: {
+      card: "summary_large_image", title: `Palmy — ${title}`, description,
+      images: ["/palmy/og.png"],
     },
   };
+}
+
+/// JSON-LD for the home page — the real product, marked up once.
+export function jsonLd(language: Language) {
+  const t = copy[language];
+  return [
+    {
+      "@context": "https://schema.org", "@type": "SoftwareApplication",
+      name: "Palmy", operatingSystem: "iOS",
+      applicationCategory: "ProductivityApplication",
+      description: t.metaDescription, url: pathFor(language),
+      inLanguage: language === "vi" ? "vi" : "en",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      ...(appStore ? { downloadUrl: appStore } : {}),
+    },
+    {
+      "@context": "https://schema.org", "@type": "Organization",
+      name: "Palmy", url: origin,
+      logo: new URL("/palmy/icon.png", origin).href,
+      ...(supportEmail ? { email: supportEmail } : {}),
+    },
+  ];
 }

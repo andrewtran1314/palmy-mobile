@@ -31,8 +31,8 @@ directory. Legal pages render the same policy text as `../backend/src/legal.ts`.
 - Build command: `npm run build`
 - Build output directory: `out`
 - Set `NODE_VERSION` to `22` or a newer supported Node.js LTS.
-- `PALMY_SITE_URL` defaults to `https://palmy.app`. Set the production origin if
-  it differs.
+- `PALMY_SITE_URL` defaults to `https://palmyapp.com`. Set the production origin
+  if it differs.
 - Set `PALMY_APP_STORE_URL` to the confirmed Apple product URL (for example,
   `https://apps.apple.com/us/app/palmy/id...`) once the listing is available.
   Until then, the primary action jumps to the product walkthrough.
