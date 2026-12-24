@@ -209,7 +209,7 @@ actor DeferredTranscriber {
                 let checkpoint = file.url.appendingPathExtension("json")
                 if automatic, let data = try? Data(contentsOf: checkpoint),
                    let cached = try? JSONDecoder().decode([MeetingSegment].self, from: data) {
-                    segments += cached
+                    segments += cached.filter { Self.hasSpokenContent($0.text) }
                     continue
                 }
                 // Cloud first when reachable — the async STT engine matches
@@ -219,7 +219,7 @@ actor DeferredTranscriber {
                                                   preferLocal: automatic && !canUseCloud())
                 guard AccountStore.current == store else { throw CancellationError() }
                 if automatic { try JSONEncoder().encode(result).write(to: checkpoint, options: .atomic) }
-                segments += result
+                segments += result.filter { Self.hasSpokenContent($0.text) }
             }
             if segments.isEmpty
                 && MeetingTranscript.segments(from: transcript)
@@ -268,6 +268,13 @@ actor DeferredTranscriber {
         guard !fresh.isEmpty else { return rawText }
         return MeetingTranscript.render(
             (existing + fresh).sorted { $0.seconds < $1.seconds })
+    }
+
+    /// A segment counts only when it holds at least one letter or digit —
+    /// engines occasionally emit punctuation-only segments (".", "…") that
+    /// would otherwise merge in as empty transcript bubbles.
+    private static func hasSpokenContent(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
     }
 
     /// Polish the lines the live stream left inside the take's range —

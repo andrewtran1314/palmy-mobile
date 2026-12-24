@@ -8,6 +8,7 @@ struct ComposerActionButton: View {
     let hasText: Bool
     let label: String
     var isProminent = true
+    var recording = false
     let action: () -> Void
 
     var body: some View {
@@ -16,7 +17,7 @@ struct ComposerActionButton: View {
                 Circle()
                     .fill(isProminent ? PalmyTheme.accent : .clear)
                     .frame(width: 40, height: 40)
-                PalmyIcon(hasText ? .send : .mic, size: 20,
+                PalmyIcon(hasText ? .send : (recording ? .stop : .mic), size: 20,
                           tint: isProminent ? PalmyTheme.onAccent : PalmyTheme.fg)
             }
             .frame(width: 44, height: 44)

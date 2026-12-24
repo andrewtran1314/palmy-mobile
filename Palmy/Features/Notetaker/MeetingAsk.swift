@@ -440,6 +440,9 @@ struct MeetingAskBar: View {
 
     @State private var draft = ""
     @State private var listening = false
+    /// Quick-tap latched the mic — keeps recording until tapped again.
+    @State private var latched = false
+    @State private var touchDown: Date?
     @State private var cancelledBySlide = false
     @State private var transcriber = SpeechTranscriber()
     @Environment(AppEnvironment.self) private var env
@@ -469,9 +472,10 @@ struct MeetingAskBar: View {
             }
             ComposerActionButton(
                 hasText: !draft.isEmpty,
-                label: draft.isEmpty
-                    ? String(localized: "Hold to talk") : String(localized: "Send"),
-                isProminent: prominentAction) {
+                label: latched ? String(localized: "Stop")
+                    : (draft.isEmpty
+                       ? String(localized: "Hold to talk") : String(localized: "Send")),
+                isProminent: prominentAction, recording: latched) {
                 if !draft.isEmpty { send(draft) }
             }
             .padding(.trailing, 6)
@@ -480,6 +484,7 @@ struct MeetingAskBar: View {
                     .onChanged { v in
                         guard draft.isEmpty, enabled else { return }
                         if !listening {
+                            touchDown = Date()
                             listening = true
                             cancelledBySlide = false
                             transcriber.tokenFetcher = { p in
@@ -490,17 +495,30 @@ struct MeetingAskBar: View {
                         if v.translation.width < -80 { cancelledBySlide = true }
                     }
                     .onEnded { _ in
+                        defer { touchDown = nil }
                         guard listening else { return }
+                        // A quick tap (< ~0.3s) latches the mic on — a plain
+                        // tap used to start+stop within milliseconds and look
+                        // like the button did nothing. Tap again to finish.
+                        let quickTap = touchDown
+                            .map { Date().timeIntervalSince($0) < 0.3 } ?? true
+                        if quickTap, !latched, !cancelledBySlide {
+                            latched = true
+                            return
+                        }
+                        latched = false
                         listening = false
                         transcriber.stop()
                         if !cancelledBySlide {
                             let text = transcriber.transcript
                             if !text.isEmpty { send(text) }
                         }
+                        cancelledBySlide = false
                     }
             )
-            .accessibilityLabel(draft.isEmpty
-                ? String(localized: "Hold to talk") : String(localized: "Send"))
+            .accessibilityLabel(latched ? String(localized: "Stop")
+                : (draft.isEmpty
+                   ? String(localized: "Hold to talk") : String(localized: "Send")))
         }
         .padding(.leading, 16)
         .frame(height: 56)
@@ -513,6 +531,11 @@ struct MeetingAskBar: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         draft = ""
+        if listening {
+            latched = false
+            listening = false
+            transcriber.stop()
+        }
         onSend(t)
     }
 }
