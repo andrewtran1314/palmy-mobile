@@ -771,8 +771,12 @@ public struct ItemRepository: Sendable {
                         continue
                     }
                     guard fireAt > now else { continue }
-                    var r = Reminder(id: UUID(), createdAt: now, updatedAt: now,
-                                     deletedAt: nil, deviceId: deviceId, itemId: s.itemId,
+                    // Deterministic id from notificationId: a second device
+                    // materializing the same renewal lands on the same row,
+                    // so sync converges instead of duplicating reminders.
+                    var r = Reminder(id: Self.deterministicUUID(id), createdAt: now,
+                                     updatedAt: now, deletedAt: nil,
+                                     deviceId: deviceId, itemId: s.itemId,
                                      title: s.name, anchorFieldKey: anchor,
                                      offsetSeconds: nil, fireAt: fireAt,
                                      timeZoneId: calendar.timeZone.identifier,
@@ -795,5 +799,20 @@ public struct ItemRepository: Sendable {
                 .order(Column("itemId"), Column("idx"))
                 .fetchAll(d)
         }
+    }
+
+    /// UUIDv5-style id derived from a string — same input everywhere, so
+    /// rows materialized independently on each device share one id and
+    /// merge under sync instead of duplicating.
+    static func deterministicUUID(_ s: String) -> UUID {
+        var hex = Array(CaptureService.sha256Hex(Data(s.utf8)).prefix(32))
+        hex[12] = "5"                                        // version 5
+        let v = Int(String(hex[16]), radix: 16) ?? 0
+        hex[16] = Array(String(8 + (v & 3), radix: 16))[0]   // variant 10xx
+        let h = String(hex)
+        return UUID(uuidString:
+            "\(h.prefix(8))-\(h.dropFirst(8).prefix(4))-" +
+            "\(h.dropFirst(12).prefix(4))-\(h.dropFirst(16).prefix(4))-" +
+            "\(h.dropFirst(20))")!
     }
 }

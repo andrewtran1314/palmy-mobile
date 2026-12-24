@@ -692,8 +692,12 @@ public actor SyncEngine {
     private func apply(_ r: SyncedRecord, in d: GRDB.Database,
                        filesToRemove: inout [URL]) throws -> Bool {
         guard let id = UUID(uuidString: r.id) else { return false }
+        // LWW clock = max(updatedAt, deletedAt) — a local tombstone is a
+        // state change too, so a stale remote live record must not
+        // resurrect it (deletes don't bump updatedAt).
         let localUpdatedMs = try Double.fetchOne(d, sql: """
-            SELECT (julianday(updatedAt) - 2440587.5) * 86400000
+            SELECT MAX((julianday(updatedAt) - 2440587.5) * 86400000,
+                       COALESCE((julianday(deletedAt) - 2440587.5) * 86400000, 0))
             FROM "\(r.tbl)" WHERE id = ?
             """, arguments: [id])
         if let local = localUpdatedMs, Int64(local.rounded()) >= r.updatedAt {

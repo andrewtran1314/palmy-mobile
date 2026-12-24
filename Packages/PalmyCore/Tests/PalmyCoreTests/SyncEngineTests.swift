@@ -145,6 +145,62 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(fetched?.title, "new", "older remote must not overwrite")
     }
 
+    func testPullDoesNotResurrectNewerLocalTombstone() async throws {
+        let (engine, db, _, t, _) = try await makeStack()
+        let id = UUID()
+        // Deleted at T=300, last edited T=100 — the tombstone is the newer
+        // clock, so a remote live record at T=200 must not resurrect it.
+        // syncMeta at 300 marks the tombstone already pushed (Undo window
+        // past rows stay soft-deleted until the cloud acks).
+        var dead = Self.item(updated: Date(timeIntervalSince1970: 100),
+                             deleted: Date(timeIntervalSince1970: 300))
+        dead.id = id
+        let localDead = dead
+        try await db.queue.write { d in
+            try localDead.insert(d)
+            try d.execute(sql: """
+                INSERT INTO syncMeta (tbl, id, syncedUpdatedAt)
+                VALUES ('item', ?, 300000)
+                """, arguments: [id.uuidString])
+        }
+
+        t.pullPages = [PullReply(records: [
+            Self.record(id: id, updatedMs: 200_000)],
+            nextCursor: 3, hasMore: false)]
+        _ = try await engine.sync()
+
+        let fetched = try await db.queue.read { d in try Item.fetchOne(d, key: id) }
+        XCTAssertNotNil(fetched?.deletedAt,
+                        "remote record older than the tombstone must not resurrect")
+    }
+
+    func testPullResurrectsWhenRemoteIsNewerThanTombstone() async throws {
+        let (engine, db, _, t, _) = try await makeStack()
+        let id = UUID()
+        // Local tombstone at T=200, remote edit at T=400 → edit wins, the
+        // row legitimately comes back (delete-then-edit ordering).
+        var dead = Self.item(updated: Date(timeIntervalSince1970: 100),
+                             deleted: Date(timeIntervalSince1970: 200))
+        dead.id = id
+        let localDead = dead
+        try await db.queue.write { d in
+            try localDead.insert(d)
+            try d.execute(sql: """
+                INSERT INTO syncMeta (tbl, id, syncedUpdatedAt)
+                VALUES ('item', ?, 200000)
+                """, arguments: [id.uuidString])
+        }
+
+        t.pullPages = [PullReply(records: [
+            Self.record(id: id, updatedMs: 400_000)],
+            nextCursor: 3, hasMore: false)]
+        _ = try await engine.sync()
+
+        let fetched = try await db.queue.read { d in try Item.fetchOne(d, key: id) }
+        XCTAssertNil(fetched?.deletedAt,
+                     "remote edit newer than the tombstone should resurrect")
+    }
+
     func testPullPaginates() async throws {
         let (engine, _, _, t, _) = try await makeStack()
         t.pullPages = [

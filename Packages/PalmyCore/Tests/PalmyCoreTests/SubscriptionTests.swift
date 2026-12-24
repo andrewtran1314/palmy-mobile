@@ -140,4 +140,22 @@ final class SubscriptionTests: XCTestCase {
         reminders = try db.queue.read { try Reminder.filter(Column("deletedAt") == nil).fetchAll($0) }
         XCTAssertTrue(reminders.isEmpty)
     }
+
+    func testRenewalReminderIdsConvergeAcrossDevices() throws {
+        // Two independent stores materializing the same subscription land on
+        // the same reminder ids — sync merges them instead of duplicating.
+        let now = d(2026, 5, 1)
+        let subscription = sub(next: d(2026, 5, 10))
+        func materialize() throws -> Set<UUID> {
+            let db = try PalmyDatabase(path: nil)
+            let repo = ItemRepository(db: db)
+            try repo.save(subscription)
+            try repo.syncSubscriptionReminders(now: now, deviceId: "d", calendar: cal)
+            return Set(try db.queue.read { try Reminder.fetchAll($0).map(\.id) })
+        }
+        let first = try materialize()
+        let second = try materialize()
+        XCTAssertFalse(first.isEmpty)
+        XCTAssertEqual(first, second, "each device must materialize identical ids")
+    }
 }
