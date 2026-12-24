@@ -12,6 +12,10 @@ struct HomeView: View {
     let onBell: () -> Void
     let onAskContext: (String) -> Void
     let onOpenItem: (Item) -> Void
+    /// Up-next renewal reminders have no item — focus them in Reminders.
+    var onOpenReminder: (Reminder) -> Void = { _ in }
+    /// Renewal reminders open the subscription's editor directly.
+    var onOpenSubscription: (UUID) -> Void = { _ in }
     /// "See all in Library" row → switch to the Library tab.
     var onSeeAll: () -> Void = {}
 
@@ -28,6 +32,8 @@ struct HomeView: View {
                       onAsk: onSearch,
                       onAskContext: onAskContext,
                       onOpenItem: onOpenItem,
+                      onOpenReminder: onOpenReminder,
+                      onOpenSubscription: onOpenSubscription,
                       onSeeAll: onSeeAll)
         }
         .background(PalmyTheme.bg)

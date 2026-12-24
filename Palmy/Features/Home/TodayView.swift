@@ -11,6 +11,11 @@ struct TodayView: View {
     /// Tapping a Palmy-says bubble's text opens Ask with it as context.
     var onAskContext: (String) -> Void = { _ in }
     let onOpenItem: (Item) -> Void
+    /// Up-next rows without a backing item (renewal reminders) open the
+    /// Reminders screen focused on the reminder.
+    var onOpenReminder: (Reminder) -> Void = { _ in }
+    /// Renewal reminders open the subscription's editor directly.
+    var onOpenSubscription: (UUID) -> Void = { _ in }
     var onSeeAll: () -> Void = {}
     var onCelebrate: () -> Void = {}
     @State private var changeTarget: Reminder?
@@ -249,6 +254,8 @@ struct TodayView: View {
                     }
                     Button {
                         if let item = e.item { onOpenItem(item) }
+                        else if let sid = e.subscriptionId { onOpenSubscription(sid) }
+                        else if let r = e.reminder { onOpenReminder(r) }
                     } label: {
                         HStack(spacing: 12) {
                             Text(timeBlock(e.date))
@@ -272,7 +279,7 @@ struct TodayView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(e.item == nil)
+                    .disabled(e.item == nil && e.reminder == nil)
                 }
             }
             .palmyCard()

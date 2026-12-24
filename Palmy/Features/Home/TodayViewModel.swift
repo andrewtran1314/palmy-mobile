@@ -304,7 +304,7 @@ final class TodayViewModel {
             let item = r.itemId.flatMap { id in items.first { $0.id == id } }
             out.append(UpNextEntry(id: r.id, title: item?.title ?? r.title,
                                    date: r.fireAt ?? now(), overdue: false,
-                                   item: item))
+                                   item: item, reminder: r))
         }
         for e in thisWeek where !e.isOverdue {
             if out.contains(where: { $0.item?.id == e.item.id }) { continue }
@@ -446,4 +446,13 @@ struct UpNextEntry: Identifiable {
     let date: Date
     let overdue: Bool
     let item: Item?
+    /// Source reminder when the row isn't backed by an item — taps open
+    /// the Reminders screen focused on it instead of doing nothing.
+    var reminder: Reminder? = nil
+    /// `sub:<uuid>` anchors point at the renewal — taps open its editor.
+    var subscriptionId: UUID? {
+        guard let anchor = reminder?.anchorFieldKey,
+              anchor.hasPrefix("sub:") else { return nil }
+        return UUID(uuidString: String(anchor.dropFirst(4)))
+    }
 }

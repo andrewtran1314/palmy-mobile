@@ -32,6 +32,7 @@ struct RootView: View {
     @State private var showDictate = false
     @State private var remindersVM: RemindersViewModel?
     @State private var focusedReminder: Reminder?
+    @State private var focusedSubscriptionId: UUID?
     @State private var notificationDestination: NotificationDelegate.Destination?
     @State private var libraryVM: LibraryViewModel?
     @State private var showShareSheet = false
@@ -126,7 +127,8 @@ struct RootView: View {
                         AccountView(onBack: { pushedScreen = nil },
                                      onUpgrade: { pushedScreen = .paywall })
                     case .subscriptions:
-                        SubscriptionsView(onBack: { pushedScreen = nil })
+                        SubscriptionsView(onBack: { pushedScreen = nil },
+                                          focusId: focusedSubscriptionId)
                     case .paywall:
                         PaywallView(onBack: { pushedScreen = nil })
                     case .referral:
@@ -420,7 +422,10 @@ struct RootView: View {
         .onChange(of: notificationDestination) { _, _ in openNotificationDestination() }
         .onChange(of: shellBlocked) { _, blocked in if !blocked { openNotificationDestination() } }
         .onChange(of: remindersVM != nil) { _, ready in if ready { openNotificationDestination() } }
-        .onChange(of: pushedScreen) { _, screen in if screen != .reminders { focusedReminder = nil } }
+        .onChange(of: pushedScreen) { _, screen in
+            if screen != .reminders { focusedReminder = nil }
+            if screen != .subscriptions { focusedSubscriptionId = nil }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .palmyOpenNotetaker)) { notice in
             tab = .notetaker
             if let target = notice.object as? MeetingActivityRoute {
@@ -526,6 +531,14 @@ struct RootView: View {
                          onBell: { pushedScreen = .reminders },
                          onAskContext: { askRequest = AskRequest(context: $0) },
                          onOpenItem: { detailItemId = $0.id },
+                         onOpenReminder: {
+                             focusedReminder = $0
+                             pushedScreen = .reminders
+                         },
+                         onOpenSubscription: {
+                             focusedSubscriptionId = $0
+                             pushedScreen = .subscriptions
+                         },
                          onSeeAll: { tab = .library })
                     .opacity(tab == .home ? 1 : 0)
                     .allowsHitTesting(tab == .home)

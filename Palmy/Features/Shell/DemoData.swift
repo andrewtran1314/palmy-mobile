@@ -336,6 +336,9 @@ enum DemoData {
         } catch {
             NSLog("DemoData seed failed: \(error)")
         }
+        // Seed races the launch-time advanceSubscriptions task — materialize
+        // the renewal reminders now that the subs exist.
+        env.advanceSubscriptions()
     }
 
     /// `-PalmyDemoMeeting` seeds three meetings for the ask-feature screens:

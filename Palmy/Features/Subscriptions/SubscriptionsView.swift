@@ -6,6 +6,8 @@ import PalmyCore
 struct SubscriptionsView: View {
     @Environment(AppEnvironment.self) private var env
     let onBack: () -> Void
+    /// Opened with a renewal to focus — its editor pops once loaded.
+    var focusId: UUID? = nil
 
     @State private var subs: [Subscription] = []
     @State private var editing: Subscription?
@@ -69,7 +71,12 @@ struct SubscriptionsView: View {
             }
         }
         .background(PalmyTheme.bg)
-        .onAppear(perform: reload)
+        .onAppear {
+            reload()
+            if let focusId, let sub = subs.first(where: { $0.id == focusId }) {
+                editing = sub
+            }
+        }
         .sheet(isPresented: $adding) {
             AddSubscriptionSheet(defaultCurrency: defaultCurrency,
                                  onSave: { save($0) })

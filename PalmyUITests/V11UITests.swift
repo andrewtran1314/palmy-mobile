@@ -86,6 +86,20 @@ final class V11UITests: XCTestCase {
         app.terminate()
     }
 
+    /// Up-next renewal rows have no backing item — tapping one opens the
+    /// subscription's editor instead of being a dead button.
+    func testUpNextRenewalRowOpensEditor() throws {
+        let app = launch(extra: demo)
+        XCTAssertTrue(app.staticTexts["Up next"].waitForExistence(timeout: 15))
+        sleep(1)
+        let row = app.staticTexts["Netflix"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Edit renewal"].waitForExistence(timeout: 8)
+                      || app.staticTexts["Delete renewal"].waitForExistence(timeout: 8))
+        app.terminate()
+    }
+
     // MARK: - 2. drawer usage + upgrade
 
     func testDrawerUsageFree() throws {
