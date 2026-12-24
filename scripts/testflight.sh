@@ -58,7 +58,8 @@ xcodebuild archive \
     -scheme Palmy \
     -configuration Release \
     -destination 'generic/platform=iOS' \
-    -archivePath build/Palmy.xcarchive
+    -archivePath build/Palmy.xcarchive \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
 xcodebuild -exportArchive \
     -archivePath build/Palmy.xcarchive \
