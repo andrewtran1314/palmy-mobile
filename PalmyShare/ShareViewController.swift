@@ -48,6 +48,19 @@ final class ShareViewController: UIViewController {
             } else if let image = item as? UIImage, let data = image.pngData() {
                 try? inbox.drop(data: data, mime: "image/png")
             }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.audio.identifier) {
+            // Voice Memos & friends share an audio file; it becomes a
+            // meeting (transcribed), not a note — the app routes .audio
+            // inbox drops through the meeting import pipeline.
+            let item = await load(provider, type: UTType.audio.identifier)
+            if let url = item as? URL, let data = try? Data(contentsOf: url) {
+                try? inbox.drop(data: data, mime: "audio/\(url.pathExtension)",
+                                originalName: provider.suggestedName
+                                    ?? url.deletingPathExtension().lastPathComponent)
+            } else if let data = item as? Data {
+                try? inbox.drop(data: data, mime: "audio/mp4",
+                                originalName: provider.suggestedName)
+            }
         } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                   let url = await load(provider, type: UTType.url.identifier) as? URL {
             try? inbox.drop(text: url.absoluteString, kind: .url)

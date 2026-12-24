@@ -120,6 +120,21 @@ struct PalmyApp: App {
                         _ = try? await env.capture.ingestPDF(tmp)
                         try? FileManager.default.removeItem(at: tmp)
                     }
+                case .audio:
+                    // Voice Memos & friends shared straight in — becomes a
+                    // meeting: pending take + batch transcription + summary.
+                    if let data = inbox.data(for: payload) {
+                        let tmp = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("\(payload.id.uuidString)-\(payload.originalName ?? "audio.m4a")")
+                        try? data.write(to: tmp)
+                        if (try? await env.importAudioMeeting(
+                            src: tmp, language: AppPrefs.meetingSpeechLanguage)) != nil {
+                            env.scheduleTranscriptionTaskIfPending()
+                            if env.canRunDeferredTranscription {
+                                await env.deferredTranscriber.run()
+                            }
+                        }
+                    }
                 }
                 inbox.remove(payload)
             }

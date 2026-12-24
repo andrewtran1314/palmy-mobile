@@ -3,20 +3,25 @@ import Foundation
 /// One payload dropped into the App Group inbox by the share extension.
 public struct InboxPayload: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
-        case text, url, image, pdf
+        case text, url, image, pdf, audio
     }
     public var id: UUID
     public var kind: Kind
     public var text: String?
     public var fileName: String?
     public var mime: String?
+    /// Sender-side name (e.g. the Voice Memos recording name) — the
+    /// stored file is UUID-named, so the manifest carries the label.
+    public var originalName: String?
 
-    public init(id: UUID, kind: Kind, text: String?, fileName: String?, mime: String?) {
+    public init(id: UUID, kind: Kind, text: String?, fileName: String?, mime: String?,
+                originalName: String? = nil) {
         self.id = id
         self.kind = kind
         self.text = text
         self.fileName = fileName
         self.mime = mime
+        self.originalName = originalName
     }
 }
 
@@ -58,14 +63,16 @@ public struct Inbox: Sendable {
     }
 
     @discardableResult
-    public func drop(data: Data, mime: String) throws -> InboxPayload {
+    public func drop(data: Data, mime: String, originalName: String? = nil) throws -> InboxPayload {
         try ensureDir()
         let id = UUID()
         let name = id.uuidString
-        let kind: InboxPayload.Kind = mime == "application/pdf" ? .pdf : .image
+        let kind: InboxPayload.Kind = mime == "application/pdf" ? .pdf
+            : mime.hasPrefix("audio/") ? .audio : .image
         try data.write(to: dir.appendingPathComponent(name))
         let payload = InboxPayload(id: id, kind: kind, text: nil,
-                                   fileName: name, mime: mime)
+                                   fileName: name, mime: mime,
+                                   originalName: originalName)
         try writeManifest(payload)
         return payload
     }
