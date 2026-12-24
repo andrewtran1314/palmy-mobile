@@ -65,3 +65,14 @@ Buckets: `ai` (extract/ask/parse), `polish`, `stt`, `voice`; per-device + global
 - **Live switching is NOT possible** — verified empirically: `String(localized:)` honors a Bundle-method swizzle but SwiftUI `Text(LocalizedStringKey)` resolves through `CFBundleCopyLocalizedString` (C API, unswizzlable, cached). Don't retry; restart-to-apply is the design.
 - Tests that need EN must pin `-palmy.appLanguage system` in launch args (argument domain), else a stored vi pref from an earlier run leaks into the next launch.
 - `AppPrefs.interfaceLanguage` returns the override (used by dictation/meeting speech fallbacks).
+
+## Backend data + sync reset
+
+- Rate limits: daily per-device `LIMITS` + `GLOBAL_LIMITS` in `backend/src/rateLimit.ts` apply to **free/anon only** — Pro skips daily buckets entirely (`isPro` check in `src/index.ts`); Pro ceiling is weekly `PLAN_LIMITS` in `usage.ts` (20k AI/wk). `Retry-After` = seconds to UTC midnight.
+- **Wipe a test user's cloud data (keep Pro):** delete their `records`, `files`, `usage` rows in D1 (`user_id` / `subject='user:<id>'`), delete their R2 objects in `palmy-files`, then force a client resync — hard-deleted rows leave no tombstones so clients won't drop orphans on their own:
+  ```sql
+  INSERT INTO user_sync_state (user_id, purged_before_seq) VALUES (?, 500000) ON CONFLICT ... MAX();
+  INSERT INTO records (user_id, tbl, id, updated_at, deleted_at, data, server_seq)
+    VALUES (?, 'item', '<uuid>', ?, ?, NULL, 500000);  -- sentinel anchors seq allocator
+  ```
+  The sentinel keeps future server_seq > purged_before_seq (else clients resync forever). Next pull → `{resync:true}` → client drops synced-clean orphans + re-pulls empty. plans/sessions/identities untouched → Pro survives.
