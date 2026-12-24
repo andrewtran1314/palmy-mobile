@@ -48,6 +48,7 @@ struct TodayView: View {
             .padding(.horizontal, PalmyTheme.Spacing.lg)
             .padding(.bottom, 96)
         }
+        .refreshable { await env.syncNow() }
         // Pin the scroll axis width to the container: the shell's ZStack
         // otherwise ratchets wider each relayout on iOS 26/27 when late
         // sections insert (each pass reports proposal + slack up to the
