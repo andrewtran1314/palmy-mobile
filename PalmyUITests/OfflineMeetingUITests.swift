@@ -108,6 +108,13 @@ final class OfflineMeetingUITests: XCTestCase {
         XCTAssertTrue(saved.waitForExistence(timeout: 12))
         saved.tap()
         XCTAssertTrue(app.buttons["meetingTab-transcript"].waitForExistence(timeout: 8))
+        // The banner did its job — reopening Notification Center must not
+        // show it again for the rest of the dismissal window.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(springboard.icons["Palmy"].waitForExistence(timeout: 8))
+        top.press(forDuration: 0.05, thenDragTo: middle)
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 8),
+                      "tapped 'Meeting saved' banner must be dismissed, not linger")
     }
 
     func testSilencePromptsThenSavesWhenThereIsNoResponse() throws {

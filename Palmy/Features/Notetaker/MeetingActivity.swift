@@ -77,6 +77,17 @@ final class MeetingActivity {
         self.activity = nil
     }
 
+    /// The user tapped the parked "Meeting saved" banner — it deep-linked
+    /// into the app, so its reminder job is done. Re-ending an ended
+    /// activity collapses the scheduled dismissal window to now.
+    static func dismissSaved(itemId: UUID? = nil) {
+        for activity in Activity<MeetingActivityAttributes>.activities {
+            guard activity.content.state.phase == "ready",
+                  itemId == nil || activity.attributes.itemId == itemId else { continue }
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
     /// End any activity left running when the app was killed mid-recording —
     /// the recorder is gone, so there's nothing to resume.
     static func discardAll() {

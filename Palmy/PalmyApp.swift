@@ -65,7 +65,9 @@ struct PalmyApp: App {
                 .onOpenURL { url in
                     // palmy://notetaker from the Live Activity.
                     if url.host == "notetaker" || url.path == "/notetaker" {
-                        NotificationCenter.default.post(name: .palmyOpenNotetaker, object: MeetingActivityRoute(url: url))
+                        let route = MeetingActivityRoute(url: url)
+                        MeetingActivity.dismissSaved(itemId: route.itemId)
+                        NotificationCenter.default.post(name: .palmyOpenNotetaker, object: route)
                     } else if url.host == "dictate" || url.path == "/dictate" {
                         NotificationCenter.default.post(name: .palmyOpenDictate, object: nil)
                     }
