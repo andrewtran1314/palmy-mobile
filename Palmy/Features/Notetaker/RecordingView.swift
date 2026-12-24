@@ -52,7 +52,7 @@ struct RecordingView: View {
             }
             .frame(height: 28)
 
-            if recorder.audioWarning || recorder.offlineHint {
+            if recorder.audioWarning || (recorder.offlineHint && !offlineOnly) {
                 Text(recorder.audioWarning
                      ? "Some audio couldn't be saved on this iPhone."
                      : "Recording offline. Palmy will transcribe after you stop and reconnect.")
@@ -63,6 +63,26 @@ struct RecordingView: View {
                     .accessibilityIdentifier("offlineTranscribeHint")
             }
 
+            if offlineOnly {
+                // Offline from the start — no live text will arrive, so
+                // the transcript slot becomes a calm recording state.
+                VStack(spacing: 10) {
+                    Image(systemName: "icloud.slash")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                    Text("Recording offline")
+                        .font(PalmyFont.body.weight(.semibold))
+                        .foregroundStyle(PalmyTheme.fg)
+                    Text("Palmy will transcribe this recording after you stop and reconnect.")
+                        .font(PalmyFont.footnote)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 200)
+                .transition(.opacity)
+                .accessibilityIdentifier("recordingOfflineState")
+            } else {
             // Rolling transcript — last few lines, auto-scrolling. The
             // follow is instant (no stacked scroll animations at partial
             // cadence) and releases when the user scrolls up.
@@ -96,10 +116,12 @@ struct RecordingView: View {
                         .id("live")
                 }
             }
+            }
 
             Spacer()
 
             VStack(spacing: 12) {
+                if !offlineOnly {
                 Button { liveAsk = meetingSession.askWhileRecording() } label: {
                     HStack(spacing: 8) {
                         PalmyIcon(.notes, size: 18)
@@ -113,6 +135,7 @@ struct RecordingView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("openLiveMeetingAsk")
+                }
                 recordingControls
             }
             .padding(.bottom, 40)
@@ -203,6 +226,13 @@ struct RecordingView: View {
             }
             .accessibilityIdentifier("muteMic")
         }
+    }
+
+    /// Offline with nothing streamed yet — the transcript slot shows a
+    /// recording-offline state instead of an empty live view.
+    private var offlineOnly: Bool {
+        recorder.offlineHint && recorder.viewState.lines.isEmpty
+            && recorder.viewState.liveLine.isEmpty
     }
 
     /// Flat bars/glow while muted or paused.

@@ -152,6 +152,17 @@ final class MeetingRecorder {
             && !PendingAudioWriter.segments(in: audioDirectory).isEmpty
     }
 
+    /// Untranscribed audio needing the batch path automatically — the
+    /// stream never produced usable text (offline meetings, credential
+    /// or startup failures), so audio is the only transcript source.
+    var pendingOfflineAudio: Bool {
+        hasPendingAudio
+            && transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    /// Untranscribed audio behind a mid-meeting drop — live text exists,
+    /// the gap fill is opt-in from the detail screen.
+    var gapAudio: Bool { hasPendingAudio && !pendingOfflineAudio }
+
     func start(captureAudio: Bool = true) {
         guard phase == .idle else { return }
         elapsed = resumeBaseSeconds
@@ -667,7 +678,7 @@ final class MeetingRecorder {
             return
         }
         take.end = storedDuration
-        take.state = hasPendingAudio ? .pending : .ready
+        take.state = pendingOfflineAudio ? .pending : .ready
         take.savedAt = Date()
         try take.save(in: audioDirectory)
     }

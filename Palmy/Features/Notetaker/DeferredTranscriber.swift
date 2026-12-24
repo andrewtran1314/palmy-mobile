@@ -35,8 +35,14 @@ actor DeferredTranscriber {
 
     /// Marker keys the transcriber owns — `pending` blocks the summary,
     /// `gapfill` is tail-fill behind an already-generated summary.
+    /// `transcription.incomplete` is deliberately NOT scanned: mid-meeting
+    /// drops only get an opt-in re-transcribe prompt on the detail screen.
     private static let markerKeys = [MeetingItem.transcriptionPendingKey,
                                      MeetingItem.transcriptionGapfillKey]
+    /// Everything a successful pass clears — scan markers plus the
+    /// opt-in `incomplete` flag.
+    private static let allMarkerKeys = markerKeys
+        + [MeetingItem.transcriptionIncompleteKey]
 
     /// Items still carrying a pending/gapfill marker. Skips deleted rows.
     func pendingItems() async -> [Item] {
@@ -155,7 +161,7 @@ actor DeferredTranscriber {
         // Keep the defer reason alongside the new error tag.
         let reason = marker?.value.split(separator: ":").dropFirst().first.map(String.init)
         let markerKey = marker?.key ?? MeetingItem.transcriptionPendingKey
-        fields.removeAll { Self.markerKeys.contains($0.key) }
+        fields.removeAll { Self.allMarkerKeys.contains($0.key) }
         if !terminal && attempts < Self.maxAttempts {
             let now = Date()
             fields.append(ExtractedField(
@@ -242,7 +248,7 @@ actor DeferredTranscriber {
             try? FileManager.default.removeItem(at: f.url)
         }
         guard !Task.isCancelled, var fields = try? repo.fields(itemId: item.id) else { return }
-        fields.removeAll { Self.markerKeys.contains($0.key) }
+        fields.removeAll { Self.allMarkerKeys.contains($0.key) }
         guard (try? repo.setFields(itemId: item.id, fields)) != nil else { return }
         try? FileManager.default.removeItem(at: dir)
         try? await queue.enqueueExtract(itemId: item.id)

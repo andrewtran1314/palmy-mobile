@@ -32,6 +32,8 @@ struct MeetingDetailView: View {
     @Environment(MeetingSession.self) private var session
     @State private var confirmDelete = false
     @State private var confirmRetranscription = false
+    @State private var confirmGapFill = false
+    @State private var gapPromptShown = false
     @State private var retranscribing = false
     @State private var retranscriptionFailed = false
     @State private var observedFields: [ExtractedField] = []
@@ -176,6 +178,12 @@ struct MeetingDetailView: View {
                 }
             } catch {}
         }
+        .onChange(of: observedFields) { _, fields in
+            maybePromptGapFill(fields)
+        }
+        .onChange(of: env.isOnline) { _, _ in
+            maybePromptGapFill(observedFields)
+        }
         .onAppear {
             load()
             notesDraft = notesUser
@@ -270,6 +278,15 @@ struct MeetingDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Palmy keeps meeting audio on this iPhone for 7 days after transcription. Re-transcribing sends that audio to update the transcript and summary.")
+        }
+        .alert("Some of this meeting wasn't transcribed", isPresented: $confirmGapFill) {
+            Button("Re-transcribe audio") {
+                clearGapMarker()
+                retranscribe()
+            }
+            Button("Not now", role: .cancel) { clearGapMarker() }
+        } message: {
+            Text("The connection dropped mid-meeting. Palmy can re-transcribe the saved audio to fill in the gaps and update the summary.")
         }
         .alert("Couldn't re-transcribe audio", isPresented: $retranscriptionFailed) {
             Button("OK", role: .cancel) {}
@@ -475,6 +492,31 @@ struct MeetingDetailView: View {
                 retranscriptionFailed = true
             }
         }
+    }
+
+    /// First-open prompt for meetings that lost the stream mid-way:
+    /// offer a one-shot opt-in re-transcribe while the audio is retained.
+    /// Declining (or expired audio) clears the flag for good.
+    private func maybePromptGapFill(_ fields: [ExtractedField]) {
+        guard !gapPromptShown,
+              fields.contains(where: { $0.key == MeetingItem.transcriptionIncompleteKey }),
+              !transcriptionPending, !retranscribing,
+              session.recorder?.meetingId != itemId else { return }
+        if !hasRetainedAudio {
+            clearGapMarker()  // nothing left to re-transcribe
+            gapPromptShown = true
+            return
+        }
+        // Offline now — keep the flag so the prompt can fire on reconnect.
+        guard env.isOnline && !env.meetingConnectionConstrained else { return }
+        gapPromptShown = true
+        confirmGapFill = true
+    }
+
+    private func clearGapMarker() {
+        var fields = observedFields
+        fields.removeAll { $0.key == MeetingItem.transcriptionIncompleteKey }
+        try? env.repo.setFields(itemId: itemId, fields)
     }
 
     @ViewBuilder

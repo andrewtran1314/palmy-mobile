@@ -141,6 +141,32 @@ final class OfflineMeetingUITests: XCTestCase {
         XCTAssertFalse(warning.exists)
     }
 
+    /// Offline from the start: the transcript slot shows the offline
+    /// recording state instead of an empty live view — and no small hint.
+    func testOfflineFromStartShowsRecordingState() throws {
+        let app = XCUIApplication()
+        app.launchArguments = baseArgs + ["-PalmyForceLight", "-PalmyOpenSection", "notetaker"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
+        let start = app.buttons["startRecording"]
+        for _ in 0..<5 where !start.exists {
+            app.buttons["newMeeting"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = start.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+
+        XCTAssertTrue(app.staticTexts["recordingOfflineState"].waitForExistence(timeout: 8),
+                      "offline-from-start shows the dedicated recording state")
+        XCTAssertFalse(app.staticTexts["offlineTranscribeHint"].exists,
+                       "the small hint only covers mid-meeting drops")
+        XCTAssertFalse(app.buttons["openLiveMeetingAsk"].exists,
+                       "nothing to ask while there is no transcript")
+        shoot("meeting-offline-state-light.png")
+        app.terminate()
+    }
+
     func testOfflineRecordingShowsHintThenPendingRow() throws {
         let transcript = "Quick sync about the launch we ship the beta on Friday Linh owns onboarding"
         let app = XCUIApplication()
@@ -160,9 +186,9 @@ final class OfflineMeetingUITests: XCTestCase {
         start.tap()
 
         XCTAssertTrue(app.buttons["stopRecording"].waitForExistence(timeout: 10))
-        let hint = app.staticTexts["offlineTranscribeHint"]
+        let hint = app.staticTexts["recordingOfflineState"]
         XCTAssertTrue(hint.waitForExistence(timeout: 8),
-                      "offline meetings get the calm deferred hint")
+                      "offline meetings get the dedicated recording state")
         shoot("meeting-offline-recording-light.png")
         sleep(3)
 

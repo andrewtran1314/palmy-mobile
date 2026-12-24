@@ -448,6 +448,11 @@ public enum MeetingItem {
     /// transcript already covered the take (≥85%), so the summary may run
     /// immediately while the DeferredTranscriber backfills the tail gap.
     public static let transcriptionGapfillKey = "transcription.gapfill"
+    /// The live stream dropped mid-meeting — the summary already ran on
+    /// the partial transcript, and the detail screen offers an opt-in
+    /// audio re-transcribe to fill the gaps. Non-blocking, never
+    /// auto-transcribed.
+    public static let transcriptionIncompleteKey = "transcription.incomplete"
 
     public static func hasTranscriptionPending(_ fields: [ExtractedField]) -> Bool {
         // Marker presence = pending. Values are "<attempts>:<reason>" now

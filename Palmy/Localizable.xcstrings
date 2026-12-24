@@ -298,6 +298,36 @@
         }
       }
     },
+    "Recording offline" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang ghi âm ngoại tuyến"
+          }
+        }
+      }
+    },
+    "Some of this meeting wasn't transcribed" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một phần cuộc họp chưa được phiên âm"
+          }
+        }
+      }
+    },
+    "The connection dropped mid-meeting. Palmy can re-transcribe the saved audio to fill in the gaps and update the summary." : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối bị gián đoạn giữa cuộc họp. Palmy có thể phiên âm lại phần ghi âm đã lưu để bù chỗ thiếu và cập nhật tóm tắt."
+          }
+        }
+      }
+    },
     "Some audio couldn't be saved on this iPhone." : {
       "localizations" : {
         "vi" : {
