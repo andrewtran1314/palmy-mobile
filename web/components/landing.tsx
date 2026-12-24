@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { Download, CalendarDays, ScanLine, AudioLines, Search, Settings, ChevronDown, ChevronRight, FileText, MapPin, Mic, Smartphone } from "lucide-react";
+import { CalendarDays, ScanLine, AudioLines, Search, ChevronDown, ChevronRight, FileText, MapPin, Mic, Smartphone, CloudUpload, Sparkles } from "lucide-react";
 import { copy, type Language } from "@/lib/copy";
 import { referencePrices } from "@/lib/pricing";
 import { DownloadLink, Shell } from "./shell";
@@ -61,7 +61,7 @@ export function Landing({ language }: { language: Language }) {
           <h3>{t.offlineLabel}</h3>
           <ol>
             {t.offlineSteps.map((step, i) => {
-              const Icon = [Settings, AudioLines, Download][i];
+              const Icon = [Mic, CloudUpload, Sparkles][i];
               return <li key={step}>
                 <Icon size={20} strokeWidth={1.7} aria-hidden="true" /> {step}
                 {i < t.offlineSteps.length - 1 && <ChevronRight size={16} aria-hidden="true" className="step-chevron" />}
