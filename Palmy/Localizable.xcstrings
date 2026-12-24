@@ -4010,6 +4010,61 @@
         }
       }
     },
+    "Palmy switches to the new language the next time you open it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palmy sẽ dùng ngôn ngữ mới khi bạn mở lại app."
+          }
+        }
+      }
+    },
+    "Interface language — no system change needed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngôn ngữ giao diện — không cần đổi ngôn ngữ máy"
+          }
+        }
+      }
+    },
+    "System" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hệ thống"
+          }
+        }
+      }
+    },
+    "Palmy will nudge you then." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palmy sẽ nhắc bạn vào lúc đó."
+          }
+        }
+      }
+    },
+    "Custom date & time" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngày & giờ tùy chọn"
+          }
+        }
+      }
+    },
     "Last month" : {
       "extractionState" : "stale",
       "localizations" : {

@@ -102,7 +102,8 @@ final class MeetingDeepgramTests: XCTestCase {
     func testSilentCloudTakeReportsPCMTimeOnceOnStopWithOrWithoutCompletion() {
         for completes in [false, true] {
             let engine = SilentCloudEngine()
-            let transcriber = SpeechTranscriber(localEngine: { engine })
+            let transcriber = SpeechTranscriber()
+            transcriber.engineOverride = engine
             var reports: [(Int, Int)] = []
             transcriber.onCloudUsage = { reports.append(($0, $1)) }
             transcriber.start()

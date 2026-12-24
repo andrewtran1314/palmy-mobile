@@ -821,7 +821,7 @@ public final class AppEnvironment {
     /// then re-arms the BG task while work remains. Called on launch after
     /// recovery, on connectivity restore, and on foreground.
     var canRunDeferredTranscription: Bool {
-        !meetingsForcedOffline && (WhisperDecoder.modelURL != nil || (isOnline && !meetingConnectionConstrained))
+        !meetingsForcedOffline && isOnline && !meetingConnectionConstrained
     }
 
     @MainActor
@@ -890,7 +890,7 @@ public final class AppEnvironment {
         }) ?? 0
         guard pending > 0 else { return }
         let req = BGProcessingTaskRequest(identifier: "com.palmy.app.transcribe")
-        req.requiresNetworkConnectivity = WhisperDecoder.modelURL == nil
+        req.requiresNetworkConnectivity = true
         try? BGTaskScheduler.shared.submit(req)
     }
 

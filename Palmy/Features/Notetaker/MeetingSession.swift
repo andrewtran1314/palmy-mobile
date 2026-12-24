@@ -296,12 +296,7 @@ final class MeetingSession {
         let id = AppPrefs.dictationLocale
         let tr = MeetingBatchTranscriber(
             locale: id.isEmpty ? .current : Locale(identifier: id))
-        let whisper = WhisperDecoder()
-        let transcribe = transcribe ?? { file in
-            if let segments = try? await whisper.transcribe(file, language: id) { return segments }
-            guard !Task.isCancelled else { return nil }
-            return await tr.transcribe(file)
-        }
+        let transcribe = transcribe ?? { file in await tr.transcribe(file) }
         for meetingId in ids {
             // Marked items belong to the DeferredTranscriber.
             if ((try? env.repo.fields(itemId: meetingId)) ?? [])

@@ -71,7 +71,7 @@ final class SonioxTests: XCTestCase {
 
     @MainActor
     func testFacadeFallsBackToAppleWhenNoToken() async {
-        let t = SpeechTranscriber(locale: Locale(identifier: "en-US"), localEngine: { nil })
+        let t = SpeechTranscriber(locale: Locale(identifier: "en-US"))
         t.tokenFetcher = { _ in nil }   // 503 path → nil
         t.start()
         // let the async engine-pick task run
@@ -82,7 +82,7 @@ final class SonioxTests: XCTestCase {
 
     @MainActor
     func testFacadeUsesSonioxWhenTokenSucceeds() async {
-        let t = SpeechTranscriber(locale: Locale(identifier: "en-US"), localEngine: { nil })
+        let t = SpeechTranscriber(locale: Locale(identifier: "en-US"))
         t.tokenFetcher = { _ in .soniox(apiKey: "fake-key") }
         t.start()
         try? await Task.sleep(nanoseconds: 300_000_000)

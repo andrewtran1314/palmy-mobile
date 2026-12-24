@@ -64,6 +64,26 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(try repo.attachments(itemId: opted.id).count, 1)
     }
 
+    /// Share-extension ingest (`capture(images:)`) keeps EXIF GPS without
+    /// needing the capture-session opt-in toggle.
+    func testShareIngestImagesExtractPhotoLocation() async throws {
+        let plain = ImageCompressorTests.jpeg(ImageCompressorTests.makeImage(width: 16, height: 16))
+        let tagged = ImageCompressorTests.jpeg(ImageCompressorTests.makeImage(width: 32, height: 32), gps: true)
+        let (capture, repo, _, _) = try makeStack(
+            ocr: OCRResult(text: "a photo", confidence: 1),
+            geocode: { _ in "Hải Châu, Đà Nẵng, Việt Nam" })
+        defer { try? FileManager.default.removeItem(at: capture.filesDir) }
+        let item = try await capture.capture(images: [plain, tagged], source: .share)
+        await capture.resolvePhotoAddresses(itemId: item.id)
+        let fields = try repo.fields(itemId: item.id)
+        let locations = fields.compactMap(PhotoLocation.init(field:))
+        XCTAssertEqual(locations.count, 1, "only the GPS-tagged image produces a location field")
+        XCTAssertEqual(locations.first?.latitude ?? 0, 21.03, accuracy: 0.00001)
+        XCTAssertEqual(locations.first?.address, "Hải Châu, Đà Nẵng, Việt Nam")
+        XCTAssertEqual(fields.first { PhotoLocation.isLocationKey($0.key) }?.key,
+                       PhotoLocation.fieldPrefix + "1")
+    }
+
     func testSouthernAndWesternSignsAndInvalidCoordinates() throws {
         let out = NSMutableData()
         let dest = try XCTUnwrap(CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil))

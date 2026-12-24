@@ -7,6 +7,7 @@ struct PalmyApp: App {
     @State private var env: AppEnvironment
 
     init() {
+        AppPrefs.applyAppLanguage()
         let env = AppEnvironment()
         _env = State(initialValue: env)
         NotificationDelegate.shared.register()
@@ -57,6 +58,11 @@ struct PalmyApp: App {
                     Task { await env.startCloud() }
                     env.backfillExtracts()
                     env.advanceSubscriptions()
+                    // One-time cleanup: the removed on-device Whisper model
+                    // (was ~190 MB in Application Support/OfflineSpeech).
+                    try? FileManager.default.removeItem(
+                        at: URL.applicationSupportDirectory
+                            .appending(path: "OfflineSpeech", directoryHint: .isDirectory))
                 }
                 .onReceive(NotificationCenter.default.publisher(
                     for: .palmyIngestInbox)) { _ in

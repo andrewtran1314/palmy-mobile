@@ -65,50 +65,43 @@ struct RemindMeSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Remind me")
-                .font(PalmyFont.headline)
-                .foregroundStyle(PalmyTheme.fg)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, PalmyTheme.Spacing.md)
-                .padding(.bottom, PalmyTheme.Spacing.sm)
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Remind me")
+                    .font(PalmyFont.headline)
+                    .foregroundStyle(PalmyTheme.fg)
+                Text("Palmy will nudge you then.")
+                    .font(PalmyFont.footnote)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, PalmyTheme.Spacing.md)
+            .padding(.bottom, PalmyTheme.Spacing.md)
+
+            VStack(spacing: PalmyTheme.Spacing.sm) {
                 if let tonight = RemindMePicks.tonight(now: now(), calendar: calendar) {
-                    pickRow("Tonight", time: tonight) {
+                    pickCard("Tonight", systemImage: "moon.stars",
+                             time: tonight.formatted(.dateTime.hour().minute())) {
                         choose(tonight)
                     }
                 }
-                pickRow("Tomorrow morning",
-                        time: RemindMePicks.tomorrowMorning(now: now(), calendar: calendar)) {
-                    choose(RemindMePicks.tomorrowMorning(now: now(), calendar: calendar))
+                let tomorrow = RemindMePicks.tomorrowMorning(now: now(), calendar: calendar)
+                pickCard("Tomorrow morning", systemImage: "sun.horizon",
+                         time: tomorrow.formatted(.dateTime.hour().minute())) {
+                    choose(tomorrow)
                 }
-                pickRow("Next week",
-                        time: RemindMePicks.nextWeek(now: now(), calendar: calendar),
-                        weekday: true) {
-                    choose(RemindMePicks.nextWeek(now: now(), calendar: calendar))
+                let next = RemindMePicks.nextWeek(now: now(), calendar: calendar)
+                pickCard("Next week", systemImage: "calendar",
+                         time: next.formatted(.dateTime.weekday(.abbreviated).hour().minute())) {
+                    choose(next)
                 }
-                Button {
+                pickCard("Custom date & time", systemImage: "clock",
+                         time: nil, expanded: custom) {
                     withAnimation(PalmyTheme.spring) { custom.toggle() }
                     detent = .large
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("Pick date & time")
-                            .font(PalmyFont.body.weight(.semibold))
-                            .foregroundStyle(PalmyTheme.fg)
-                        Spacer()
-                        PalmyIcon(.calendar, size: 16)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("Pick date and time")
             }
-            .padding(.horizontal, 14)
-            .background(PalmyTheme.surfaceRaised,
-                        in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
-                .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+
             if custom {
                 DatePicker("Remind at", selection: $date, in: now()...,
                            displayedComponents: [.date, .hourAndMinute])
@@ -116,18 +109,14 @@ struct RemindMeSheet: View {
                     .tint(PalmyTheme.accent)
                     .labelsHidden()
                     .padding(.top, PalmyTheme.Spacing.sm)
-                Button {
-                    choose(date)
-                } label: {
-                    Text("Save")
-                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 17))
-                        .foregroundStyle(PalmyTheme.onAccent)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(PalmyTheme.accent,
-                                    in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                Button { choose(date) } label: {
+                    Text("Remind me \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))")
                 }
+                .buttonStyle(MeetingPrimaryButtonStyle())
                 .padding(.top, PalmyTheme.Spacing.sm)
                 .disabled(date <= now())
+                .opacity(date <= now() ? 0.45 : 1)
                 .accessibilityIdentifier("remindMeSave")
             }
             Spacer(minLength: 0)
@@ -158,28 +147,41 @@ struct RemindMeSheet: View {
         dismiss()
     }
 
-    private func pickRow(_ label: LocalizedStringKey, time: Date,
-                         weekday: Bool = false,
-                         action: @escaping () -> Void) -> some View {
+    /// Quick-pick row: icon tile + label + time, one tap schedules.
+    private func pickCard(_ label: LocalizedStringKey, systemImage: String,
+                          time: String?, expanded: Bool = false,
+                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10).fill(PalmyTheme.accentSoft)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(PalmyTheme.accent)
+                }
+                .frame(width: 36, height: 36)
                 Text(label)
                     .font(PalmyFont.body.weight(.semibold))
                     .foregroundStyle(PalmyTheme.fg)
                 Spacer()
-                Text(weekday
-                     ? time.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-                     : time.formatted(.dateTime.hour().minute()))
-                    .font(PalmyFont.body)
+                if let time {
+                    Text(time)
+                        .font(PalmyFont.body)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                }
+                Image(systemName: expanded ? "chevron.up" : "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(PalmyTheme.fgMuted)
-                    .tabular()
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 12)
+            .frame(minHeight: 56)
+            .background(PalmyTheme.surface,
+                        in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+                .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(PalmyTheme.border).frame(height: 0.5)
-        }
     }
 }

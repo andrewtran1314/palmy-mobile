@@ -29,12 +29,13 @@ final class SpeechTranscriber {
     var tokenFetcher: ([String]) async -> ProxyExtractionProvider.SttCredential? = { _ in nil }
     var canStream: () -> Bool = { false }
     /// Preferred realtime providers for the cloud fallback path, in order.
-    var streamProviders: [String] = ["deepgram", "soniox"]
+    /// Soniox first — strict language hints can't flip into an unrelated
+    /// language the way Deepgram's bias-only hints can (same reason the
+    /// meeting stream prefers it).
+    var streamProviders: [String] = ["soniox", "deepgram"]
     var polishOperation: LiveSpeechPolisher.Operation?
 
     @ObservationIgnored private var engine: (any TranscriptionEngine)?
-    @ObservationIgnored private var finishingWhisper: WhisperSpeechEngine?
-    @ObservationIgnored private var realtimeToken: Task<Void, Never>?
     @ObservationIgnored private var mirrorTimer: Timer?
     @ObservationIgnored private var engineStartedAt = Date()
     /// Finalized text from earlier engines in this take (after a mid-take
@@ -45,7 +46,9 @@ final class SpeechTranscriber {
     @ObservationIgnored private var takeID = UUID()
     @ObservationIgnored private var finalSpeech = FinalSpeechText()
     @ObservationIgnored private let polisher = LiveSpeechPolisher()
-    @ObservationIgnored private let localEngine: () -> (any TranscriptionEngine)?
+
+    /// Test hook: adopt this engine instead of fetching a cloud credential.
+    var engineOverride: (any TranscriptionEngine)?
 
     /// DEBUG: stream a canned transcript when `-PalmyFakeTranscript <text>` is set.
     private var fakeWords: [String]?
@@ -53,12 +56,8 @@ final class SpeechTranscriber {
     private var fakeTimer: Timer?
     private var startedAt: Date?
 
-    init(locale: Locale = Locale(identifier: "vi-VN"),
-         localEngine: @escaping () -> (any TranscriptionEngine)? = {
-             WhisperDecoder.modelURL == nil ? nil : WhisperSpeechEngine()
-         }) {
+    init(locale: Locale = Locale(identifier: "vi-VN")) {
         self.locale = locale
-        self.localEngine = localEngine
         #if DEBUG
         if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyFakeTranscript"),
            ProcessInfo.processInfo.arguments.indices.contains(idx + 1) {
@@ -80,10 +79,6 @@ final class SpeechTranscriber {
 
     @MainActor
     func start() {
-        realtimeToken?.cancel()
-        realtimeToken = nil
-        finishingWhisper?.stop()
-        finishingWhisper = nil
         polisher.cancel()
         finalSpeech = FinalSpeechText()
         speechPause = SpeechPause()
@@ -104,19 +99,11 @@ final class SpeechTranscriber {
             streamFake(fakeWords)
             return
         }
-        if let local = localEngine() {
-            adopt(local)
-            if let whisper = local as? WhisperSpeechEngine, canStream() {
-                realtimeToken = Task { @MainActor [weak self, weak whisper] in
-                    guard let credential = await self?.tokenFetcher(["deepgram"]),
-                          !Task.isCancelled, let self, let whisper, self.engine === whisper,
-                          self.canStream(), case .deepgram(let token) = credential else { return }
-                    whisper.connectRealtime(accessToken: token)
-                }
-            }
-        } else {
-            startFallback(providers: streamProviders)
+        if let override = engineOverride {
+            adopt(override)
+            return
         }
+        startFallback(providers: streamProviders)
     }
 
     private func startFallback(providers: [String]) {
@@ -167,14 +154,11 @@ final class SpeechTranscriber {
         settleBufferedText()
         textPrefix = saved.isEmpty ? "" : saved + " "
         failed.onEvent = nil
-        realtimeToken?.cancel()
-        realtimeToken = nil
         failed.stop()
         pendingCloudSeconds += failed.cloudAudioSeconds
         engine = nil
         let quickFail = Date().timeIntervalSince(engineStartedAt) < 3
-        if failed is WhisperSpeechEngine { startFallback(providers: streamProviders) }
-        else if quickFail {
+        if quickFail {
             let dead = failed is DeepgramEngine ? "deepgram"
                 : failed is SonioxEngine ? "soniox" : ""
             startFallback(providers: streamProviders.filter { $0 != dead })
@@ -216,8 +200,8 @@ final class SpeechTranscriber {
         mirrorTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self, let engine = self.engine else { return }
             self.mirrorText(from: engine)
-            if let whisper = engine as? WhisperSpeechEngine {
-                if whisper.hasSpeech { self.hasCapturedSpeech = true }
+            if !self.bufferedFinal.isEmpty || !self.unfinalText.isEmpty {
+                self.hasCapturedSpeech = true
             }
             if self.speechPause.consumeIfQuiet(at: ProcessInfo.processInfo.systemUptime) {
                 if let apple = engine as? AppleSpeechEngine, !self.unfinalText.isEmpty {
@@ -304,9 +288,6 @@ final class SpeechTranscriber {
     }
 
     func stop(allowPolishCompletion: Bool = false) {
-        if allowPolishCompletion, finishingWhisper != nil { return }
-        realtimeToken?.cancel()
-        realtimeToken = nil
         if let startedAt { recordedSeconds = Date().timeIntervalSince(startedAt) }
         isRunning = false
         startedAt = nil
@@ -314,19 +295,6 @@ final class SpeechTranscriber {
         mirrorTimer?.invalidate(); mirrorTimer = nil
         if let engine {
             engine.onEvent = nil
-            if let whisper = engine as? WhisperSpeechEngine, allowPolishCompletion {
-                whisper.endInput()
-                pendingCloudSeconds += whisper.cloudAudioSeconds
-                finishingWhisper = whisper
-                bufferedFinal = textPrefix + whisper.finalText
-                unfinalText = whisper.unfinalText
-                updatePresentation()
-                reportCloudUsage()
-                self.engine = nil
-                level = 0
-                levels = Array(repeating: 0, count: 24)
-                return
-            }
             engine.stop()
             pendingCloudSeconds += engine.cloudAudioSeconds
             let committed = TranscriptStitcher.append(existing: engine.finalText, segment: engine.unfinalText)
@@ -338,8 +306,6 @@ final class SpeechTranscriber {
         settleBufferedText(submit: allowPolishCompletion)
         reportCloudUsage()
         if !allowPolishCompletion {
-            finishingWhisper?.stop()
-            finishingWhisper = nil
             MainActor.assumeIsolated { polisher.cancel() }
             finalSpeech.settleAll()
             updatePresentation()
@@ -360,23 +326,8 @@ final class SpeechTranscriber {
     }
 
     @MainActor
-    func finishRecognition() async {
-        guard let whisper = finishingWhisper else { return }
-        await whisper.finish()
-        guard finishingWhisper === whisper, !Task.isCancelled else { return }
-        finishingWhisper = nil
-        bufferedFinal = (textPrefix + TranscriptStitcher.append(existing: whisper.finalText,
-                                                               segment: whisper.unfinalText))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        unfinalText = ""
-        textPrefix = ""
-        settleBufferedText()
-    }
-
-    @MainActor
     func finishPolishing(grace: Duration = .milliseconds(650)) async {
         let id = takeID
-        await finishRecognition()
         await polisher.finish(grace: grace)
         guard takeID == id, !Task.isCancelled else { return }
         finalSpeech.settleAll()

@@ -66,6 +66,11 @@ public struct CaptureService: Sendable {
         // Item is written before OCR so it exists even offline.
         try repo.insert(item, attachments: [])
 
+        // EXIF GPS survives only when the sender kept it (share sheet
+        // "Include Location") — presence implies consent, so always save it.
+        let photoLocations = images.enumerated().compactMap { index, data in
+            PhotoLocation(imageData: data).map { (index, $0) }
+        }
         var attachments: [Attachment] = []
         var texts: [String] = []
         for (index, data) in images.enumerated() {
@@ -75,6 +80,13 @@ public struct CaptureService: Sendable {
             attachments.append(try storeImage(data, itemId: item.id, pageIndex: index))
         }
         try saveAttachments(attachments)
+        let itemId = item.id
+        if !photoLocations.isEmpty {
+            try repo.insertPhotoLocations(itemId: itemId, photoLocations.map { index, location in
+                field(itemId: itemId, key: "\(PhotoLocation.fieldPrefix)\(index)", value: location.storageValue)
+            })
+            Task(priority: .utility) { await resolvePhotoAddresses(itemId: itemId) }
+        }
         return try await finish(item: &item, rawText: texts.joined(separator: "\n"), isPlainNote: false)
     }
 

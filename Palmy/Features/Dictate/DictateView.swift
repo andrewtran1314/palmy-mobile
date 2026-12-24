@@ -60,8 +60,6 @@ final class DictateViewModel {
         transcriber.stop(allowPolishCompletion: true)
         formatting = true
         formatTask = Task { @MainActor in
-            await transcriber.finishRecognition()
-            guard !Task.isCancelled else { return }
             let raw = transcriber.rawTranscript
             var formatted: String?
             if style == .asSpoken, !transcriber.isFake {

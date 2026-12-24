@@ -35,6 +35,23 @@ struct SettingsView: View {
     @State private var reminderTime = Calendar.current.date(
         bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var notifDenied = false
+    @State private var showLanguage = false
+    @State private var languageRestartHint = false
+
+    private func pickLanguage(_ code: String) {
+        guard code != AppPrefs.appLanguage else { return }
+        AppPrefs.appLanguage = code
+        languageRestartHint = true
+    }
+
+    /// Trailing label for the Language row: override if set, else device.
+    private var languageLabel: String {
+        let override = AppPrefs.appLanguage
+        let code = override == "system"
+            ? (Bundle.main.preferredLocalizations.first ?? "en")
+            : override
+        return Locale.current.localizedString(forLanguageCode: code) ?? code
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,7 +68,6 @@ struct SettingsView: View {
             }
             List {
                 generalSection
-                offlineSpeechSection
                 notificationsSection
                 notetakerSection
                 privacySection
@@ -139,14 +155,26 @@ struct SettingsView: View {
     private var generalSection: some View {
         Section {
             row(String(localized: "Language"),
-                subtitle: String(localized: "English, Tiếng Việt"),
-                value: Locale.current.localizedString(
-                    forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en"),
+                subtitle: String(localized: "Interface language — no system change needed"),
+                value: languageLabel,
                 chevron: true) {
-                UIApplication.shared.open(
-                    URL(string: UIApplication.openSettingsURLString)!)
+                showLanguage = true
             }
             .accessibilityIdentifier("settingsLanguage")
+            .confirmationDialog(String(localized: "Language"),
+                                isPresented: $showLanguage,
+                                titleVisibility: .visible) {
+                Button("English") { pickLanguage("en") }
+                Button("Tiếng Việt") { pickLanguage("vi") }
+                Button(String(localized: "System")) { pickLanguage("system") }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            }
+            if languageRestartHint {
+                Text(String(localized: "Palmy switches to the new language the next time you open it."))
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.accent)
+                    .accessibilityIdentifier("settingsLanguageRestartHint")
+            }
 
             row(String(localized: "Dictation style"),
                 subtitle: String(localized: "Default for Dictate with Palmy"),
@@ -195,52 +223,6 @@ struct SettingsView: View {
     }
 
     // MARK: Notifications
-
-    private var offlineSpeechSection: some View {
-        let download = OfflineSpeechDownload.shared
-        return Section {
-            switch download.state {
-            case .notInstalled, .failed:
-                let failed = download.state == .failed
-                row(failed ? String(localized: "Retry download") : String(localized: "Download voice model"),
-                    subtitle: failed
-                        ? String(localized: "Download couldn’t finish. Check your connection and available storage.")
-                        : String(localized: "190 MB · English and Vietnamese"),
-                    chevron: true) {
-                    download.start { env.runDeferredTranscription() }
-                }
-                .accessibilityIdentifier("offlineSpeechDownload")
-            case .downloading(let fraction):
-                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.sm) {
-                    ProgressView(value: fraction) {
-                        Text(fraction == 1 ? "Checking model…" : "Downloading voice model…")
-                            .font(PalmyFont.body)
-                            .foregroundStyle(PalmyTheme.fg)
-                    } currentValueLabel: {
-                        Text(fraction, format: .percent.precision(.fractionLength(0)))
-                            .font(PalmyFont.footnote.monospacedDigit())
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                    }
-                    .tint(PalmyTheme.accent)
-                    Button("Cancel download") { download.cancel() }
-                        .font(PalmyFont.body.weight(.semibold))
-                        .foregroundStyle(PalmyTheme.fg)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        .buttonStyle(.plain)
-                }
-                .accessibilityIdentifier("offlineSpeechProgress")
-            case .installed:
-                row(String(localized: "Ready offline"),
-                    subtitle: String(localized: "Voice model downloaded"))
-                    .accessibilityIdentifier("offlineSpeechReady")
-            }
-        } header: {
-            Text("Offline speech")
-        } footer: {
-            Text("Transcribe on this iPhone without internet. The model stays installed when Palmy updates.")
-        }
-    }
 
     private var notificationsSection: some View {
         Section {

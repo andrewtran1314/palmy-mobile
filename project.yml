@@ -12,8 +12,6 @@ settings:
 packages:
   PalmyCore:
     path: Packages/PalmyCore
-  WhisperRuntime:
-    path: Packages/WhisperRuntime
   RevenueCat:
     url: https://github.com/RevenueCat/purchases-ios-spm.git
     exactVersion: 5.105.0
@@ -30,8 +28,6 @@ targets:
     dependencies:
       - package: PalmyCore
         product: PalmyCore
-      - package: WhisperRuntime
-        product: WhisperRuntime
       - package: RevenueCat
         product: RevenueCat
       - target: PalmyShare

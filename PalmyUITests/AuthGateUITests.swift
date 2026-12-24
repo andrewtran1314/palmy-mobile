@@ -52,9 +52,10 @@ final class AuthGateUITests: XCTestCase {
         return app
     }
 
-    func testSignInCoversHomeUntilStoreReadyAndOffersOfflineSpeechInSettings() {
+    func testSignInCoversHomeUntilStoreReadyAndSwitchesLanguageInSettings() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-palmy.appLanguage", "system",
                                "-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
                                "-PalmyForceAuthGate", "-PalmySignOut", "-PalmyStubSignIn", "-PalmyForceLight"]
         app.launch()
@@ -74,13 +75,31 @@ final class AuthGateUITests: XCTestCase {
         XCTAssertFalse(success.exists)
         home.tap()
         app.buttons["Settings"].tap()
-        let offline = app.buttons["offlineSpeechDownload"]
-        let ready = app.descendants(matching: .any)["offlineSpeechReady"].firstMatch
-        XCTAssertTrue(offline.waitForExistence(timeout: 5) || ready.exists)
-        let settingsShot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        settingsShot.name = "settings-offline-speech"
-        settingsShot.lifetime = .keepAlways
-        add(settingsShot)
+
+        // In-app language switch: pick Tiếng Việt — it applies on next
+        // launch (AppleLanguages + CFBundle cache can't flip at runtime).
+        let language = app.descendants(matching: .any)["settingsLanguage"].firstMatch
+        XCTAssertTrue(language.waitForExistence(timeout: 5))
+        language.tap()
+        let vietnamese = app.buttons["Tiếng Việt"].firstMatch
+        XCTAssertTrue(vietnamese.waitForExistence(timeout: 5))
+        vietnamese.tap()
+        let hint = app.staticTexts["Palmy switches to the new language the next time you open it."]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        let postPick = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        postPick.name = "language-post-pick"
+        postPick.lifetime = .keepAlways
+        add(postPick)
+        app.terminate()
+
+        // Relaunch → Vietnamese everywhere. No -AppleLanguages arg this
+        // time: the stored `palmy.appLanguage` override must win.
+        app.launchArguments = ["-PalmyNoOnboarding", "-PalmyTempStore", "-PalmyNoPasteChip",
+                               "-PalmyStubSignIn", "-PalmyForceLight"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Hỏi Palmy hoặc tìm kiếm…"]
+            .waitForExistence(timeout: 20),
+                      "language override must apply on next launch")
     }
 
     func testEmailCodeFlowInLightAndDark() {

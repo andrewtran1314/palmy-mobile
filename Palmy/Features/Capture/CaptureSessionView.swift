@@ -726,7 +726,6 @@ struct CaptureSessionView: View {
         guard vm?.listening == true, settlingSpeech == nil else { return }
         liveTranscriber.stop(allowPolishCompletion: true)
         settlingSpeech = Task { @MainActor in
-            await liveTranscriber.finishRecognition()
             guard !Task.isCancelled else { return }
             if forTyping {
                 finishListening()

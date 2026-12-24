@@ -236,7 +236,6 @@ struct ReminderComposerView: View {
         transcriber.stop(allowPolishCompletion: true)
         voiceTask = Task { @MainActor in
             defer { finishing = false; voiceTask = nil }
-            await transcriber.finishRecognition()
             guard !Task.isCancelled else { return }
             let spoken = SpeechPresentation.clean(transcriber.rawTranscript)
             guard !spoken.isEmpty else { noSpeech = true; return }

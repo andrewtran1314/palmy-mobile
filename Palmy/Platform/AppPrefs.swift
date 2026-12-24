@@ -4,7 +4,34 @@ import PalmyCore
 /// UserDefaults keys shared between Settings and the features that read
 /// them (capture session, reminder picks, subscription defaults).
 enum AppPrefs {
-    static var interfaceLanguage: String { Bundle.main.preferredLocalizations.first ?? "en" }
+    static var interfaceLanguage: String {
+        appLanguage == "system"
+            ? (Bundle.main.preferredLocalizations.first ?? "en")
+            : appLanguage
+    }
+
+    /// In-app language override: "system" | "en" | "vi". Writes
+    /// `AppleLanguages` — SwiftUI resolves LocalizedStringKeys through
+    /// CFBundle's cached path, so the new language only applies on the
+    /// next launch (`applyAppLanguage` runs first thing in `init`).
+    static let appLanguageKey = "palmy.appLanguage"
+    static var appLanguage: String {
+        get { UserDefaults.standard.string(forKey: appLanguageKey) ?? "system" }
+        set {
+            UserDefaults.standard.set(newValue, forKey: appLanguageKey)
+            applyAppLanguage()
+        }
+    }
+
+    /// Call at launch before any localized lookup.
+    static func applyAppLanguage() {
+        let lang = appLanguage
+        if lang == "system" {
+            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        } else {
+            UserDefaults.standard.set([lang], forKey: "AppleLanguages")
+        }
+    }
 
     static var meetingSpeechLanguage: MeetingSpeechLanguage {
         get {
