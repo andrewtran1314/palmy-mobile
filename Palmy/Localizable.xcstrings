@@ -5995,6 +5995,16 @@
         }
       }
     },
+    "Reminded" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã nhắc"
+          }
+        }
+      }
+    },
     "Remind me to…" : {
       "extractionState" : "stale",
       "localizations" : {

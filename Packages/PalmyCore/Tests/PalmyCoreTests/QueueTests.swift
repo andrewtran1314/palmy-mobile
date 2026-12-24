@@ -155,7 +155,7 @@ final class QueueTests: XCTestCase {
         let saved = try await repo.item(id: item.id)
         XCTAssertEqual(saved?.kind, .note)
         XCTAssertEqual(saved?.status, .ready)
-        XCTAssertEqual(saved?.title, "Ghe quay 214")
+        XCTAssertEqual(saved?.title, "Bill")
         XCTAssertEqual(saved?.rawText, text)
         XCTAssertEqual(saved?.summary, "")
         let fields = try await repo.fields(itemId: item.id)

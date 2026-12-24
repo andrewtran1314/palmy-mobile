@@ -36,6 +36,9 @@ struct MeetingDetailView: View {
     @State private var gapPromptShown = false
     @State private var retranscribing = false
     @State private var retranscriptionFailed = false
+    /// Action-item titles that already have a reminder — the button
+    /// flips to a check state instead of creating duplicates.
+    @State private var remindedActions: Set<String> = []
     @State private var observedFields: [ExtractedField] = []
     @State private var transcriptSearch = ""
     @State private var style = "default"
@@ -1104,13 +1107,20 @@ struct MeetingDetailView: View {
                         }
                     }
                     Spacer()
+                    let reminded = remindedActions.contains(a.title)
                     Button { remindMe(a) } label: {
-                        Text("Remind me")
-                            .font(PalmyFont.footnote.weight(.semibold))
-                            .foregroundStyle(PalmyTheme.fg)
-                            .frame(minWidth: 44, minHeight: 44)
+                        if reminded {
+                            Label("Reminded", systemImage: "checkmark")
+                                .font(PalmyFont.footnote.weight(.semibold))
+                        } else {
+                            Text("Remind me")
+                                .font(PalmyFont.footnote.weight(.semibold))
+                        }
                     }
+                    .foregroundStyle(reminded ? PalmyTheme.fgMuted : PalmyTheme.fg)
+                    .frame(minWidth: 44, minHeight: 44)
                     .buttonStyle(.plain)
+                    .disabled(reminded)
                 }
             }
         }
@@ -1641,13 +1651,51 @@ struct MeetingDetailView: View {
     }
 
     private func remindMe(_ a: MeetingActionItem) {
-        guard let item else { return }
-        let r = a.reminder(itemId: item.id, deviceId: env.deviceId,
+        guard let item, !remindedActions.contains(a.title) else { return }
+        var r = a.reminder(itemId: item.id, deviceId: env.deviceId,
                            now: env.now(),
                            timeZoneId: TimeZone.current.identifier,
                            hour: AppPrefs.reminderMinutes / 60)
+        // A due time already past today would never fire — nudge it an
+        // hour out so the reminder actually lands.
+        if let fire = r.fireAt, fire <= env.now() {
+            r.fireAt = env.now().addingTimeInterval(3600)
+        }
         try? env.repo.saveReminder(r)
+        remindedActions.insert(a.title)
         Task { await env.rescheduleNotifications() }
+    }
+
+    /// On-device title fallback: while the clock-stamp default still
+    /// shows ("Meeting · 20:44"), Apple Intelligence drafts a real one.
+    /// Recorded as `meeting.editedTitle` with origin .ai so the cloud
+    /// extract's title or any manual rename still overrides it.
+    private func maybeOnDeviceTitle() {
+        guard let item, item.source == .meeting,
+              item.title.range(of: " · \\d{1,2}:\\d{2}$",
+                               options: .regularExpression) != nil,
+              !observedFields.contains(where: {
+                  $0.key == MeetingItem.editedTitleKey }) else { return }
+        if #available(iOS 26.0, *), OnDeviceLLM.isAvailable {
+            Task { @MainActor in
+                guard let title = try? await OnDeviceLLM.title(for: item.rawText),
+                      var fresh = try? env.repo.item(id: itemId),
+                      fresh.title.range(of: " · \\d{1,2}:\\d{2}$",
+                                        options: .regularExpression) != nil
+                else { return }
+                fresh.title = title
+                fresh.updatedAt = env.now()
+                guard (try? env.repo.update(fresh)) != nil else { return }
+                var fields = (try? env.repo.fields(itemId: itemId)) ?? []
+                fields.append(ExtractedField(
+                    id: UUID(), createdAt: env.now(), updatedAt: env.now(),
+                    deletedAt: nil, deviceId: env.deviceId, itemId: itemId,
+                    key: MeetingItem.editedTitleKey, value: title,
+                    valueType: .text, confidence: 1, origin: .ai))
+                try? env.repo.setFields(itemId: itemId, fields)
+                self.item = fresh
+            }
+        }
     }
 
     private func load() {
@@ -1663,6 +1711,12 @@ struct MeetingDetailView: View {
         summaryJob = try? env.db.queue.read { db in
             try AIJob.summaryJobs.filter(Column("itemId") == itemId).fetchOne(db)
         }
+        let titles = Set(summaryActions.map(\.title))
+        remindedActions = Set((try? env.db.queue.read { db in
+            try Reminder.filter(Column("itemId") == itemId
+                                && Column("deletedAt") == nil).fetchAll(db)
+        })?.map(\.title).filter { titles.contains($0) } ?? [])
+        maybeOnDeviceTitle()
         #if DEBUG
         // `-PalmySummaryStyle todo` forces a regen in that style so each
         // of the five styles can be screenshotted on the same meeting.

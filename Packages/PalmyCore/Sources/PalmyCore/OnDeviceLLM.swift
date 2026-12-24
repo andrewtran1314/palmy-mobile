@@ -20,6 +20,18 @@ public enum OnDeviceLLM {
         return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Short title for a note or meeting transcript, in the content's own
+    /// language. nil when the input is empty or the model returns junk.
+    public static func title(for text: String) async throws -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let out = try await respond(
+            instructions: "Give this content a short title (under 60 characters) in its own language. Return only the title — no quotes, no trailing period, no commentary.",
+            to: String(trimmed.prefix(4_000)))
+        let title = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : String(title.prefix(80))
+    }
+
     /// Degraded meeting summary: chunked condense + one reduce pass.
     /// Returns nil when the transcript is empty.
     public static func meetingSummary(transcript: String) async throws -> String? {

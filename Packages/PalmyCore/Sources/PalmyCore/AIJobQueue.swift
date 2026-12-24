@@ -271,9 +271,23 @@ public actor AIJobQueue {
             item.kind = isNote ? .note : result.kind
             if !userEdited {
                 if isNote {
-                    item.title = NoteFormatter.noteTitle(from: item.rawText)
+                    item.title = result.title.isEmpty
+                        ? NoteFormatter.noteTitle(from: item.rawText) : result.title
                 } else if item.source != .meeting {
                     item.title = result.title
+                } else {
+                    // Meetings keep the "Meeting · 20:44" clock default until
+                    // the AI title lands — a name typed at setup or a manual
+                    // rename (meeting.editedTitle, origin .user) always wins.
+                    let named = prior.contains {
+                        $0.key == MeetingItem.editedTitleKey && $0.origin == .user
+                    }
+                    let auto = item.title.isEmpty
+                        || item.title.range(of: " · \\d{1,2}:\\d{2}$",
+                                            options: .regularExpression) != nil
+                        || prior.contains { $0.key == MeetingItem.editedTitleKey
+                            && $0.origin == .ai }
+                    if !named, auto, !result.title.isEmpty { item.title = result.title }
                 }
                 item.summary = isNote ? "" : result.summary
             }
