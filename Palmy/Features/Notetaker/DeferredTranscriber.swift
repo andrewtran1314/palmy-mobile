@@ -61,9 +61,43 @@ actor DeferredTranscriber {
             runRequested = false
             for item in await pendingItems() {
                 if Task.isCancelled { return }
-                await process(item)
+                // Per-item watchdog: a wedged network/db await must not
+                // starve the rest of the queue forever. The work task is
+                // cancelled on timeout and the queue moves on — per-file
+                // progress is incremental (files deleted as done), so a
+                // retried item resumes where it stopped.
+                let flag = CompletionFlag()
+                let work = Task { [self] in
+                    await process(item)
+                    flag.finish()
+                }
+                for _ in 0..<600 where !flag.isDone {
+                    if Task.isCancelled { work.cancel(); return }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                if flag.isDone {
+                    work.cancel() // no-op, already finished
+                } else {
+                    work.cancel()
+                    await registerFailure(item.id, error: WatchdogTimeout())
+                }
             }
         } while runRequested
+    }
+
+    /// Marks an item whose processing ran past the watchdog — recorded in
+    /// the marker value so a stuck meeting is diagnosable from the DB.
+    private struct WatchdogTimeout: Error, CustomStringConvertible {
+        let description = "watchdogTimeout"
+    }
+
+    /// Lock-protected flag the watchdog polls — a `Task` can't be asked
+    /// "are you finished", so the work closure flips this instead.
+    private final class CompletionFlag: @unchecked Sendable {
+        private var done = false
+        private let lock = NSLock()
+        func finish() { lock.lock(); done = true; lock.unlock() }
+        var isDone: Bool { lock.lock(); defer { lock.unlock() }; return done }
     }
 
     /// Failures are counted in the marker's field value: once they run out
