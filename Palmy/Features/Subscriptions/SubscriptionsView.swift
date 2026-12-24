@@ -590,8 +590,11 @@ struct AddSubscriptionSheet: View {
                 if let a = draft.amount { amount = "\(a as NSDecimalNumber)" }
                 if let c = draft.currency { currency = c }
                 cycle = draft.cycle
+                let now = env.now()
                 nextRenewal = draft.nextRenewal
-                    ?? Calendar.current.date(byAdding: .month, value: 1, to: env.now()) ?? env.now()
+                    ?? SubscriptionLogic.advance(from: now, cycle: cycle,
+                                                 interval: 1,
+                                                 anchorDay: Calendar.current.component(.day, from: now))
                 trialEndsAt = draft.trialEndsAt
             } catch {
                 parseFailed = true

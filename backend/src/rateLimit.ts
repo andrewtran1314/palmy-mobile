@@ -13,6 +13,7 @@ export const LIMITS: Record<string, number> = {
   polish: 1_500,
 };
 
+
 export function utcDay(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
@@ -71,12 +72,12 @@ export class UsageCounterDO extends DurableObject<Env> {
 export const GLOBAL_DEVICE_KEY = "__global__";
 
 export const GLOBAL_LIMITS: Record<string, number> = {
-  extract: 300,
-  ocr: 300,
-  parse: 1000,
-  embed: 3000,
-  stt: 600,
-  polish: 15_000,
+  extract: 3_000,
+  ocr: 1_500,
+  parse: 5_000,
+  embed: 10_000,
+  stt: 3_000,
+  polish: 30_000,
 };
 
 export function globalLimit(bucket: string, env: Env): number {

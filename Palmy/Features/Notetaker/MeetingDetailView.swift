@@ -79,6 +79,18 @@ struct MeetingDetailView: View {
     private var summaryQuotaPaused: Bool { summaryJob?.isAIQuotaPaused == true }
     private var jobFailed: Bool { summaryJob?.state == .failed }
 
+    /// The extract job is parked on a rate-limit/quota retry far in the
+    /// future — the item still shows its transcript, but spinning a
+    /// "Polishing…" skeleton for hours reads as stuck.
+    private var summaryDelayed: Bool {
+        guard let job = summaryJob, job.state == .queued,
+              styled == nil, summaryLines.isEmpty, !summaryQuotaPaused,
+              let err = job.lastError,
+              err.hasPrefix("rateLimited") || err.hasPrefix("quotaExceeded")
+        else { return false }
+        return job.nextAttemptAt > env.now().addingTimeInterval(60)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -323,7 +335,7 @@ struct MeetingDetailView: View {
     private var showsSummarySkeleton: Bool {
         guard styled == nil, !transcriptionPending, !retranscribing,
               item?.status != .failed, !jobFailed,
-              !summaryQuotaPaused else { return false }
+              !summaryQuotaPaused, !summaryDelayed else { return false }
         let pending = item?.status == .captured || item?.status == .processing
         return (!generating && pending && summaryLines.isEmpty && !(item?.rawText.isEmpty ?? true))
     }
@@ -1406,6 +1418,9 @@ struct MeetingDetailView: View {
         }
         if item?.status == .failed || jobFailed {
             return (String(localized: "Couldn't summarize"), false, true)
+        }
+        if summaryDelayed {
+            return (String(localized: "Palmy will read this later"), false, false)
         }
         if showsSummarySkeleton {
             return (String(localized: "Polishing your summary…"), true, false)

@@ -171,23 +171,27 @@ export function createHandler(deps: HandlerDeps) {
 
       const now = deps.now();
       const day = utcDay(now);
-      const globalUsed = await deps.counter.increment(GLOBAL_DEVICE_KEY, bucket, day);
-      if (globalUsed > globalLimit(bucket, deps.env)) {
-        return Response.json(
-          { error: "rate_limited_global" },
-          { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
-        );
-      }
-      const used = await deps.counter.increment(auth.deviceKey, bucket, day);
-      if (used > LIMITS[bucket]) {
-        return Response.json(
-          { error: "rate_limited" },
-          { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
-        );
-      }
-
-      // Weekly plan quota: the increment is the check, before any model call.
+      // Resolve the plan BEFORE the daily buckets: Pro has no daily cap —
+      // the weekly quota (20k AI/wk) is its only ceiling. Daily buckets
+      // (per-device + global) only brake free/anonymous traffic.
       const gate: UsageGate | null = deps.env.DB ? await usageGate(request, deps.env, deps.now) : null;
+      const isPro = gate?.plan.tier === "pro";
+      if (!isPro) {
+        const globalUsed = await deps.counter.increment(GLOBAL_DEVICE_KEY, bucket, day);
+        if (globalUsed > globalLimit(bucket, deps.env)) {
+          return Response.json(
+            { error: "rate_limited_global" },
+            { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
+          );
+        }
+        const used = await deps.counter.increment(auth.deviceKey, bucket, day);
+        if (used > LIMITS[bucket]) {
+          return Response.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "Retry-After": String(retryAfterSeconds(now)) } }
+          );
+        }
+      }
       // Anonymous subjects also cap per client IP — device tokens are free
       // to mint, so the daily per-IP ceiling is the real farming brake.
       if (bucket === "polish" ? !gate?.subject.userId : gate && !gate.subject.userId) {

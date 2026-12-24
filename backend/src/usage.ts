@@ -7,7 +7,7 @@ export const PLAN_LIMITS = {
   // pro: "unlimited" marketed, backed by a high fair-use cap ≈ 30 h/week of
   // recorded audio — unreachable for real users, bounds deliberate burn to
   // roughly the subscription price itself (~$15/mo at Soniox rt pricing).
-  pro: { ai: 10000, voiceWords: 500000, voiceSeconds: 108000 },
+  pro: { ai: 20000, voiceWords: 500000, voiceSeconds: 108000 },
 } as const;
 
 /// Not-signed-in subjects get a small weekly AI allowance — device tokens
