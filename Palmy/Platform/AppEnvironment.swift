@@ -883,7 +883,8 @@ public final class AppEnvironment {
     public func scheduleTranscriptionTaskIfPending() {
         let pending = (try? db.queue.read { d in
             try ExtractedField
-                .filter(Column("key") == MeetingItem.transcriptionPendingKey
+                .filter((Column("key") == MeetingItem.transcriptionPendingKey
+                         || Column("key") == MeetingItem.transcriptionGapfillKey)
                         && Column("deletedAt") == nil && Column("deviceId") == deviceId)
                 .fetchCount(d)
         }) ?? 0

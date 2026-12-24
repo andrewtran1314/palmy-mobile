@@ -73,6 +73,34 @@ public enum MeetingTranscript {
                               with new: [MeetingSegment]) -> [MeetingSegment] {
         (segments(from: rawText) + new).sorted { $0.seconds < $1.seconds }
     }
+
+    /// Fraction of `range` covered by transcript segments — only `seconds`
+    /// is stored, so each line's duration is inferred from its word count
+    /// (~160 wpm speech). ≥0.85 means the live stream already covered the
+    /// span and a deferred pass is gap-fill rather than real transcription.
+    public static func coverage(of rawText: String, in range: Range<Int>) -> Double {
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        let covered = coverageIntervals(
+            segments(from: rawText)
+                .filter { $0.seconds >= range.lowerBound && $0.seconds < range.upperBound })
+            .reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
+        return Double(covered) / Double(span)
+    }
+
+    /// Estimated [start, end) coverage per segment.
+    public static func coverageIntervals(_ segments: [MeetingSegment]) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        for s in segments.sorted(by: { $0.seconds < $1.seconds }) {
+            let words = s.text.split { $0 == " " || $0 == "\n" }.count
+            let dur = min(90, max(2, Int((Double(words) / 2.7).rounded(.up))))
+            let iv = s.seconds..<(s.seconds + dur)
+            if let last = out.last, last.upperBound >= iv.lowerBound {
+                out[out.count - 1] = last.lowerBound..<max(last.upperBound, iv.upperBound)
+            } else { out.append(iv) }
+        }
+        return out
+    }
 }
 
 /// One word/piece of a live transcription with its audio timing — mirrors
@@ -407,6 +435,10 @@ public enum MeetingItem {
     /// "1" while untranscribed segment files still wait in pending-audio —
     /// blocks the no-speech settle, the orphan requeue and extract jobs.
     public static let transcriptionPendingKey = "transcription.pending"
+    /// Same work as `transcription.pending` but non-blocking: the live
+    /// transcript already covered the take (≥85%), so the summary may run
+    /// immediately while the DeferredTranscriber backfills the tail gap.
+    public static let transcriptionGapfillKey = "transcription.gapfill"
 
     public static func hasTranscriptionPending(_ fields: [ExtractedField]) -> Bool {
         // Marker presence = pending. Values are "<attempts>:<reason>" now

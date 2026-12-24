@@ -33,11 +33,17 @@ actor DeferredTranscriber {
         self.polishLine = polishLine
     }
 
-    /// Items still carrying the pending marker. Skips deleted rows.
+    /// Marker keys the transcriber owns — `pending` blocks the summary,
+    /// `gapfill` is tail-fill behind an already-generated summary.
+    private static let markerKeys = [MeetingItem.transcriptionPendingKey,
+                                     MeetingItem.transcriptionGapfillKey]
+
+    /// Items still carrying a pending/gapfill marker. Skips deleted rows.
     func pendingItems() async -> [Item] {
         (try? await db.queue.read { [deviceId] d in
             let ids = Set(try ExtractedField
-                .filter(Column("key") == MeetingItem.transcriptionPendingKey
+                .filter((Column("key") == MeetingItem.transcriptionPendingKey
+                         || Column("key") == MeetingItem.transcriptionGapfillKey)
                         && Column("deletedAt") == nil && Column("deviceId") == deviceId)
                 .fetchAll(d)
                 .map(\.itemId))
@@ -61,6 +67,9 @@ actor DeferredTranscriber {
             runRequested = false
             for item in await pendingItems() {
                 if Task.isCancelled { return }
+                // A save during the run re-queues — break early so the
+                // newest-first ordering applies to the fresh snapshot.
+                if runRequested { break }
                 // Per-item watchdog: a wedged network/db await must not
                 // starve the rest of the queue forever. The work task is
                 // cancelled on timeout and the queue moves on — per-file
@@ -100,6 +109,22 @@ actor DeferredTranscriber {
         var isDone: Bool { lock.lock(); defer { lock.unlock() }; return done }
     }
 
+    /// Cheap observability: appends `@phase` to the marker value while a
+    /// pass runs, so a wedged item is diagnosable from the synced record.
+    private func markPhase(_ itemId: UUID, _ phase: String) async {
+        guard var fields = try? repo.fields(itemId: itemId),
+              var marker = fields.first(where: { Self.markerKeys.contains($0.key) })
+        else { return }
+        let head = marker.value.split(separator: ":").first ?? "1"
+        let rest = marker.value.split(separator: ":").dropFirst().first.map(String.init) ?? "auto"
+        let reason = rest.split(separator: "@").first.map(String.init) ?? rest
+        fields.removeAll { Self.markerKeys.contains($0.key) }
+        marker.value = "\(head):\(reason)@\(phase)"
+        marker.updatedAt = Date()
+        fields.append(marker)
+        _ = try? repo.setFields(itemId: itemId, fields)
+    }
+
     /// Failures are counted in the marker's field value: once they run out
     /// — or the failure is terminal (quota exhausted) — the marker is
     /// cleared and the summary still generates from whatever transcript
@@ -124,18 +149,19 @@ actor DeferredTranscriber {
     private func registerFailure(_ itemId: UUID, error: Error) async {
         let terminal = Self.isRateLimited(error)
         guard var fields = try? repo.fields(itemId: itemId) else { return }
-        let marker = fields.first { $0.key == MeetingItem.transcriptionPendingKey }
+        let marker = fields.first { Self.markerKeys.contains($0.key) }
         let attempts = marker
             .flatMap { Int($0.value.split(separator: ":").first ?? "1") } ?? 1
         // Keep the defer reason alongside the new error tag.
         let reason = marker?.value.split(separator: ":").dropFirst().first.map(String.init)
-        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
+        let markerKey = marker?.key ?? MeetingItem.transcriptionPendingKey
+        fields.removeAll { Self.markerKeys.contains($0.key) }
         if !terminal && attempts < Self.maxAttempts {
             let now = Date()
             fields.append(ExtractedField(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: deviceId, itemId: itemId,
-                key: MeetingItem.transcriptionPendingKey,
+                key: markerKey,
                 value: "\(attempts + 1):\(reason.map { "\($0)+" } ?? "")\(Self.errorTag(error))",
                 valueType: .text, confidence: 1, origin: .user))
             _ = try? repo.setFields(itemId: itemId, fields)
@@ -163,6 +189,7 @@ actor DeferredTranscriber {
     private func process(_ item: Item) async {
         let takes = MeetingAudioTake.all(for: item.id, in: store)
         for take in takes where take.state == .pending {
+            await markPhase(item.id, "take")
             do {
                 try await transcribe(itemId: item.id, takes: [take], automatic: true)
             } catch {
@@ -181,9 +208,11 @@ actor DeferredTranscriber {
         let apple = MeetingBatchTranscriber(locale: language.isEmpty
                                             ? .current : Locale(identifier: language))
         let whisper = WhisperDecoder()
+        if !files.isEmpty { await markPhase(item.id, "files") }
         for f in files {
             if Task.isCancelled || AccountStore.current != store { return }
-            var segments = try? await transcribe(f, language: language, whisper: whisper, preferLocal: true)
+            var segments = try? await transcribe(f, language: language, whisper: whisper,
+                                                 preferLocal: !canUseCloud())
             if segments == nil && !Task.isCancelled {
                 segments = await apple.transcribe(f)
             }
@@ -201,7 +230,7 @@ actor DeferredTranscriber {
             try? FileManager.default.removeItem(at: f.url)
         }
         guard !Task.isCancelled, var fields = try? repo.fields(itemId: item.id) else { return }
-        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
+        fields.removeAll { Self.markerKeys.contains($0.key) }
         guard (try? repo.setFields(itemId: item.id, fields)) != nil else { return }
         try? FileManager.default.removeItem(at: dir)
         try? await queue.enqueueExtract(itemId: item.id)
@@ -237,12 +266,14 @@ actor DeferredTranscriber {
             // Deferring cancelled the polish queue — give kept live lines
             // the same cleanup (fillers, punctuation) they'd have had.
             if automatic, let polish = polishLine {
+                await markPhase(itemId, "polish")
                 transcript = await polishLiveLines(take, rawText: transcript, polish: polish)
             }
             // Live already covered (almost) the whole take — re-transcribing
             // it would just spend quota to replace good text with worse.
             if automatic, liveCoverage(take, transcript: transcript) >= 0.85 { continue }
             var segments: [MeetingSegment] = []
+            await markPhase(itemId, "stt")
             for file in files {
                 try Task.checkCancellation()
                 guard try repo.item(id: itemId) != nil else { throw CancellationError() }
@@ -272,6 +303,7 @@ actor DeferredTranscriber {
                 : take.replacing(rawText: transcript, with: segments)
         }
         try Task.checkCancellation()
+        await markPhase(itemId, "merge")
         guard try repo.replaceMeetingTranscript(itemId: itemId, original: item.rawText,
                                                 transcript: transcript, now: Date()) else {
             throw ProviderError.invalidResponse
@@ -296,7 +328,7 @@ actor DeferredTranscriber {
     private func mergeKeepingLive(_ take: MeetingAudioTake, rawText: String,
                                   new: [MeetingSegment]) -> String {
         let existing = MeetingTranscript.segments(from: rawText)
-        let intervals = coverageIntervals(
+        let intervals = MeetingTranscript.coverageIntervals(
             existing.filter { $0.seconds >= take.start && $0.seconds < take.end })
         let fresh = new
             .filter { n in !intervals.contains { $0.contains(n.seconds) } }
@@ -364,27 +396,7 @@ actor DeferredTranscriber {
     /// Fraction of the take's [start, end) range covered by segments the
     /// live stream already wrote (by estimated word-count durations).
     private func liveCoverage(_ take: MeetingAudioTake, transcript: String) -> Double {
-        let span = take.end - take.start
-        guard span > 0 else { return 0 }
-        let ivs = coverageIntervals(MeetingTranscript.segments(from: transcript)
-            .filter { $0.seconds >= take.start && $0.seconds < take.end })
-        let covered = ivs.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
-        return Double(covered) / Double(span)
-    }
-
-    /// Estimated [start, end) coverage per segment — only `seconds` is
-    /// stored, so duration is inferred from word count (~160 wpm speech).
-    private func coverageIntervals(_ segments: [MeetingSegment]) -> [Range<Int>] {
-        var out: [Range<Int>] = []
-        for s in segments.sorted(by: { $0.seconds < $1.seconds }) {
-            let words = s.text.split { $0 == " " || $0 == "\n" }.count
-            let dur = min(90, max(2, Int((Double(words) / 2.7).rounded(.up))))
-            let iv = s.seconds..<(s.seconds + dur)
-            if let last = out.last, last.upperBound >= iv.lowerBound {
-                out[out.count - 1] = last.lowerBound..<max(last.upperBound, iv.upperBound)
-            } else { out.append(iv) }
-        }
-        return out
+        MeetingTranscript.coverage(of: transcript, in: take.start..<take.end)
     }
 
     private func transcribe(_ file: PendingAudioWriter.SegmentFile, language: String,

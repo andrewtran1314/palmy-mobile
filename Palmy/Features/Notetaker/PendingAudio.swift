@@ -318,8 +318,27 @@ final class MeetingBatchTranscriber {
         self.locale = locale
     }
 
+    /// Lock-protected one-shot for the recognition callback + timeout —
+    /// SFSpeech tasks occasionally never call back at all, and Task
+    /// cancellation alone can't unblock a checked continuation.
+    private final class RecognitionGate: @unchecked Sendable {
+        var done = false
+        var task: SFSpeechRecognitionTask?
+        let lock = NSLock()
+        func finish(_ body: () -> Void) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !done else { return }
+            done = true
+            body()
+        }
+    }
+
     /// One file → utterance segments with meeting-relative timestamps.
-    func transcribe(_ file: PendingAudioWriter.SegmentFile) async -> [MeetingSegment]? {
+    /// A hung recognition task resolves to nil after `timeout` so a single
+    /// bad file can't park the deferred queue until the item watchdog.
+    func transcribe(_ file: PendingAudioWriter.SegmentFile,
+                    timeout: TimeInterval = 90) async -> [MeetingSegment]? {
         if !onDeviceChecked {
             recognizer = SFSpeechRecognizer(locale: locale)
             onDevice = recognizer?.supportsOnDeviceRecognition ?? false
@@ -330,23 +349,27 @@ final class MeetingBatchTranscriber {
         req.shouldReportPartialResults = false
         req.addsPunctuation = true
         if onDevice { req.requiresOnDeviceRecognition = true }
+        let gate = RecognitionGate()
         let segments = await withCheckedContinuation { (cont: CheckedContinuation<[TimedWord]?, Never>) in
-            var done = false
-            var task: SFSpeechRecognitionTask?
-            task = recognizer.recognitionTask(with: req) { result, error in
-                guard !done else { return }
+            gate.task = recognizer.recognitionTask(with: req) { result, error in
                 if let result, result.isFinal {
-                    done = true
-                    cont.resume(returning: result.bestTranscription.segments.map {
-                        TimedWord(timestamp: $0.timestamp, duration: $0.duration,
-                                  text: $0.substring)
-                    })
+                    gate.finish {
+                        cont.resume(returning: result.bestTranscription.segments.map {
+                            TimedWord(timestamp: $0.timestamp, duration: $0.duration,
+                                      text: $0.substring)
+                        })
+                    }
                 } else if error != nil {
-                    done = true
+                    gate.finish { cont.resume(returning: nil) }
+                }
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                gate.finish {
+                    gate.task?.cancel()
                     cont.resume(returning: nil)
                 }
             }
-            _ = task
         }
         guard let segments else { return nil }
         return UtteranceSplitter.utterances(from: segments,

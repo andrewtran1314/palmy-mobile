@@ -249,21 +249,33 @@ final class MeetingSession {
         else { env?.reportVoiceUsage(words: 0, seconds: seconds) }
     }
 
-    /// Set or clear the hidden `transcription.pending` marker, preserving
-    /// the item's other fields (setFields replaces them wholesale).
+    /// Set or clear the hidden `transcription.pending`/`transcription.gapfill`
+    /// marker, preserving the item's other fields (setFields replaces them
+    /// wholesale). `gapfill` marks a well-covered take whose tail still
+    /// needs filling — it must not block the summary.
     static func setTranscriptionPending(env: AppEnvironment, itemId: UUID,
-                                        pending: Bool, reason: String = "recover") {
+                                        pending: Bool, reason: String = "recover",
+                                        gapfill: Bool = false) {
         var fields = (try? env.repo.fields(itemId: itemId)) ?? []
-        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
+        fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey
+            || $0.key == MeetingItem.transcriptionGapfillKey }
         if pending {
             let now = env.now()
             fields.append(ExtractedField(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: env.deviceId, itemId: itemId,
-                key: MeetingItem.transcriptionPendingKey, value: "1:\(reason)",
+                key: gapfill ? MeetingItem.transcriptionGapfillKey
+                             : MeetingItem.transcriptionPendingKey,
+                value: "1:\(reason)",
                 valueType: .text, confidence: 1, origin: .user))
         }
         try? env.repo.setFields(itemId: itemId, fields)
+    }
+
+    /// ≥85% transcript coverage means the deferred pass is tail-fill —
+    /// the summary shouldn't wait on it.
+    private static func summaryReadyCoverage(_ transcript: String, seconds: Int) -> Bool {
+        MeetingTranscript.coverage(of: transcript, in: 0..<max(1, seconds)) >= 0.85
     }
 
     /// Launch recovery: pending-audio dirs left by a killed recording are
@@ -293,7 +305,8 @@ final class MeetingSession {
         for meetingId in ids {
             // Marked items belong to the DeferredTranscriber.
             if ((try? env.repo.fields(itemId: meetingId)) ?? [])
-                .contains(where: { $0.key == MeetingItem.transcriptionPendingKey }) {
+                .contains(where: { $0.key == MeetingItem.transcriptionPendingKey
+                    || $0.key == MeetingItem.transcriptionGapfillKey }) {
                 continue
             }
             var segs: [MeetingSegment] = []
@@ -439,10 +452,13 @@ final class MeetingSession {
                                          with: newSegs))
             existing.updatedAt = now
             let wroteItem = (try? env.repo.update(existing)) != nil
+            let gapfillOnly = pendingAudio
+                && Self.summaryReadyCoverage(existing.rawText, seconds: rec.storedDuration)
             var fields = (try? env.repo.fields(itemId: existing.id)) ?? []
             fields.removeAll {
                 $0.key == "durationSeconds"
-                    || (pendingAudio && $0.key == MeetingItem.transcriptionPendingKey)
+                    || (pendingAudio && ($0.key == MeetingItem.transcriptionPendingKey
+                                         || $0.key == MeetingItem.transcriptionGapfillKey))
             }
             fields.append(ExtractedField(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
@@ -453,13 +469,15 @@ final class MeetingSession {
                 fields.append(ExtractedField(
                     id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                     deviceId: env.deviceId, itemId: existing.id,
-                    key: MeetingItem.transcriptionPendingKey,
+                    key: gapfillOnly ? MeetingItem.transcriptionGapfillKey
+                                     : MeetingItem.transcriptionPendingKey,
                     value: "1:\(rec.deferReason ?? "deferred")",
                     valueType: .text, confidence: 1, origin: .user))
             }
             if wroteItem, (try? env.repo.setFields(itemId: existing.id, fields)) != nil {
                 try? rec.finalizeAudio()
-                activity.finish(durationSeconds: rec.storedDuration, transcriptionPending: pendingAudio)
+                activity.finish(durationSeconds: rec.storedDuration,
+                                transcriptionPending: pendingAudio && !gapfillOnly)
             } else {
                 activity.cancel()
             }
@@ -467,7 +485,8 @@ final class MeetingSession {
                 if pendingAudio {
                     env.scheduleTranscriptionTaskIfPending()
                     env.runDeferredTranscription()
-                } else {
+                }
+                if !pendingAudio || gapfillOnly {
                     try? await env.queue.enqueueExtract(itemId: existing.id)
                     await env.queue.drain()
                 }
@@ -488,6 +507,8 @@ final class MeetingSession {
                         language: nil, status: .captured,
                         contentHash: nil, duplicateOf: nil)
         let wroteItem = (try? env.repo.insert(item, attachments: [])) != nil
+        let gapfillOnly = pendingAudio
+            && Self.summaryReadyCoverage(rec.transcript, seconds: rec.storedDuration)
         var fields = [ExtractedField(
             id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
             deviceId: env.deviceId, itemId: item.id,
@@ -501,13 +522,15 @@ final class MeetingSession {
             fields.append(ExtractedField(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: env.deviceId, itemId: item.id,
-                key: MeetingItem.transcriptionPendingKey,
+                key: gapfillOnly ? MeetingItem.transcriptionGapfillKey
+                                 : MeetingItem.transcriptionPendingKey,
                 value: "1:\(rec.deferReason ?? "deferred")",
                 valueType: .text, confidence: 1, origin: .user))
         }
         if wroteItem, (try? env.repo.setFields(itemId: item.id, fields)) != nil {
             try? rec.finalizeAudio()
-            activity.finish(durationSeconds: rec.storedDuration, transcriptionPending: pendingAudio)
+            activity.finish(durationSeconds: rec.storedDuration,
+                            transcriptionPending: pendingAudio && !gapfillOnly)
         } else {
             activity.cancel()
         }
@@ -515,7 +538,8 @@ final class MeetingSession {
             if pendingAudio {
                 env.scheduleTranscriptionTaskIfPending()
                 env.runDeferredTranscription()
-            } else {
+            }
+            if !pendingAudio || gapfillOnly {
                 try? await env.queue.enqueueExtract(itemId: item.id)
                 await env.queue.drain()
             }
