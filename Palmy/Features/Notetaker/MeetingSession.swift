@@ -272,10 +272,14 @@ final class MeetingSession {
         try? env.repo.setFields(itemId: itemId, fields)
     }
 
-    /// ≥85% transcript coverage means the deferred pass is tail-fill —
-    /// the summary shouldn't wait on it.
+    /// ≥85% coverage, or any transcript whose uncovered tail fits inside
+    /// the stream's stop-time lag (~6s), means the deferred pass is
+    /// tail-fill — the summary shouldn't wait on it.
     private static func summaryReadyCoverage(_ transcript: String, seconds: Int) -> Bool {
-        MeetingTranscript.coverage(of: transcript, in: 0..<max(1, seconds)) >= 0.85
+        let span = max(1, seconds)
+        guard !MeetingTranscript.segments(from: transcript).isEmpty else { return false }
+        return MeetingTranscript.coverage(of: transcript, in: 0..<span) >= 0.85
+            || MeetingTranscript.uncoveredTail(of: transcript, end: span) <= 6
     }
 
     /// Launch recovery: pending-audio dirs left by a killed recording are

@@ -171,6 +171,13 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertEqual(back[1].text, "tagged")
     }
 
+    func testUncoveredTail() {
+        // 9-word line at t=0 → est. 4s of coverage → 2s tail on a 6s take.
+        XCTAssertEqual(MeetingTranscript.uncoveredTail(
+            of: "[0:00] Hello, my name is Quang. Do you know me?", end: 6), 2)
+        XCTAssertEqual(MeetingTranscript.uncoveredTail(of: "", end: 6), 6)
+    }
+
     func testMeetingSpeechLanguageSonioxHintsRestrictToUserLanguages() {
         XCTAssertEqual(MeetingSpeechLanguage.automatic.sonioxLanguageHints, ["vi", "en"])
         XCTAssertEqual(MeetingSpeechLanguage.vietnamese.sonioxLanguageHints, ["vi"])

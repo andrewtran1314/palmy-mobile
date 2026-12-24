@@ -88,6 +88,15 @@ public enum MeetingTranscript {
         return Double(covered) / Double(span)
     }
 
+    /// Seconds from the last segment's estimated end to `end` — the tail
+    /// the stream never had time to finalize before stop. Word-count
+    /// durations underestimate real speech (pauses), so a small tail is
+    /// stream lag, not missing content.
+    public static func uncoveredTail(of rawText: String, end: Int) -> Int {
+        guard let last = coverageIntervals(segments(from: rawText)).last else { return end }
+        return max(0, end - last.upperBound)
+    }
+
     /// Estimated [start, end) coverage per segment.
     public static func coverageIntervals(_ segments: [MeetingSegment]) -> [Range<Int>] {
         var out: [Range<Int>] = []
