@@ -270,7 +270,11 @@ public actor AIJobQueue {
                                      deviceId: item.deviceId, now: now)
             item.kind = isNote ? .note : result.kind
             if !userEdited {
-                item.title = isNote ? NoteFormatter.noteTitle(from: item.rawText) : result.title
+                if isNote {
+                    item.title = NoteFormatter.noteTitle(from: item.rawText)
+                } else if item.source != .meeting {
+                    item.title = result.title
+                }
                 item.summary = isNote ? "" : result.summary
             }
             item.language = result.language

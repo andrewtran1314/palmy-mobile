@@ -399,7 +399,7 @@ struct DictateView: View {
         HStack(spacing: PalmyTheme.Spacing.lg) {
             Button("Edit email") { editingEmail = true }
                 .accessibilityIdentifier("dictateEditEmail")
-            Button("Open in Mail") {
+            Button("Send via email…") {
                 openingEmail = true
                 Task {
                     await EmailLauncher.open(draft)

@@ -58,28 +58,40 @@ struct EmailDraftSheet: View {
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("emailDraftTone")
                         }
-                        TextField("What should change?", text: $instruction,
-                                  prompt: Text("What should change?").foregroundStyle(PalmyTheme.fgMuted),
-                                  axis: .vertical)
-                            .font(PalmyFont.body)
-                            .lineLimit(2...5)
-                            .focused($focus, equals: .instruction)
-                            .accessibilityIdentifier("emailDraftInstruction")
-                            .padding(PalmyTheme.Spacing.md)
-                            .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PalmyTheme.border, lineWidth: 1))
-                        Button(action: revise) {
-                            HStack {
-                                if revision != nil { ProgressView().controlSize(.small) }
-                                Text(revision == nil ? "Revise draft" : "Revising draft…")
-                                    .font(PalmyFont.body.weight(.semibold))
+                        HStack(alignment: .bottom, spacing: PalmyTheme.Spacing.sm) {
+                            TextField("What should change?", text: $instruction,
+                                      prompt: Text("What should change?").foregroundStyle(PalmyTheme.fgMuted),
+                                      axis: .vertical)
+                                .font(PalmyFont.body)
+                                .lineLimit(2...5)
+                                .focused($focus, equals: .instruction)
+                                .accessibilityIdentifier("emailDraftInstruction")
+                            Button(action: revise) {
+                                ZStack {
+                                    Circle()
+                                        .fill(canRevise || revision != nil
+                                              ? PalmyTheme.accent : PalmyTheme.surface)
+                                    if revision != nil {
+                                        ProgressView().controlSize(.small).tint(PalmyTheme.onAccent)
+                                    } else {
+                                        PalmyIcon(.send, size: 18, tint: canRevise
+                                                  ? PalmyTheme.onAccent : PalmyTheme.fgMuted)
+                                    }
+                                }
+                                .frame(width: 36, height: 36)
+                                .overlay(Circle().strokeBorder(PalmyTheme.border,
+                                                               lineWidth: canRevise || revision != nil ? 0 : 1))
+                                .contentShape(Circle())
                             }
-                            .frame(minHeight: 44, alignment: .leading)
+                            .buttonStyle(.plain)
+                            .frame(width: 44, height: 44)
+                            .disabled(!canRevise)
+                            .accessibilityLabel("Revise draft")
+                            .accessibilityIdentifier("emailDraftRevise")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!canRevise)
-                        .opacity(canRevise || revision != nil ? 1 : 0.55)
-                        .accessibilityIdentifier("emailDraftRevise")
+                        .padding(PalmyTheme.Spacing.md)
+                        .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PalmyTheme.border, lineWidth: 1))
                         if let error {
                             Text(error).font(PalmyFont.footnote).foregroundStyle(PalmyTheme.fgMuted)
                                 .accessibilityIdentifier("emailDraftError")
@@ -102,13 +114,9 @@ struct EmailDraftSheet: View {
                         opening = false
                     }
                 } label: {
-                    Text("Open in Mail")
-                        .font(PalmyFont.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .foregroundStyle(PalmyTheme.onAccent)
-                        .background(PalmyTheme.accent, in: RoundedRectangle(cornerRadius: 12))
+                    Text("Send via email…")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MeetingPrimaryButtonStyle())
                 .disabled(normalizedDraft.body.isEmpty || revision != nil || opening)
                 .opacity(normalizedDraft.body.isEmpty || revision != nil ? 0.55 : 1)
                 .accessibilityIdentifier("emailDraftOpenMail")

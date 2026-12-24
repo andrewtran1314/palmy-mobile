@@ -67,6 +67,7 @@ export function Landing({ language }: { language: Language }) {
               </li>;
             })}
           </ol>
+          <p className="offline-card-note">{t.offlineCardNote}</p>
         </div>
       </div>
     </section>
@@ -103,6 +104,9 @@ function Workflow({ language, feature }: { language: Language; feature: Workflow
         <p className="feature-name"><Icon size={22} strokeWidth={1.65} aria-hidden="true" />{feature.name}</p>
         <h3 id={`${feature.id}-title`}>{feature.title}</h3>
         <p>{feature.body}</p>
+        {"points" in feature && <ul className="workflow-points">
+          {feature.points.map((point) => <li key={point}>{point}</li>)}
+        </ul>}
       </div>
       {feature.image !== "meeting" && <FeatureDemo language={language} kind={feature.image} />}
     </div>

@@ -254,7 +254,13 @@ main:focus { outline: none; }
   font-weight: 700;
 }
 .workflow h3 { font-size: clamp(24px, 4vw, 36px); max-width: 23ch; }
-.workflow-copy > p:last-child { margin-top: 16px; max-width: 46ch; color: var(--fg-muted); }
+.workflow-copy > p:last-of-type { margin-top: 16px; max-width: 46ch; color: var(--fg-muted); }
+.workflow-points { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; max-width: 52ch; }
+.workflow-points li { position: relative; padding-left: 22px; color: var(--fg-muted); font-size: 15px; }
+.workflow-points li::before {
+  content: ""; position: absolute; left: 0; top: 0.72em;
+  width: 12px; height: 2px; background: var(--accent); border-radius: 1px;
+}
 .workflow-content { min-width: 0; }
 .feature-demo {
   margin-top: 24px;
@@ -444,6 +450,7 @@ main:focus { outline: none; }
 }
 .offline-card li svg { flex: none; }
 .step-chevron { margin-inline-start: auto; color: var(--fg-muted); }
+.offline-card-note { padding-top: 14px; border-top: 1px solid var(--border); font-size: 14px; }
 .pricing { padding-block: 64px; }
 .plan-grid {
   display: grid;
