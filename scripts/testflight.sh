@@ -40,20 +40,9 @@ cat > build/ExportOptions.plist <<PLIST
 	<key>destination</key>
 	<string>upload</string>
 	<key>signingStyle</key>
-	<string>manual</string>
-	<key>signingCertificate</key>
-	<string>Apple Distribution</string>
+	<string>automatic</string>
 	<key>teamID</key>
 	<string>${TEAM}</string>
-	<key>provisioningProfiles</key>
-	<dict>
-		<key>${PREFIX}</key>
-		<string>Palmy AppStore</string>
-		<key>${PREFIX}.share</key>
-		<string>Palmy Share AppStore</string>
-		<key>${PREFIX}.activity</key>
-		<string>Palmy Activity AppStore</string>
-	</dict>
 	<key>uploadSymbols</key>
 	<true/>
 	<key>manageAppVersionAndBuildNumber</key>
