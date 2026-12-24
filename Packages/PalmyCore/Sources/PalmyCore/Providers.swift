@@ -204,6 +204,35 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         case done([MeetingSegment])
     }
 
+    /// One utterance in a /v1/stt/async reply. `speaker` is the engine's
+    /// diarization label — a numeric string from Soniox, an int from
+    /// Deepgram — decoded leniently. Speaker ids are only consistent
+    /// within one uploaded file.
+    private struct SttAsyncSeg: Decodable {
+        let start: Double
+        let text: String
+        let speaker: Int?
+
+        private enum CodingKeys: String, CodingKey { case start, text, speaker }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            start = try c.decode(Double.self, forKey: .start)
+            text = try c.decode(String.self, forKey: .text)
+            if let i = try? c.decode(Int.self, forKey: .speaker) {
+                speaker = i
+            } else if let s = try? c.decode(String.self, forKey: .speaker) {
+                speaker = Int(s.filter(\.isNumber))
+            } else {
+                speaker = nil
+            }
+        }
+
+        var segment: MeetingSegment {
+            MeetingSegment(seconds: Int(start), text: text, speaker: speaker)
+        }
+    }
+
     /// `POST /v1/stt/async` — upload one deferred segment file; returns the
     /// job id to poll via `sttAsyncStatus`, or finished segments directly.
     public func sttAsyncUpload(_ data: Data, language: String?) async throws -> SttAsyncUpload {
@@ -212,17 +241,14 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         let d = try await requestData("/v1/stt/async", method: "POST",
                                       rawBody: data, headers: headers,
                                       transport: Self.sttAsyncSession)
-        struct Seg: Decodable { let start: Double; let text: String }
         struct DTO: Decodable { let jobId: String?; let status: String?;
-                                let segments: [Seg]? }
+                                let segments: [SttAsyncSeg]? }
         guard let dto = try? JSONDecoder().decode(DTO.self, from: d) else {
             throw ProviderError.invalidResponse
         }
         if let jobId = dto.jobId { return .job(jobId) }
         if dto.status == "done", let segs = dto.segments {
-            return .done(segs.map {
-                MeetingSegment(seconds: Int($0.start), text: $0.text)
-            })
+            return .done(segs.map(\.segment))
         }
         throw ProviderError.invalidResponse
     }
@@ -234,16 +260,13 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                                       rawBody: JSONEncoder().encode(["jobId": jobId]),
                                       headers: ["Content-Type": "application/json"],
                                       transport: Self.sttAsyncSession)
-        struct Seg: Decodable { let start: Double; let text: String }
-        struct DTO: Decodable { let status: String; let segments: [Seg]? }
+        struct DTO: Decodable { let status: String; let segments: [SttAsyncSeg]? }
         guard let dto = try? JSONDecoder().decode(DTO.self, from: d) else {
             throw ProviderError.invalidResponse
         }
         switch dto.status {
         case "done":
-            return .done((dto.segments ?? []).map {
-                MeetingSegment(seconds: Int($0.start), text: $0.text)
-            })
+            return .done((dto.segments ?? []).map(\.segment))
         case "error": return .error
         default: return .running
         }

@@ -29,6 +29,9 @@ interface SonioxToken {
   text?: string;
   start_ms?: number;
   end_ms?: number;
+  /// Diarized speaker — "1","2",… or a number depending on the model
+  /// version. Only present with enable_speaker_diarization.
+  speaker?: string | number;
 }
 
 /// jobId packs the transcription + uploaded file ids so the status call
@@ -58,12 +61,13 @@ async function sonioxDelete(deps: SttDeps, path: string): Promise<void> {
 /// failure so the caller falls through to the Soniox job path.
 async function deepgramAsync(bytes: Uint8Array, language: string | undefined,
                              deps: SttDeps): Promise<
-  { status: "done"; segments: { start: number; text: string }[];
+  { status: "done";
+    segments: { start: number; text: string; speaker?: number }[];
     duration: number } | null> {
   if (!deps.env.DEEPGRAM_API_KEY) return null;
   const lang = language?.trim() || "multi";
   const url = "https://api.deepgram.com/v1/listen?model=nova-3" +
-    "&smart_format=true&punctuate=true&utterances=true" +
+    "&smart_format=true&punctuate=true&utterances=true&diarize=true" +
     `&language=${encodeURIComponent(lang)}` +
     (lang === "multi" ? "&language_hint=vi&language_hint=en" : "");
   let res: Response;
@@ -83,13 +87,14 @@ async function deepgramAsync(bytes: Uint8Array, language: string | undefined,
   const data = (await res.json().catch(() => null)) as {
     metadata?: { duration?: number };
     results?: {
-      utterances?: { start?: number; transcript?: string }[];
+      utterances?: { start?: number; transcript?: string; speaker?: number }[];
       channels?: { alternatives?: { transcript?: string }[] }[];
     };
   } | null;
   const utt = (data?.results?.utterances ?? [])
     .filter((u) => (u.transcript ?? "").trim().length > 0)
-    .map((u) => ({ start: Math.floor(u.start ?? 0), text: u.transcript!.trim() }));
+    .map((u) => ({ start: Math.floor(u.start ?? 0), text: u.transcript!.trim(),
+                   speaker: u.speaker }));
   let segments = utt;
   if (!segments.length) {
     const t = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
@@ -157,6 +162,7 @@ async function sonioxCreate(bytes: Uint8Array, language: string | undefined,
   const body: Record<string, unknown> = {
     model: SONIOX_MODEL,
     file_id: uploaded.id,
+    enable_speaker_diarization: true,
     language_hints: language ? [language.toLowerCase().split("-")[0]] : ["vi", "en"],
     language_hints_strict: true,
     // Same bias as the realtime stream — without these, strict vi+en hints
@@ -192,13 +198,28 @@ async function sonioxCreate(bytes: Uint8Array, language: string | undefined,
   return packJobId(tr.id, uploaded.id);
 }
 
-/// Soniox tokens → utterance lines: a new line on a >=1s pause or
-/// sentence-ending punctuation. `start` is seconds inside the file.
+/// Soniox `speaker` arrives as a numeric string or a number depending on
+/// the model version — normalize to an int. nil when diarization is off.
+function speakerIndex(value: string | number | undefined): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string") {
+    const n = parseInt(value.replace(/\D/g, ""), 10);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  return undefined;
+}
+
+/// Soniox tokens → utterance lines: a new line on a >=1s pause,
+/// sentence-ending punctuation, or a speaker change. `start` is seconds
+/// inside the file; `speaker` is the Soniox label for that file (speaker
+/// ids are only consistent within one uploaded file — each deferred chunk
+/// re-labels independently).
 export function tokensToSegments(tokens: SonioxToken[]):
-  { start: number; text: string }[] {
-  const out: { start: number; text: string }[] = [];
+  { start: number; text: string; speaker?: number }[] {
+  const out: { start: number; text: string; speaker?: number }[] = [];
   let text = "";
   let start = 0;
+  let speaker: number | undefined;
   let prevEnd: number | null = null;
   // Soniox token text carries its own leading spaces (sub-word pieces have
   // none) — join raw, exactly like the realtime engine does.
@@ -210,21 +231,25 @@ export function tokensToSegments(tokens: SonioxToken[]):
     }
     const tStart = (t.start_ms ?? 0) / 1000;
     const tEnd = (t.end_ms ?? t.start_ms ?? 0) / 1000;
+    const tSpeaker = speakerIndex(t.speaker);
     const gapBreak = prevEnd !== null && tStart - prevEnd >= UTTERANCE_GAP_S;
     const punctBreak = SENTENCE_END.test(text.trimEnd());
-    if ((gapBreak || punctBreak) && text.trim()) {
-      out.push({ start: Math.floor(start), text: text.trim() });
+    const speakerBreak = speaker !== undefined && tSpeaker !== undefined
+      && tSpeaker !== speaker;
+    if ((gapBreak || punctBreak || speakerBreak) && text.trim()) {
+      out.push({ start: Math.floor(start), text: text.trim(), speaker });
       text = "";
     }
     if (!text.trim()) {
       start = tStart;
       text = raw.trimStart();
+      speaker = tSpeaker;
     } else {
       text += raw;
     }
     prevEnd = tEnd;
   }
-  if (text.trim()) out.push({ start: Math.floor(start), text: text.trim() });
+  if (text.trim()) out.push({ start: Math.floor(start), text: text.trim(), speaker });
   return out;
 }
 

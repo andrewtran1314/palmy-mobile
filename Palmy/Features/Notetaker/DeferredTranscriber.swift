@@ -432,7 +432,7 @@ actor DeferredTranscriber {
         if case .done(let segs) = upload {
             return segs.map {
                 MeetingSegment(seconds: $0.seconds + Int(f.offsetSeconds),
-                               text: $0.text)
+                               text: $0.text, speaker: $0.speaker)
             }
         }
         guard case .job(let jobId) = upload else {
@@ -445,7 +445,7 @@ actor DeferredTranscriber {
             case .done(let segs):
                 return segs.map {
                     MeetingSegment(seconds: $0.seconds + Int(f.offsetSeconds),
-                                   text: $0.text)
+                                   text: $0.text, speaker: $0.speaker)
                 }
             case .error:
                 throw ProviderError.invalidResponse

@@ -100,6 +100,7 @@ describe("POST /v1/stt/async", () => {
     const create = f.mock.calls.find((c) => String(c[0]).endsWith("/v1/transcriptions"));
     expect(JSON.parse(create![1].body).language_hints).toEqual(["en"]);
     expect(JSON.parse(create![1].body).language_hints_strict).toBe(true);
+    expect(JSON.parse(create![1].body).enable_speaker_diarization).toBe(true);
     expect(create![1].headers.authorization).toBe("Bearer sk");
   });
 
@@ -155,6 +156,28 @@ describe("POST /v1/stt/async/status", () => {
     expect(deletes.some((u) => u.includes("/v1/files/f1"))).toBe(true);
   });
 
+  it("done carries diarized speaker labels through to segments", async () => {
+    const e = env();
+    const f = soniox({
+      "/transcript": {
+        tokens: [
+          { text: "hi", start_ms: 0, end_ms: 300, speaker: "1" },
+          { text: " there.", start_ms: 300, end_ms: 700, speaker: "1" },
+          // Speaker change breaks the utterance even without a pause.
+          { text: "hello", start_ms: 800, end_ms: 1200, speaker: "2" },
+          { text: " back.", start_ms: 1200, end_ms: 1600, speaker: "2" },
+        ],
+      },
+      "/v1/transcriptions/tr-1": { status: "completed" },
+    });
+    const res = await handler(e, f).fetch(status("tr-1:f1"));
+    const json = await res.json();
+    expect(json.segments).toEqual([
+      { start: 0, text: "hi there.", speaker: 1 },
+      { start: 0, text: "hello back.", speaker: 2 },
+    ]);
+  });
+
   it("rejects a malformed jobId", async () => {
     expect((await handler(env(), soniox({})).fetch(status("nope"))).status).toBe(400);
   });
@@ -171,6 +194,20 @@ describe("tokensToSegments", () => {
     ]);
     // Sentence end splits after "one.", the 2s pause splits before "three".
     expect(segs.map((s) => s.text)).toEqual(["one.", "two", "three Việt"]);
+  });
+
+  it("splits on speaker changes and keeps the label", () => {
+    const segs = tokensToSegments([
+      { text: "first", start_ms: 0, end_ms: 400, speaker: "1" },
+      { text: " line", start_ms: 500, end_ms: 900, speaker: 1 },
+      { text: " reply", start_ms: 950, end_ms: 1400, speaker: "2" },
+      { text: " again", start_ms: 4000, end_ms: 4400 }, // unlabeled after a gap
+    ]);
+    expect(segs).toEqual([
+      { start: 0, text: "first line", speaker: 1 },
+      { start: 0, text: "reply", speaker: 2 },
+      { start: 4, text: "again", speaker: undefined },
+    ]);
   });
 });
 
@@ -199,8 +236,8 @@ describe("Deepgram async fallback", () => {
       "/v1/files": new Response("down", { status: 500 }),
       "/v1/listen": { metadata: { duration: 62.4 }, results: {
         utterances: [
-          { start: 0.5, transcript: "Xin chào mọi người" },
-          { start: 10.2, transcript: "Hôm nay họp sprint" },
+          { start: 0.5, transcript: "Xin chào mọi người", speaker: 0 },
+          { start: 10.2, transcript: "Hôm nay họp sprint", speaker: 1 },
         ] } },
     });
     const res = await handler(e, f).fetch(upload(AAC, { "x-language": "vi" }));
@@ -208,8 +245,8 @@ describe("Deepgram async fallback", () => {
     const json = await res.json() as any;
     expect(json.status).toBe("done");
     expect(json.segments).toEqual([
-      { start: 0, text: "Xin chào mọi người" },
-      { start: 10, text: "Hôm nay họp sprint" },
+      { start: 0, text: "Xin chào mọi người", speaker: 0 },
+      { start: 10, text: "Hôm nay họp sprint", speaker: 1 },
     ]);
     const call = f.mock.calls.find((c) => String(c[0]).includes("api.deepgram.com"))!;
     const u = String(call[0]);
