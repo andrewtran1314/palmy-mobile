@@ -196,8 +196,13 @@ struct SubscriptionsView: View {
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { deleteSub(s) } label: { Label("Delete", systemImage: "trash") }
-            Button { cancelSub(s) } label: { Label("Mark cancelled", systemImage: "xmark.circle") }
-                .tint(PalmyTheme.fgMuted)
+            if s.status == .cancelled {
+                Button { reactivateSub(s) } label: { Label("Reactivate", systemImage: "arrow.uturn.backward.circle") }
+                    .tint(PalmyTheme.fgMuted)
+            } else {
+                Button { cancelSub(s) } label: { Label("Mark cancelled", systemImage: "xmark.circle") }
+                    .tint(PalmyTheme.fgMuted)
+            }
         }
         .swipeActions(edge: .leading) {
             Button { editing = s } label: { Label("Edit", systemImage: "pencil") }
