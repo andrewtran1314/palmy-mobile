@@ -92,6 +92,8 @@
     "Remove saved photo location?" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Xóa vị trí chụp ảnh đã lưu?" } } } },
     "Save photo location" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Lưu vị trí chụp ảnh" } } } },
     "The photo stays in Palmy. Its saved location will no longer appear in search." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Ảnh vẫn được giữ trong Palmy. Vị trí đã lưu sẽ không còn xuất hiện khi tìm kiếm." } } } },
+    "Imported audio" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Âm thanh đã nhập" } } } },
+    "The file couldn't be read or contains no audio." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Không đọc được file hoặc file không có âm thanh." } } } },
     "Look up the photo’s GPS in Maps. Saved places sync and can appear in Ask Palmy." : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Dùng GPS trong ảnh để tra trên Bản đồ. Địa điểm được đồng bộ và có thể xuất hiện trong Hỏi Palmy." } } } },
     "%@/%@ min" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "%@/%@ phút" } } } },
     "Discard recording" : { "localizations" : { "vi" : { "stringUnit" : { "state" : "translated", "value" : "Bỏ bản ghi" } } } },
@@ -2402,6 +2404,16 @@
         }
       }
     },
+    "Couldn't import this audio" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không nhập được file âm thanh"
+          }
+        }
+      }
+    },
     "Couldn't reach Palmy — pick a time." : {
       "localizations" : {
         "vi" : {
@@ -3839,6 +3851,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Có ảnh trong bộ nhớ tạm"
+          }
+        }
+      }
+    },
+    "Import audio file" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập file âm thanh"
           }
         }
       }

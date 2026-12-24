@@ -547,6 +547,105 @@ final class MeetingSession {
         lastSavedId = item.id
         savedCount += 1
     }
+
+    /// Import-an-audio-file flow: transcoding + staging in progress.
+    var importInFlight = false
+    /// Last import failed (unreadable/empty file) — views show an alert.
+    var importFailed = false
+
+    /// An imported audio file becomes a finished meeting: the file is
+    /// transcoded into a pending take marked `transcription.pending`, and
+    /// the deferred transcriber picks it up exactly like an offline
+    /// recording — batch STT, merge, then the summary pipeline.
+    func importAudio(_ url: URL, language: MeetingSpeechLanguage) {
+        guard !importInFlight else { return }
+        importInFlight = true
+        importFailed = false
+        Task {
+            defer { importInFlight = false }
+            do {
+                let itemId = try await stageImportedAudio(url, language: language)
+                env?.scheduleTranscriptionTaskIfPending()
+                env?.runDeferredTranscription()
+                lastSavedId = itemId
+                savedCount += 1
+            } catch {
+                importFailed = true
+            }
+        }
+    }
+
+    private func stageImportedAudio(_ src: URL,
+                                    language: MeetingSpeechLanguage) async throws -> UUID {
+        guard let env else { throw CancellationError() }
+        defer {
+            // The importer hands us a staged copy — never the user's file.
+            if src.path.hasPrefix(FileManager.default.temporaryDirectory.path) {
+                try? FileManager.default.removeItem(at: src)
+            }
+        }
+        let now = env.now()
+        let itemId = UUID()
+        let takeId = UUID()
+        var take = MeetingAudioTake(id: takeId, title: "",
+                                    language: language.cloudLanguage ?? "",
+                                    start: 0, end: 0, state: .pending)
+        let dir = take.directory(for: itemId, in: AccountStore.current)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Transcode to the take format — the deferred path only scans .m4a,
+        // and Soniox gets a clean AAC stream whatever the source was.
+        let dst = dir.appendingPathComponent("0-1.m4a")
+        let asset = AVURLAsset(url: src)
+        guard let exporter = AVAssetExportSession(asset: asset,
+                                                  presetName: AVAssetExportPresetAppleM4A)
+        else { throw ProviderError.invalidResponse }
+        try await exporter.export(to: dst, as: .m4a)
+        let duration = try await asset.load(.duration).seconds
+        guard duration.isFinite, duration > 0 else {
+            try? FileManager.default.removeItem(at: dir)
+            throw ProviderError.invalidResponse
+        }
+        take.end = Int(duration.rounded(.up)) + 2
+        try take.save(in: dir)
+
+        let fileName = src.deletingPathExtension().lastPathComponent
+        let item = Item(id: itemId, createdAt: now, updatedAt: now, deletedAt: nil,
+                        deviceId: env.deviceId, source: .meeting, kind: .meeting,
+                        title: fileName.isEmpty
+                            ? String(localized: "Imported audio") : fileName,
+                        summary: "", rawText: "", language: nil,
+                        status: .captured, contentHash: nil, duplicateOf: nil)
+        guard (try? env.repo.insert(item, attachments: [])) != nil else {
+            try? FileManager.default.removeItem(at: dir)
+            throw ProviderError.invalidResponse
+        }
+        try? env.repo.setFields(itemId: itemId, [
+            ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: itemId,
+                key: "durationSeconds",
+                value: String(Int(duration.rounded(.up))),
+                valueType: .text, confidence: 1, origin: .user),
+            ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: itemId,
+                key: MeetingItem.transcriptionPendingKey, value: "1:import",
+                valueType: .text, confidence: 1, origin: .user),
+            // The file name stands in for a title with origin .ai, so the
+            // extract's real title replaces it once transcription lands.
+            ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: itemId,
+                key: MeetingItem.editedTitleKey, value: item.title,
+                valueType: .text, confidence: 1, origin: .ai),
+            ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: env.deviceId, itemId: itemId,
+                key: MeetingItem.speechLanguageKey, value: language.rawValue,
+                valueType: .text, confidence: 1, origin: .user),
+        ])
+        return itemId
+    }
 }
 
 /// Persistent pill above the tab bar while a minimized recording runs:

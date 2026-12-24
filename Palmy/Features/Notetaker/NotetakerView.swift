@@ -74,6 +74,11 @@ struct NotetakerView: View {
             }
         }
         .background(PalmyTheme.bg)
+        .alert("Couldn't import this audio", isPresented: Bindable(session).importFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The file couldn't be read or contains no audio.")
+        }
         .onAppear {
             reload()
         }
@@ -109,13 +114,22 @@ struct NotetakerView: View {
                !session.presented, !session.active {
                 session.begin(title: defaultTitle, language: AppPrefs.meetingSpeechLanguage)
             }
+            if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-PalmyImportAudio"),
+               ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+                session.importAudio(URL(fileURLWithPath: ProcessInfo.processInfo.arguments[i + 1]),
+                                    language: AppPrefs.meetingSpeechLanguage)
+            }
             #endif
         }
         .sheet(isPresented: $setup) {
-            MeetingSetupSheet(defaultTitle: defaultTitle) { title, language in
-                guard session.recorder == nil else { return }
-                session.begin(title: title, language: language)
-            }
+            MeetingSetupSheet(defaultTitle: defaultTitle,
+                              onStart: { title, language in
+                                  guard session.recorder == nil else { return }
+                                  session.begin(title: title, language: language)
+                              },
+                              onImport: { url, language in
+                                  session.importAudio(url, language: language)
+                              })
             .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(360), .large])
             .presentationDragIndicator(.visible)
         }

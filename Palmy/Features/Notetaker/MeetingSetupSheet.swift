@@ -1,13 +1,16 @@
 import PalmyCore
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct MeetingSetupSheet: View {
     let defaultTitle: String
     let onStart: (String, MeetingSpeechLanguage) -> Void
+    let onImport: (URL, MeetingSpeechLanguage) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var language = AppPrefs.meetingSpeechLanguage
+    @State private var importing = false
 
     var body: some View {
         ScrollView {
@@ -63,6 +66,26 @@ struct MeetingSetupSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
 
+                Button {
+                    importing = true
+                } label: {
+                    HStack(spacing: PalmyTheme.Spacing.md) {
+                        PalmyIcon(.import, size: 20).accessibilityHidden(true)
+                        Text("Import audio file").font(PalmyFont.body)
+                        Spacer(minLength: PalmyTheme.Spacing.xs)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(PalmyTheme.fg)
+                    .padding(.horizontal, PalmyTheme.Spacing.md)
+                    .padding(.vertical, PalmyTheme.Spacing.sm)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("importAudio")
+
                 Text("Ask everyone before you record.")
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)
@@ -87,6 +110,23 @@ struct MeetingSetupSheet: View {
         }
         .background(PalmyTheme.bg)
         .dismissKeyboardOnTap()
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: [.audio]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            let staging = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+            do {
+                try FileManager.default.copyItem(at: url, to: staging)
+            } catch {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                return
+            }
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            AppPrefs.meetingSpeechLanguage = language
+            onImport(staging, language)
+            dismiss()
+        }
         .onAppear { title = defaultTitle }
     }
 }
