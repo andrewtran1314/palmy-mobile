@@ -364,6 +364,11 @@ struct MeetingDetailView: View {
                 stylePicker
                 optionsMenu
             }
+            if fieldsValue("summary.degraded") != nil {
+                Text("Drafted on-device while offline — it will be rewritten once you're back online.")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
             if !generating, summaryFailure == nil, canFormatSummary, let preferredStyle {
                 Button { selectStyle(preferredStyle) } label: {
                     Text("Use \(styleName(preferredStyle))")

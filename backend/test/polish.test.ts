@@ -74,6 +74,28 @@ describe("POST /v1/polish", () => {
     expect((await h.fetch(post({ text }))).status).toBe(502);
   });
 
+  it("routes engine=deepseek through the chat provider with a JSON contract", async () => {
+    const text = "Uh, we ship Friday.\nỪm, báo cáo gửi Mai nhé.";
+    const result = "We ship Friday.\nBáo cáo gửi Mai nhé.";
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ choices: [{ message: { content: JSON.stringify({ text: result }) } }] }));
+    const h = createHandler({
+      fetch, counter: new InMemoryUsageCounter(), now: () => new Date("2026-12-16T00:00:00Z"),
+      env: { APP_ATTEST_MODE: "off", LLM_PROVIDER: "deepseek", LLM_API_KEY: "k" } as Env,
+    });
+    const res = await h.fetch(post({ text, engine: "deepseek" }));
+    if (res.status !== 200) console.log("body:", await res.clone().text());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ text: result });
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toBe("https://api.deepseek.com/chat/completions");
+    expect(JSON.parse(String(options?.body)).model).toBe("deepseek-chat");
+    // Batch allowance: deepseek mode accepts well past the fragment cap.
+    const big = post({ text: "word ".repeat(1_500), engine: "deepseek" });
+    expect((await h.fetch(big)).status).toBe(200);
+    expect((await h.fetch(post({ text: "abc", engine: "gemini" }))).status).toBe(400);
+  });
+
   it("keeps Capture formatting bounded and rejects unrecognized modes", async () => {
     const text = "abc ".repeat(1_000).trimEnd();
     const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(text));

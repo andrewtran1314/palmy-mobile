@@ -252,7 +252,7 @@ final class MeetingSession {
     /// Set or clear the hidden `transcription.pending` marker, preserving
     /// the item's other fields (setFields replaces them wholesale).
     static func setTranscriptionPending(env: AppEnvironment, itemId: UUID,
-                                        pending: Bool) {
+                                        pending: Bool, reason: String = "recover") {
         var fields = (try? env.repo.fields(itemId: itemId)) ?? []
         fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
         if pending {
@@ -260,7 +260,7 @@ final class MeetingSession {
             fields.append(ExtractedField(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: env.deviceId, itemId: itemId,
-                key: MeetingItem.transcriptionPendingKey, value: "1",
+                key: MeetingItem.transcriptionPendingKey, value: "1:\(reason)",
                 valueType: .text, confidence: 1, origin: .user))
         }
         try? env.repo.setFields(itemId: itemId, fields)
@@ -349,7 +349,7 @@ final class MeetingSession {
                 fields.append(ExtractedField(
                     id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                     deviceId: env.deviceId, itemId: item.id,
-                    key: MeetingItem.transcriptionPendingKey, value: "1",
+                    key: MeetingItem.transcriptionPendingKey, value: "1:recover",
                     valueType: .text, confidence: 1, origin: .user))
             }
             try? env.repo.setFields(itemId: item.id, fields)
@@ -453,7 +453,8 @@ final class MeetingSession {
                 fields.append(ExtractedField(
                     id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                     deviceId: env.deviceId, itemId: existing.id,
-                    key: MeetingItem.transcriptionPendingKey, value: "1",
+                    key: MeetingItem.transcriptionPendingKey,
+                    value: "1:\(rec.deferReason ?? "deferred")",
                     valueType: .text, confidence: 1, origin: .user))
             }
             if wroteItem, (try? env.repo.setFields(itemId: existing.id, fields)) != nil {
@@ -500,7 +501,8 @@ final class MeetingSession {
             fields.append(ExtractedField(
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: env.deviceId, itemId: item.id,
-                key: MeetingItem.transcriptionPendingKey, value: "1",
+                key: MeetingItem.transcriptionPendingKey,
+                value: "1:\(rec.deferReason ?? "deferred")",
                 valueType: .text, confidence: 1, origin: .user))
         }
         if wroteItem, (try? env.repo.setFields(itemId: item.id, fields)) != nil {

@@ -86,9 +86,11 @@ actor DeferredTranscriber {
     private func registerFailure(_ itemId: UUID, error: Error) async {
         let terminal = Self.isRateLimited(error)
         guard var fields = try? repo.fields(itemId: itemId) else { return }
-        let attempts = fields
-            .first { $0.key == MeetingItem.transcriptionPendingKey }
+        let marker = fields.first { $0.key == MeetingItem.transcriptionPendingKey }
+        let attempts = marker
             .flatMap { Int($0.value.split(separator: ":").first ?? "1") } ?? 1
+        // Keep the defer reason alongside the new error tag.
+        let reason = marker?.value.split(separator: ":").dropFirst().first.map(String.init)
         fields.removeAll { $0.key == MeetingItem.transcriptionPendingKey }
         if !terminal && attempts < Self.maxAttempts {
             let now = Date()
@@ -96,7 +98,7 @@ actor DeferredTranscriber {
                 id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
                 deviceId: deviceId, itemId: itemId,
                 key: MeetingItem.transcriptionPendingKey,
-                value: "\(attempts + 1):\(Self.errorTag(error))",
+                value: "\(attempts + 1):\(reason.map { "\($0)+" } ?? "")\(Self.errorTag(error))",
                 valueType: .text, confidence: 1, origin: .user))
             _ = try? repo.setFields(itemId: itemId, fields)
             // Transient failures self-heal — re-run shortly instead of
@@ -280,20 +282,44 @@ actor DeferredTranscriber {
     /// Polish the lines the live stream left inside the take's range —
     /// raw live text keeps fillers ("uh", "um") once the polish queue is
     /// cancelled, and those lines now survive as the final transcript.
+    /// Post-meeting this runs through DeepSeek in ~3.5k-char batches (one
+    /// call per chunk) instead of a Gemini round-trip per line.
     private func polishLiveLines(_ take: MeetingAudioTake, rawText: String,
                                  polish: @Sendable (String) async -> String?) async -> String {
         let segments = MeetingTranscript.segments(from: rawText)
-        var changed = false
-        var out: [MeetingSegment] = []
-        for s in segments {
-            if s.seconds >= take.start && s.seconds < take.end,
-               let cleaned = await polish(s.text), !cleaned.isEmpty, cleaned != s.text {
-                changed = true
-                out.append(MeetingSegment(seconds: s.seconds, text: cleaned,
-                                          speaker: s.speaker))
-            } else { out.append(s) }
+        let inRange = segments.indices.filter {
+            segments[$0].seconds >= take.start && segments[$0].seconds < take.end
         }
-        guard changed else { return rawText }
+        guard !inRange.isEmpty else { return rawText }
+        var chunks: [[Int]] = []
+        var current: [Int] = []
+        var chars = 0
+        for idx in inRange {
+            let len = segments[idx].text.utf16.count + 1
+            if chars + len > 3_500, !current.isEmpty {
+                chunks.append(current); current = []; chars = 0
+            }
+            current.append(idx); chars += len
+        }
+        if !current.isEmpty { chunks.append(current) }
+        var replacements: [Int: String] = [:]
+        for group in chunks {
+            let source = group.map { segments[$0].text }.joined(separator: "\n")
+            guard let cleaned = await polish(source) else { continue }
+            let lines = cleaned.components(separatedBy: "\n")
+            guard lines.count == group.count else { continue }
+            for (i, idx) in group.enumerated() {
+                let t = lines[i].trimmingCharacters(in: .whitespaces)
+                if !t.isEmpty, t != segments[idx].text { replacements[idx] = t }
+            }
+        }
+        guard !replacements.isEmpty else { return rawText }
+        let out = segments.indices.map { i in
+            replacements[i].map {
+                MeetingSegment(seconds: segments[i].seconds, text: $0,
+                               speaker: segments[i].speaker)
+            } ?? segments[i]
+        }
         return MeetingTranscript.render(out.sorted { $0.seconds < $1.seconds })
     }
 

@@ -304,6 +304,7 @@ public actor AIJobQueue {
                 job.nextAttemptAt = now.addingTimeInterval(30)
                 try? await update(job)
                 if !isPlainNote { try? await setItemStatus(&item, .captured) }
+                await degradedMeetingSummary(item: &item, now: now)
             case .rateLimited(let retryAfter):
                 job.state = .queued
                 job.lastError = "rateLimited"
@@ -311,6 +312,7 @@ public actor AIJobQueue {
                     ?? nextLocalMidnight(after: now)
                 try? await update(job)
                 if !isPlainNote { try? await setItemStatus(&item, .captured) }
+                await degradedMeetingSummary(item: &item, now: now)
             case .quotaExceeded(let kind, let resetsAt):
                 // Weekly plan cap: stay queued until the quota resets (or the
                 // plan upgrades — the app re-drains the queue on that event).
@@ -319,12 +321,54 @@ public actor AIJobQueue {
                 job.nextAttemptAt = resetsAt ?? nextLocalMidnight(after: now)
                 try? await update(job)
                 if !isPlainNote { try? await setItemStatus(&item, .captured) }
+                await degradedMeetingSummary(item: &item, now: now)
             default:
                 await rescheduleOrFail(&job, item: &item, error: String(describing: e), now: now, refreshStatus: !isPlainNote)
+                await degradedMeetingSummary(item: &item, now: now)
             }
         } catch {
             await rescheduleOrFail(&job, item: &item, error: String(describing: error), now: now, refreshStatus: !isPlainNote)
+            await degradedMeetingSummary(item: &item, now: now)
         }
+    }
+
+    /// iOS 26+ Apple Intelligence devices: when the cloud extract can't run
+    /// (offline, rate limit, backend bug), still give the meeting a short
+    /// on-device summary instead of "Couldn't summarize". The job stays
+    /// queued so the full DeepSeek summary replaces it when the cloud is
+    /// reachable again — the degraded marker field has origin .ai and is
+    /// dropped automatically on the next successful extract.
+    private func degradedMeetingSummary(item: inout Item, now: Date) async {
+        #if canImport(FoundationModels)
+        guard item.source == .meeting else { return }
+        if #available(iOS 26.0, macOS 26.0, *) {
+            guard OnDeviceLLM.isAvailable else { return }
+            guard (try? await hasTranscriptionPending(itemId: item.id)) != true else { return }
+            let prior = (try? repo.fields(itemId: item.id)) ?? []
+            if prior.contains(where: { $0.key == "summary.degraded" }) {
+                // Already summarized on-device — just keep it visible.
+                if item.status != .ready {
+                    item.status = .ready
+                    item.updatedAt = now
+                    try? await repo.update(item)
+                }
+                return
+            }
+            guard let text = try? await OnDeviceLLM.meetingSummary(transcript: item.rawText),
+                  !text.isEmpty else { return }
+            var fields = prior
+            fields.append(ExtractedField(
+                id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                deviceId: item.deviceId, itemId: item.id,
+                key: "summary.degraded", value: "1",
+                valueType: .text, confidence: 1, origin: .ai))
+            try? await repo.setFields(itemId: item.id, fields)
+            item.summary = text
+            item.status = .ready
+            item.updatedAt = now
+            try? await repo.update(item)
+        }
+        #endif
     }
 
     private func rescheduleOrFail(_ job: inout AIJob, item: inout Item,

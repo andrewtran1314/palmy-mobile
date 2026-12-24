@@ -322,13 +322,21 @@ final class MeetingAskViewModel: Identifiable {
                     await env.refreshUsage()
                 } else {
                     PerfLog.mark("ask stream ended (\(errorCode ?? "no done")): \(PerfLog.ms(tReq))")
-                    phase = .failed
                     streamedAnswer = ""
+                    if live == nil,
+                       await degradedAnswer(question: q, picked: picked, history: history) {
+                        return
+                    }
+                    phase = .failed
                 }
             } catch let e as ProviderError {
                 guard !Task.isCancelled else { return }
                 PerfLog.mark("ask error: \(e) \(PerfLog.ms(tReq))")
                 streamedAnswer = ""
+                if live == nil,
+                   await degradedAnswer(question: q, picked: picked, history: history) {
+                    return
+                }
                 switch e {
                 case .quotaExceeded: phase = .quotaExceeded
                 case .offline: phase = .offline
@@ -337,9 +345,43 @@ final class MeetingAskViewModel: Identifiable {
             } catch {
                 guard !Task.isCancelled else { return }
                 streamedAnswer = ""
+                if live == nil,
+                   await degradedAnswer(question: q, picked: picked, history: history) {
+                    return
+                }
                 phase = env.isOnline ? .failed : .offline
             }
         }
+    }
+
+    /// Offline / backend-failure fallback: answer from the retrieved
+    /// windows with Apple's on-device model (iOS 26+, Apple Intelligence
+    /// devices only). Cloud stays the default — this runs only after the
+    /// streamed ask failed. Returns true when it produced an answer.
+    private func degradedAnswer(
+        question q: String,
+        picked: [(meetingId: UUID, start: Int, text: String)],
+        history: [MeetingAskTurn]
+    ) async -> Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), OnDeviceLLM.isAvailable {
+            let windows = picked.map { (start: $0.start, text: $0.text) }
+            let hist = history.map { (q: $0.q, a: $0.a) }
+            if let answer = try? await OnDeviceLLM.meetingAnswer(
+                question: q, windows: windows, history: hist),
+               !answer.isEmpty, !Task.isCancelled {
+                var result = MeetingAskResult(answer: answer, degraded: true)
+                result.citations = picked.prefix(3).map {
+                    .init(meetingId: $0.meetingId.uuidString, start: $0.start,
+                          quote: $0.text.components(separatedBy: "\n").first ?? $0.text)
+                }
+                finishStream(question: q, result: result,
+                             contextMeetingIds: picked.map { $0.meetingId.uuidString })
+                return true
+            }
+        }
+        #endif
+        return false
     }
 
     static func liveCitations(_ citations: [MeetingAskResult.Citation], in context: [MeetingAskWindow])
@@ -844,6 +886,11 @@ struct MeetingAskSheet: View {
             Text(isLatest ? revealed(round.result.answer) : round.result.answer)
                 .font(PalmyFont.body)
                 .foregroundStyle(PalmyTheme.fg)
+            if round.result.degraded {
+                Text("Answered on-device — reconnect for a fuller answer")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+            }
             if liveRecorder != nil {
                 liveSources(round.result.citations)
                 iconButton(feedback == .copied ? .checkCircle : .docs, label: "Copy") {

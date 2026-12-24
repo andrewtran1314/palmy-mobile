@@ -214,9 +214,11 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
         }
     }
 
-    public func polishSpeech(_ text: String, forCapture: Bool = false) async throws -> String {
+    public func polishSpeech(_ text: String, forCapture: Bool = false,
+                             deepseek: Bool = false) async throws -> String {
         struct Reply: Decodable { let text: String }
-        let body = forCapture ? ["text": text, "mode": "capture"] : ["text": text]
+        var body = forCapture ? ["text": text, "mode": "capture"] : ["text": text]
+        if deepseek { body["engine"] = "deepseek" }
         let data = try await requestData(
             "/v1/polish", method: "POST", rawBody: JSONEncoder().encode(body),
             headers: ["Content-Type": "application/json"],

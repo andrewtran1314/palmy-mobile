@@ -364,7 +364,7 @@ public final class AppEnvironment {
             store: dir, deviceId: deviceId, localeId: { AppPrefs.dictationLocale },
             canUseCloud: { [weak self] in self?.isOnline == true },
             polishLine: { [weak self] text in
-                (try? await self?.polishSpeech(text)) ?? nil })
+                (try? await self?.polishSpeech(text, deepseek: true)) ?? nil })
 
         AccountStore.current = dir
         storeAccountId = accountId
@@ -866,9 +866,11 @@ public final class AppEnvironment {
     }
 
     @MainActor
-    func polishSpeech(_ text: String, forCapture: Bool = false) async throws -> String? {
+    func polishSpeech(_ text: String, forCapture: Bool = false,
+                      deepseek: Bool = false) async throws -> String? {
         guard isOnline, !meetingConnectionConstrained else { return nil }
-        return try await extraction.polishSpeech(text, forCapture: forCapture)
+        return try await extraction.polishSpeech(text, forCapture: forCapture,
+                                                 deepseek: deepseek)
     }
 
     @MainActor

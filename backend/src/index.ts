@@ -14,7 +14,7 @@ import { chatCompletion, chatCompletionStream, visionCompletion, polishSpeech, s
 import { legalLang, legalPage } from "./legal";
 import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, plainNoteTitle, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, POLISH_SYSTEM, CAPTURE_POLISH_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -290,10 +290,15 @@ async function polish(request: Request, deps: HandlerDeps): Promise<Response> {
   const text = typeof body.text === "string" ? body.text.trim() : "";
   const capture = body.mode === "capture";
   const stitch = body.mode === "stitch";
+  const deepseek = body.engine === "deepseek";
   if (body.mode !== undefined && !capture && !stitch) return jsonError(400, "invalid_polish_mode");
+  if (body.engine !== undefined && !deepseek) return jsonError(400, "invalid_polish_engine");
   if (!text) return jsonError(400, "missing_text");
-  if (text.length > (capture ? FORMAT_CAP : POLISH_CAP)) return jsonError(400, "text_too_long");
-  if (!deps.env.GEMINI_API_KEY) return jsonError(503, "polish_not_configured");
+  // Post-meeting cleanup batches many lines into one DeepSeek call — the
+  // live per-fragment cap doesn't apply.
+  const cap = deepseek ? 8_000 : capture ? FORMAT_CAP : POLISH_CAP;
+  if (text.length > cap) return jsonError(400, "text_too_long");
+  if (!deepseek && !deps.env.GEMINI_API_KEY) return jsonError(503, "polish_not_configured");
   if (stitch) {
     const previous = typeof body.previous === "string" ? body.previous.trim() : "";
     const { gapMs, sameSpeaker } = body;
@@ -308,6 +313,14 @@ async function polish(request: Request, deps: HandlerDeps): Promise<Response> {
   }
   if (/^(?:(?:um|uh|erm|ừm|ờm)[\s,.…-]*)+$/iu.test(text)) {
     return Response.json({ text: "" });
+  }
+  if (deepseek) {
+    const out = await chatCompletion(deps.env, deps.fetch, [
+      { role: "system", content: (capture ? CAPTURE_POLISH_SYSTEM : POLISH_SYSTEM)
+        + `\nFor this request wrap the result in JSON: {"text":"corrected text"}.` },
+      { role: "user", content: text },
+    ]) as { text?: unknown };
+    return Response.json({ text: typeof out?.text === "string" ? out.text : text });
   }
   return Response.json({ text: await polishSpeech(deps.fetch, deps.env.GEMINI_API_KEY, text, capture) });
 }

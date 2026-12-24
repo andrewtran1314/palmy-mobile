@@ -499,13 +499,16 @@ public struct MeetingAskResult: Sendable, Equatable {
     public var actionItems: [MeetingActionItem]?
     public var email: Email?
     public var offTopic: Bool
+    /// Answered by the on-device fallback (offline / backend error).
+    public var degraded: Bool
 
     public init(answer: String, citations: [Citation] = [], followups: [String] = [],
                 actionItems: [MeetingActionItem]? = nil, email: Email? = nil,
-                offTopic: Bool = false) {
+                offTopic: Bool = false, degraded: Bool = false) {
         self.answer = answer; self.citations = citations
         self.followups = followups; self.actionItems = actionItems
         self.email = email; self.offTopic = offTopic
+        self.degraded = degraded
     }
 }
 

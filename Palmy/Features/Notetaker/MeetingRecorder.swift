@@ -21,9 +21,14 @@ final class RecorderViewState {
 
 struct MeetingNetworkMode {
     private(set) var deferred = false
+    /// First trigger that flipped `deferred` — kept for diagnostics; the
+    /// pending marker stores it so the backend can see why a meeting went
+    /// deferred instead of live.
+    private(set) var reason: String?
 
-    mutating func update(unreliable: Bool) {
+    mutating func update(unreliable: Bool, reason: String? = nil) {
         deferred = deferred || unreliable
+        if deferred, self.reason == nil { self.reason = reason }
     }
 }
 
@@ -43,6 +48,8 @@ final class MeetingRecorder {
     @ObservationIgnored private(set) var level: Float = 0
     @ObservationIgnored var visible = false
     @ObservationIgnored private var networkMode = MeetingNetworkMode()
+    /// Why the session went deferred, for the pending marker.
+    var deferReason: String? { networkMode.reason }
     @ObservationIgnored private var liveTranscript = LiveMeetingTranscript()
     @ObservationIgnored private let polisher = LiveSpeechPolisher()
     @ObservationIgnored private var queuedPolish: [Int] = []
@@ -196,7 +203,7 @@ final class MeetingRecorder {
 
     func updateConnectivity() {
         guard phase == .recording || phase == .paused else { return }
-        if forceOffline || deferForTest { deferTranscription(); return }
+        if forceOffline || deferForTest { deferTranscription(reason: "test"); return }
         // A momentary path blip (wifi↔cellular handoff, VPN toggle) must
         // not kill a healthy stream — defer only if the connection stays
         // unreliable for a few seconds.
@@ -206,7 +213,7 @@ final class MeetingRecorder {
                 try? await Task.sleep(for: .seconds(3))
                 guard let self, !Task.isCancelled else { return }
                 self.deferCheckTask = nil
-                if self.unreliableConnection?() == true { self.deferTranscription() }
+                if self.unreliableConnection?() == true { self.deferTranscription(reason: "offline") }
             }
         } else {
             deferCheckTask?.cancel()
@@ -214,9 +221,10 @@ final class MeetingRecorder {
         }
     }
 
-    private func deferTranscription(unreliable: Bool = true) {
+    private func deferTranscription(unreliable: Bool = true,
+                                    reason: String = "offline") {
         let alreadyDeferred = networkMode.deferred
-        networkMode.update(unreliable: unreliable)
+        networkMode.update(unreliable: unreliable, reason: reason)
         guard networkMode.deferred, !alreadyDeferred else { return }
         offlineHint = true
         MainActor.assumeIsolated { polisher.cancel() }
@@ -265,7 +273,7 @@ final class MeetingRecorder {
                 // audio is re-transcribed properly after save, same as a
                 // mid-meeting stream failure.
                 self.clearCloudAudio()
-                self.deferTranscription()
+                self.deferTranscription(reason: "credential")
             }
         }
     }
@@ -340,7 +348,7 @@ final class MeetingRecorder {
         }
         stream.onFailure = { [weak self, weak stream] in
             guard let self, self.stream === stream else { return }
-            self.deferTranscription()
+            self.deferTranscription(reason: "streamFail")
         }
         self.stream = stream
         let onOpen: @MainActor () -> Void = { [weak self, weak stream] in
@@ -363,7 +371,7 @@ final class MeetingRecorder {
     private func drainCloudAudio(_ audio: MeetingStartupAudio, opened: Bool = false) {
         guard cloudAudio === audio else { return }
         guard let frames = audio.drain(opened: opened) else {
-            deferTranscription()
+            deferTranscription(reason: "drain")
             return
         }
         for frame in frames { stream?.appendPCM16(frame) }
@@ -592,7 +600,7 @@ final class MeetingRecorder {
         writer.stop()
         if !discarding, let audio = cloudAudio {
             if cloudReady { drainCloudAudio(audio) }
-            else { deferTranscription() }
+            else { deferTranscription(reason: "notReady") }
         }
         stopApple()
         if discarding {
@@ -617,7 +625,7 @@ final class MeetingRecorder {
     @MainActor
     func finishStream() async {
         if let stream, stream.sentSeconds > 0, !(await stream.finish(seconds: 2)) {
-            deferTranscription()
+            deferTranscription(reason: "finish")
         } else {
             closeCloudStream()
         }
