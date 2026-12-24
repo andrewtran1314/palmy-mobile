@@ -103,6 +103,8 @@ async function requireSession(request: Request, env: Env): Promise<Session | Res
 async function userCap(
   userId: string, bucket: "sync" | "files", tier: string, deps: UserDeps
 ): Promise<Response | null> {
+  // Pro has no daily sync/files ceiling — the caps brake free farming.
+  if (tier === "pro") return null;
   const used = await deps.counter.increment(`u:${userId}`, bucket, utcDay(deps.now()));
   if (used > (USER_LIMITS[tier] ?? USER_LIMITS.free)[bucket]) {
     return Response.json(
@@ -305,10 +307,10 @@ export async function syncPush(request: Request, deps: UserDeps): Promise<Respon
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.syncStore) return jsonError(503, "sync_not_configured");
-  const [plan, used] = await Promise.all([
-    planFor(deps.env, session.userId),
-    deps.counter.increment(`u:${session.userId}`, "sync", utcDay(deps.now())),
-  ]);
+  const plan = await planFor(deps.env, session.userId);
+  const used = plan.tier === "pro"
+    ? 0 // Pro: no daily sync ceiling — the cap brakes free farming only.
+    : await deps.counter.increment(`u:${session.userId}`, "sync", utcDay(deps.now()));
   if (used > (USER_LIMITS[plan.tier] ?? USER_LIMITS.free).sync) {
     return Response.json(
       { error: "rate_limited" },
@@ -378,10 +380,10 @@ export async function syncPull(request: Request, deps: UserDeps): Promise<Respon
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   if (!deps.syncStore) return jsonError(503, "sync_not_configured");
-  const [plan, used] = await Promise.all([
-    planFor(deps.env, session.userId),
-    deps.counter.increment(`u:${session.userId}`, "sync", utcDay(deps.now())),
-  ]);
+  const plan = await planFor(deps.env, session.userId);
+  const used = plan.tier === "pro"
+    ? 0 // Pro: no daily sync ceiling — the cap brakes free farming only.
+    : await deps.counter.increment(`u:${session.userId}`, "sync", utcDay(deps.now()));
   if (used > (USER_LIMITS[plan.tier] ?? USER_LIMITS.free).sync) {
     return Response.json(
       { error: "rate_limited" },
