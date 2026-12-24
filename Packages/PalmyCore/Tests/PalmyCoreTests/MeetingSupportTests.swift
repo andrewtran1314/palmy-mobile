@@ -178,6 +178,21 @@ final class MeetingSupportTests: XCTestCase {
         XCTAssertEqual(MeetingTranscript.uncoveredTail(of: "", end: 6), 6)
     }
 
+    func testLongestUncoveredGap() {
+        // Stop-time tail: a few seconds after the last line is stream lag,
+        // forgiven entirely by the 30s slack.
+        XCTAssertEqual(MeetingTranscript.longestUncoveredGap(
+            of: "[0:00] Hello, my name is Quang. Do you know me?", end: 6), 0)
+        // A ~7-minute interior hole clears the 5-minute prompt threshold.
+        let gappy = "[0:00] opening words here now\n[7:00] back after the drop"
+        XCTAssertEqual(MeetingTranscript.longestUncoveredGap(of: gappy, end: 480), 388)
+        // …a ~2.5-minute blip stays under it.
+        let blip = "[0:00] opening words here now\n[2:30] back again already"
+        XCTAssertEqual(MeetingTranscript.longestUncoveredGap(of: blip, end: 180), 118)
+        // No transcript at all — the whole take is one gap.
+        XCTAssertEqual(MeetingTranscript.longestUncoveredGap(of: "", end: 400), 370)
+    }
+
     func testMeetingSpeechLanguageSonioxHintsRestrictToUserLanguages() {
         XCTAssertEqual(MeetingSpeechLanguage.automatic.sonioxLanguageHints, ["vi", "en"])
         XCTAssertEqual(MeetingSpeechLanguage.vietnamese.sonioxLanguageHints, ["vi"])

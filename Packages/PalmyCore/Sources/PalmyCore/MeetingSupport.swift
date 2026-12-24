@@ -97,6 +97,21 @@ public enum MeetingTranscript {
         return max(0, end - last.upperBound)
     }
 
+    /// Longest stretch with no transcript coverage — head, interior gaps
+    /// between segments, and the tail — minus `slack` seconds forgiven as
+    /// natural pauses or stop-time stream lag. Threshold the opt-in
+    /// re-transcribe prompt on this so a dropped tail never prompts.
+    public static func longestUncoveredGap(of rawText: String, end: Int,
+                                           slack: Int = 30) -> Int {
+        var longest = 0, prevEnd = 0
+        for iv in coverageIntervals(segments(from: rawText)) {
+            longest = max(longest, iv.lowerBound - prevEnd)
+            prevEnd = iv.upperBound
+        }
+        longest = max(longest, end - prevEnd)
+        return max(0, longest - slack)
+    }
+
     /// Estimated [start, end) coverage per segment.
     public static func coverageIntervals(_ segments: [MeetingSegment]) -> [Range<Int>] {
         var out: [Range<Int>] = []

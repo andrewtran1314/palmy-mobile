@@ -273,6 +273,11 @@ final class MeetingSession {
         try? env.repo.setFields(itemId: itemId, fields)
     }
 
+    /// Untranscribed stretch that justifies the re-transcribe prompt —
+    /// 5 minutes of lost audio; anything shorter is stream lag or a
+    /// blip the user never noticed.
+    private static let gapPromptMinSeconds = 300
+
     /// Launch recovery: pending-audio dirs left by a killed recording are
     /// batch-transcribed and merged into the meeting item — which already
     /// exists (id == meetingId) when the recording was stopped normally.
@@ -431,7 +436,10 @@ final class MeetingSession {
         reportVoice(for: rec)
         let now = env.now()
         let pendingAudio = rec.pendingOfflineAudio
-        let gapAudio = rec.gapAudio
+        // Only flag a mid-meeting gap worth offering a re-transcribe for —
+        // a dropped stop tail or brief blip stays silent.
+        let gapAudio = rec.gapAudio && MeetingTranscript.longestUncoveredGap(
+            of: rec.transcript, end: rec.storedDuration) > Self.gapPromptMinSeconds
         if resumingItemId == rec.meetingId,
            var existing = try? env.repo.item(id: rec.meetingId),
            existing.deletedAt == nil {
