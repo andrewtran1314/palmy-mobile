@@ -78,8 +78,9 @@ struct SubscriptionsView: View {
                 viewing = sub
             }
         }
+        .task { await env.refreshFxIfNeeded() }
         .sheet(isPresented: $adding) {
-            AddSubscriptionSheet(defaultCurrency: defaultCurrency,
+            AddSubscriptionSheet(defaultCurrency: AppPrefs.displayCurrency,
                                  onSave: { save($0) })
         }
         .sheet(item: $viewing) { sub in
@@ -92,7 +93,7 @@ struct SubscriptionsView: View {
             }, onDelete: { deleteSub($0) })
         }
         .sheet(item: $editing) { sub in
-            SubscriptionForm(existing: sub, defaultCurrency: defaultCurrency,
+            SubscriptionForm(existing: sub, defaultCurrency: AppPrefs.displayCurrency,
                              onSave: { save($0) },
                              onToggleStatus: { s in
                 var t = s
@@ -136,10 +137,9 @@ struct SubscriptionsView: View {
     private var dashboard: some View {
         let active = subs.filter { $0.status == .active }
         if !active.isEmpty {
-            let currencies = SubscriptionLogic.totals(subs).map(\.currency)
-            let currency = currencies.contains(defaultCurrency)
-                ? defaultCurrency : (currencies.first ?? defaultCurrency)
-            let f = SubscriptionLogic.forecast(subs, currency: currency, now: env.now())
+            let currency = AppPrefs.displayCurrency
+            let f = SubscriptionLogic.forecast(subs, currency: currency,
+                                               now: env.now(), rates: env.fxRates)
 
             VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
                 HStack(spacing: 0) {
@@ -172,8 +172,8 @@ struct SubscriptionsView: View {
                     }
                 }
 
-                if currencies.count > 1 {
-                    Text("+ \(currencies.count - 1) more \(currencies.count - 1 == 1 ? "currency" : "currencies") not shown")
+                if !f.missingCurrencies.isEmpty {
+                    Text("+ \(f.missingCurrencies.count) \(f.missingCurrencies.count == 1 ? "currency" : "currencies") without rates not included")
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
                 }
@@ -201,36 +201,63 @@ struct SubscriptionsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Twelve rounded bars — current month in accent, the rest quiet.
+    /// Which bar the user is inspecting — nil shows the plain outlook row.
+    @State private var selectedBar: Int? = nil
+
+    /// Twelve rounded bars — tap one to see its month/year and amount.
     private func monthChart(_ monthly: [Decimal], currency: String) -> some View {
         let maxV = monthly.max() ?? 0
         let cal = Calendar.current
-        let startMonth = cal.component(.month, from: env.now()) - 1
+        let now = env.now()
+        let startMonth = cal.component(.month, from: now) - 1
         return VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(0..<12, id: \.self) { i in
                     VStack(spacing: 3) {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(i == 0 ? PalmyTheme.accent : PalmyTheme.accentSoft)
+                            .fill(i == selectedBar || (selectedBar == nil && i == 0)
+                                  ? PalmyTheme.accent : PalmyTheme.accentSoft)
                             .frame(height: max(4, 44 * barFraction(monthly[i], max: maxV)))
                         Text("\((startMonth + i) % 12 + 1)")
                             .font(PalmyFont.caption)
-                            .foregroundStyle(i == 0 ? PalmyTheme.fg : PalmyTheme.fgMuted)
+                            .foregroundStyle(i == selectedBar || (selectedBar == nil && i == 0)
+                                             ? PalmyTheme.fg : PalmyTheme.fgMuted)
                     }
                     .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        selectedBar = selectedBar == i ? nil : i
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        cal.date(byAdding: .month, value: i, to: now)?
+                            .formatted(.dateTime.month(.wide).year()) ?? "")
+                    .accessibilityValue(money(monthly[i], currency))
                 }
             }
             .frame(height: 64, alignment: .bottom)
             HStack {
-                Text("12-month outlook")
-                    .font(PalmyFont.caption)
-                    .foregroundStyle(PalmyTheme.fgMuted)
-                Spacer()
-                if maxV > 0 {
-                    Text("peak \(money(maxV, currency))")
+                if let i = selectedBar,
+                   let date = cal.date(byAdding: .month, value: i, to: now) {
+                    Text(date.formatted(.dateTime.month(.abbreviated).year()))
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fg)
+                    Spacer()
+                    Text(money(monthly[i], currency))
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fg)
+                        .tabular()
+                } else {
+                    Text("12-month outlook")
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.fgMuted)
-                        .tabular()
+                    Spacer()
+                    if maxV > 0 {
+                        Text("peak \(money(maxV, currency))")
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                            .tabular()
+                    }
                 }
             }
         }
@@ -351,10 +378,6 @@ struct SubscriptionsView: View {
         case .year: return n > 1 ? String(localized: "\(n) years") : String(localized: "year")
         case .custom: return n > 1 ? String(localized: "\(n) months") : String(localized: "month")
         }
-    }
-
-    private var defaultCurrency: String {
-        Locale.current.currency?.identifier ?? "USD"
     }
 
     /// Locale-aware currency: "260.000 ₫" in vi, "₫260,000" in en.

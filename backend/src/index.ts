@@ -87,6 +87,12 @@ export function createHandler(deps: HandlerDeps) {
         return shareVerify(request, userDeps, shareVerifyMatch[1]);
       }
 
+      // FX table for the Renewals dashboard — public static data, edge-cached
+      // a month so upstream fetches are rare (monthly cadence is intentional).
+      if (path === "/v1/fx" && request.method === "GET") {
+        return fxRates(deps);
+      }
+
       const keyCheck = await checkClientKey(request, deps.env);
       if (keyCheck) return keyCheck;
 
@@ -1337,6 +1343,30 @@ async function sttToken(request: Request, deps: HandlerDeps, deviceKey: string,
     }
   }
   return jsonError(502, "stt_upstream_error");
+}
+
+/// GET /v1/fx — USD-based FX table for the Renewals dashboard's currency
+/// conversion. Proxied through the Worker so the app talks to us (not a
+/// third party), and cf.cacheTtl keeps the upstream call to ~once a month
+/// per edge — real-time rates aren't needed for an estimate.
+const FX_UPSTREAM = "https://open.er-api.com/v6/latest/USD";
+const FX_CACHE_TTL = 30 * 86_400; // seconds
+
+async function fxRates(deps: HandlerDeps): Promise<Response> {
+  try {
+    const res = await deps.fetch(FX_UPSTREAM, {
+      cf: { cacheTtl: FX_CACHE_TTL, cacheEverything: true },
+    } as RequestInit);
+    if (!res.ok) return jsonError(502, "fx_unavailable");
+    const data = (await res.json()) as { rates?: Record<string, number> };
+    if (!data.rates || typeof data.rates !== "object") return jsonError(502, "fx_unavailable");
+    return Response.json(
+      { base: "USD", asOf: deps.now().getTime(), rates: data.rates },
+      { headers: { "Cache-Control": "public, max-age=86400" } },
+    );
+  } catch {
+    return jsonError(502, "fx_unavailable");
+  }
 }
 
 function toBase64(bytes: Uint8Array): string {

@@ -20,6 +20,10 @@ public final class AppEnvironment {
     public private(set) var capture: CaptureService!
     public let extraction: ProxyExtractionProvider
     public let ocr: OCRRouter
+    /// Latest FX table for Renewals currency conversion — starts from the
+    /// cached/bundled snapshot; `refreshFxIfNeeded` swaps it when stale.
+    public private(set) var fxRates: ExchangeRates
+    private let fxStore = ExchangeRateStore()
     public private(set) var notifications: NotificationAdapter!
     public let deviceId: String
     public private(set) var filesDir: URL!
@@ -255,6 +259,7 @@ public final class AppEnvironment {
                         cloud: CloudOCRProvider(baseURL: proxyBase,
                                                 deviceToken: { token },
                                                 clientKey: clientKey))
+        fxRates = fxStore.rates
 
         // Bind to the cached user's store when a session exists, else the
         // unclaimed store — the signed-in user's data is never bound for
@@ -404,6 +409,13 @@ public final class AppEnvironment {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
             self?.mascotCelebrating = false
         }
+    }
+
+    /// Pulls a fresh FX table when the cached one is over a month old —
+    /// cheap to call on view appear; a no-op while still fresh.
+    public func refreshFxIfNeeded() async {
+        let r = await fxStore.refreshIfStale()
+        if r != fxRates { fxRates = r }
     }
 
     /// All live reminders, for NotificationAdapter.apply.

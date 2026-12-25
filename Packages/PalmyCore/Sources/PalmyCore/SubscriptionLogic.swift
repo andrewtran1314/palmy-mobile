@@ -161,11 +161,28 @@ public enum SubscriptionLogic {
         public var monthly: [Decimal]
         /// Monthly-normalized spend per category, largest first.
         public var categories: [(category: SubscriptionCategory, monthly: Decimal)]
+        /// Active subscriptions in these currencies had no FX rate — they're
+        /// excluded from the figures (surfaced as a footnote, not hidden).
+        public var missingCurrencies: Set<String>
     }
 
+    /// All active subs are converted into `currency`. Same-currency subs
+    /// always convert (factor 1); others need a rate — without `rates` (or a
+    /// missing pair) they're skipped and reported via `missingCurrencies`.
     public static func forecast(_ subs: [Subscription], currency: String, now: Date,
-                                calendar: Calendar = .init(identifier: .gregorian)) -> SpendForecast {
-        let active = subs.filter { $0.status == .active && $0.currency == currency }
+                                calendar: Calendar = .init(identifier: .gregorian),
+                                rates: ExchangeRates? = nil) -> SpendForecast {
+        var missing: Set<String> = []
+        var converted: [(sub: Subscription, factor: Decimal)] = []
+        for s in subs where s.status == .active {
+            if s.currency == currency {
+                converted.append((s, 1))
+            } else if let rates, let factor = rates.convert(1, from: s.currency, to: currency) {
+                converted.append((s, factor))
+            } else {
+                missing.insert(s.currency)
+            }
+        }
         let comps = calendar.dateComponents([.year], from: now)
         let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now))!
         let yearStart = calendar.date(from: DateComponents(year: comps.year ?? 2000, month: 1, day: 1))!
@@ -177,9 +194,9 @@ public enum SubscriptionLogic {
         var yearTotal: Decimal = 0
         var next30: Decimal = 0
         var catMap: [SubscriptionCategory: Decimal] = [:]
-        for s in active {
-            let amount = parseAmount(s.amount)
-            catMap[SubscriptionCategory.infer(s.name), default: 0] += monthlyEquivalent(s)
+        for (s, factor) in converted {
+            let amount = parseAmount(s.amount) * factor
+            catMap[SubscriptionCategory.infer(s.name), default: 0] += monthlyEquivalent(s) * factor
             for r in renewalsBetween(s, from: yearStart, to: windowEnd, calendar: calendar) {
                 if r < yearEnd { yearTotal += amount }
                 if r >= monthStart,
@@ -193,7 +210,8 @@ public enum SubscriptionLogic {
         return SpendForecast(
             currency: currency, thisMonth: monthly[0], thisYear: yearTotal,
             next30Days: next30, monthly: monthly,
-            categories: catMap.sorted { $0.value > $1.value }.map { ($0.key, $0.value) })
+            categories: catMap.sorted { $0.value > $1.value }.map { ($0.key, $0.value) },
+            missingCurrencies: missing)
     }
 
     /// Renewal fire dates for notifications: remindDaysBefore at remindHour

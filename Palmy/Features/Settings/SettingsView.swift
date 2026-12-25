@@ -30,6 +30,13 @@ struct SettingsView: View {
     @State private var showSummaryTone = false
     @State private var showSummaryLength = false
     @AppStorage(AppPrefs.openCaptureKey) private var openCapture = false
+    @AppStorage(AppPrefs.displayCurrencyKey)
+    private var displayCurrency = Locale.current.currency?.identifier ?? "USD"
+    @State private var showCurrency = false
+    /// Codes offered in the picker — major currencies; the current value is
+    /// appended when it isn't listed.
+    private static let currencyChoices =
+        ["USD", "VND", "EUR", "GBP", "JPY", "SGD", "AUD", "KRW", "BRL", "CAD", "CHF", "CNY"]
     @AppStorage(AppPrefs.renewalRemindDaysKey) private var renewalDays = 3
     @AppStorage(AppPrefs.reminderMinutesKey) private var reminderMinutes = 9 * 60
     @State private var reminderTime = Calendar.current.date(
@@ -174,6 +181,24 @@ struct SettingsView: View {
                     .font(PalmyFont.caption)
                     .foregroundStyle(PalmyTheme.accent)
                     .accessibilityIdentifier("settingsLanguageRestartHint")
+            }
+
+            row(String(localized: "Display currency"),
+                subtitle: String(localized: "Renewals totals convert to this currency"),
+                value: displayCurrency,
+                chevron: true) {
+                showCurrency = true
+            }
+            .accessibilityIdentifier("settingsDisplayCurrency")
+            .confirmationDialog(String(localized: "Display currency"),
+                                isPresented: $showCurrency,
+                                titleVisibility: .visible) {
+                ForEach(Self.currencyChoices
+                            + (Self.currencyChoices.contains(displayCurrency) ? [] : [displayCurrency]),
+                        id: \.self) { code in
+                    Button(code) { displayCurrency = code }
+                }
+                Button(String(localized: "Cancel"), role: .cancel) {}
             }
 
             row(String(localized: "Dictation style"),

@@ -86,6 +86,16 @@ enum AppPrefs {
         UserDefaults.standard.object(forKey: notetakerMaxMinutesKey) as? Int ?? 120
     }
 
+    /// Currency the Renewals dashboard totals convert into. Defaults to the
+    /// device locale's currency; every other-currency sub converts via the
+    /// monthly FX table (ExchangeRates).
+    static let displayCurrencyKey = "palmy.displayCurrency"
+    static var displayCurrency: String {
+        get { UserDefaults.standard.string(forKey: displayCurrencyKey)
+              ?? Locale.current.currency?.identifier ?? "USD" }
+        set { UserDefaults.standard.set(newValue, forKey: displayCurrencyKey) }
+    }
+
     /// Meeting summary defaults: style / tone / length.
     static let summaryStyleKey = "palmy.summaryStyle"
     static var summaryStyle: String {

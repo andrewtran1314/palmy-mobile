@@ -175,6 +175,42 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(f.monthly.count, 12)
         XCTAssertEqual(f.monthly[0], 10)               // Jun
         XCTAssertEqual(f.monthly[9], 10 + 120)         // Mar 2027: monthly + yearly
+        XCTAssertEqual(f.missingCurrencies, ["EUR"])   // no rates → excluded + flagged
+    }
+
+    /// With an FX table, foreign-currency subs convert into the display
+    /// currency instead of being dropped; missing pairs still flag.
+    func testForecastConvertsCurrenciesViaRates() {
+        let now = d(2026, 6, 10)
+        let eur = Subscription(id: UUID(), createdAt: Date(), updatedAt: Date(), deletedAt: nil,
+                               deviceId: "d", name: "E", amount: "50", currency: "EUR",
+                               cycle: .month, intervalCount: 1, anchorDay: 1,
+                               nextRenewal: d(2026, 6, 5), status: .active)
+        let vnd = Subscription(id: UUID(), createdAt: Date(), updatedAt: Date(), deletedAt: nil,
+                               deviceId: "d", name: "V", amount: "250000", currency: "VND",
+                               cycle: .month, intervalCount: 1, anchorDay: 1,
+                               nextRenewal: d(2026, 6, 5), status: .active)
+        let jpy = Subscription(id: UUID(), createdAt: Date(), updatedAt: Date(), deletedAt: nil,
+                               deviceId: "d", name: "J", amount: "1500", currency: "JPY",
+                               cycle: .month, intervalCount: 1, anchorDay: 1,
+                               nextRenewal: d(2026, 6, 5), status: .active)
+        // 1 USD = 0.5 EUR / 25_000 VND → €50 = $100; ₫250k = $10; JPY unpriced.
+        let rates = ExchangeRates(asOf: now, table: ["USD": 1, "EUR": 0.5, "VND": 25_000])
+        let f = SubscriptionLogic.forecast([eur, vnd, jpy], currency: "USD",
+                                           now: now, calendar: cal, rates: rates)
+        XCTAssertEqual(f.thisMonth, 110)
+        XCTAssertEqual(f.next30Days, 110)
+        XCTAssertEqual(f.missingCurrencies, ["JPY"])
+        // Category breakdown is converted too.
+        XCTAssertEqual(f.categories.map(\.monthly).reduce(0, +), 110)
+    }
+
+    func testExchangeRatesConvert() {
+        let r = ExchangeRates(asOf: Date(), table: ["USD": 1, "EUR": 0.5, "VND": 25_000])
+        XCTAssertEqual(r.convert(100, from: "USD", to: "VND"), 2_500_000)
+        XCTAssertEqual(r.convert(50, from: "EUR", to: "USD"), 100)
+        XCTAssertEqual(r.convert(7, from: "USD", to: "USD"), 7)   // identity
+        XCTAssertNil(r.convert(1, from: "BTC", to: "USD"))        // unknown pair
     }
 
     func testCategoryInfer() {
