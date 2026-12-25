@@ -162,8 +162,11 @@ footer a { color: var(--fg); text-decoration: none; border-bottom: 1px solid var
 </html>`;
 }
 
+// Public identifier — shipped to the client inside the widget markup anyway.
+const TURNSTILE_SITE_KEY_FALLBACK = "0x4AAAAAAHBFcJ5mVI03lRqh";
+
 function pinPage(env: Env, id: string, error: "" | "pin" | "bot"): string {
-  const sitekey = env.TURNSTILE_SITE_KEY ?? "";
+  const sitekey = env.TURNSTILE_SITE_KEY ?? TURNSTILE_SITE_KEY_FALLBACK;
   const errMsg = error === "pin" ? "Incorrect code — try again."
     : error === "bot" ? "Verification failed — try again." : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
