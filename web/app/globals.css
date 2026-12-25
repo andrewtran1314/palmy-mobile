@@ -522,6 +522,34 @@ main:focus { outline: none; }
 .plan-details dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 .price-note { margin-top: 16px; font-size: 14px; color: var(--fg-muted); max-width: 76ch; }
 .price-note p + p { margin-top: 6px; }
+.faq { padding-block: 64px; }
+.faq-list {
+  margin-top: 24px;
+  max-width: 76ch;
+  border-top: 1px solid var(--border);
+}
+.faq-list details { border-bottom: 1px solid var(--border); }
+.faq-list summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 16px;
+  list-style: none;
+  cursor: pointer;
+}
+.faq-list summary::-webkit-details-marker { display: none; }
+.faq-list summary strong { font-size: 17px; font-weight: 650; text-wrap: pretty; }
+.faq-list summary svg { flex: none; align-self: center; color: var(--fg-muted); transition: transform .18s ease-out; }
+.faq-list details[open] summary svg { transform: rotate(180deg); }
+.faq-list details p {
+  max-width: 68ch;
+  margin: -4px 0 16px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--fg-muted);
+  text-wrap: pretty;
+}
 .closing {
   display: flex;
   align-items: flex-start;

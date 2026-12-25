@@ -69,5 +69,12 @@ export function jsonLd(language: Language) {
       logo: new URL("/palmy/icon.png", origin).href,
       ...(supportEmail ? { email: supportEmail } : {}),
     },
+    {
+      "@context": "https://schema.org", "@type": "FAQPage",
+      mainEntity: t.faqItems.map(([question, answer]) => ({
+        "@type": "Question", name: question,
+        acceptedAnswer: { "@type": "Answer", text: answer },
+      })),
+    },
   ];
 }

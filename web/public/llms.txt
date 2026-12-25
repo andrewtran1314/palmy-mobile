@@ -1,0 +1,24 @@
+# Palmy
+
+> Palmy is an iPhone app that captures voice notes, meeting recordings, and photos of bills, receipts, and documents — then reads them to produce searchable notes, reminders, and subscription tracking. It works offline and syncs when you're back online. The interface and transcription support English and Vietnamese.
+
+## What it does
+
+- Records meetings and produces transcripts, summaries, and action items
+- Reads photos of bills, receipts, and documents to extract dates, amounts, and tasks
+- Answers questions about saved items with natural-language search ("Ask Palmy")
+- Tracks subscriptions and forecasts renewal spend on a dashboard
+- Shares meeting summaries through public or PIN-protected links
+- Stores originals on-device; optional sign-in syncs items through Palmy's cloud
+
+## Plans
+
+- Free: everyday capture, library, reminders, and offline recording
+- Pro: unlimited AI help, longer recordings, and cloud file retention
+
+## Links
+
+- [Website](https://palmyapp.com/)
+- [Tiếng Việt](https://palmyapp.com/vi/)
+- [Privacy](https://palmyapp.com/privacy)
+- [Support](https://palmyapp.com/support)

@@ -83,6 +83,18 @@ export function Landing({ language }: { language: Language }) {
       </div>
     </section>
 
+    <section id="faq" className="wrap faq" aria-labelledby="faq-title">
+      <div className="feature-heading">
+        <h2 className="section-title" id="faq-title">{t.faqTitle}</h2>
+      </div>
+      <div className="faq-list">
+        {t.faqItems.map(([question, answer]) => <details key={question}>
+          <summary><strong>{question}</strong><ChevronDown size={15} aria-hidden="true" /></summary>
+          <p>{answer}</p>
+        </details>)}
+      </div>
+    </section>
+
     <section className="wrap closing" aria-labelledby="closing-title">
       <div>
         <h2 className="section-title" id="closing-title">{t.closingTitle}</h2>
