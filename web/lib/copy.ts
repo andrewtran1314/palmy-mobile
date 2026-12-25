@@ -56,7 +56,8 @@ export const copy = {
     free: "Free", pro: "Palmy Pro", freePeriod: "No subscription",
     freePitch: "For personal notes, everyday reminders and the occasional scan.",
     proPitch: "For more AI help, longer recordings, and keeping your originals in the cloud.",
-    monthly: "per month", yearly: "per year", annualSavings: (value: number) => `${value}% less than 12 monthly payments`,
+    monthly: "per month", yearly: "per year", monthlyPlan: "Monthly", yearlyPlan: "Yearly",
+    annualSavings: (value: number) => `${value}% less than 12 monthly payments`,
     billedYearly: (total: string) => `${total} billed yearly`,
     planRows: [
       ["AI reads, summaries & questions", "50 uses/week after sign-in", "Unlimited for everyday use*"],
@@ -130,7 +131,8 @@ export const copy = {
     free: "Miễn phí", pro: "Palmy Pro", freePeriod: "Không cần đăng ký gói",
     freePitch: "Cho ghi chú cá nhân, lời nhắc hằng ngày và những lần quét tài liệu.",
     proPitch: "Dùng AI nhiều hơn, ghi âm lâu hơn và giữ tệp gốc trên đám mây.",
-    monthly: "mỗi tháng", yearly: "mỗi năm", annualSavings: (value: number) => `Tiết kiệm ${value}% so với trả 12 tháng`,
+    monthly: "mỗi tháng", yearly: "mỗi năm", monthlyPlan: "Trả theo tháng", yearlyPlan: "Trả theo năm",
+    annualSavings: (value: number) => `Tiết kiệm ${value}% so với trả 12 tháng`,
     billedYearly: (total: string) => `Thanh toán ${total} mỗi năm`,
     planRows: [
       ["AI đọc, tóm tắt và trả lời", "50 lượt/tuần sau khi đăng nhập", "Không giới hạn khi dùng thông thường*"],

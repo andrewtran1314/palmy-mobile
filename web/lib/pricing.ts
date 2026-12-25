@@ -36,7 +36,7 @@ export function referencePrices(language: Language) {
   const savings = (perMonth: number, perYear: number) => Math.max(0, Math.round((1 - perYear / (perMonth * 12)) * 100));
   const prices: Record<"US" | "VN", ReferencePrice> = {
     US: { free: language === "vi" ? "0 USD" : "$0", monthly: usd(monthly), yearly: usd(yearly), savings: savings(monthly, yearly) },
-    VN: { free: vnd(0), monthly: vnd(vndMonthly), yearly: vnd(vndYearly), yearlyMonthly: vnd(vndYearly / 12), savings: savings(vndMonthly, vndYearly) },
+    VN: { free: vnd(0), monthly: vnd(vndMonthly), yearly: vnd(vndYearly), yearlyMonthly: vnd(Math.round(vndYearly / 12)), savings: savings(vndMonthly, vndYearly) },
   };
   return prices;
 }

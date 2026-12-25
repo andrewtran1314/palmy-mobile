@@ -2,9 +2,20 @@ import { countryCode, countryCookie, languageCode, languageCookie, languageParam
 
 type Context = { request: Request & { cf?: { country?: string } }; next: () => Promise<Response> };
 
+/// Shareable clean paths for landing sections — `palmyapp.com/features`
+/// reads better than `palmyapp.com/#features` when pasted elsewhere.
+const sectionRedirects: Record<string, string> = {
+  "/features": "/#features",
+  "/plans": "/#plans",
+  "/vi/features": "/vi/#features",
+  "/vi/plans": "/vi/#plans",
+};
+
 export async function onRequest({ request, next }: Context) {
   if (request.method !== "GET" && request.method !== "HEAD") return next();
   const url = new URL(request.url);
+  const section = sectionRedirects[url.pathname.replace(/\/+$/, "")];
+  if (section) return Response.redirect(url.origin + section, 301);
   const home = url.pathname === "/";
   const routeLanguage = /^\/vi(?:\/|$)/.test(url.pathname) ? "vi" : "en";
   const cookies = request.headers.get("Cookie") ?? "";

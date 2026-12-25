@@ -487,11 +487,24 @@ main:focus { outline: none; }
   border: 1px solid var(--border);
 }
 .plan-free .plan-rate { background: none; border-color: transparent; padding-inline: 0; }
-.plan-pro .plan-rate:last-child {
+.plan-rate-yearly {
   background: var(--accent-soft);
   border-color: transparent;
 }
+.plan-rate-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--fg-muted);
+}
+.plan-rate-yearly .plan-rate-name {
+  justify-self: start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .plan-rate .annual-total { color: var(--fg); font-size: 13px; font-weight: 600; }
+.plan-rate-save { color: var(--fg); }
 .plan-rate strong {
   font: 700 clamp(20px, 3vw, 32px)/1.25 var(--font-brand), system-ui, sans-serif;
   letter-spacing: -.035em;
