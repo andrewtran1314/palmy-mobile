@@ -14,6 +14,7 @@ import type { UserDeps } from "./userSync";
 const SHARE_ID_BYTES = 16; // 128-bit → 22-char base64url, unguessable
 const GET_SHARE_IP_LIMIT = 120; // per 10 min per IP
 const CREATE_SHARE_DAY_LIMIT = 60; // per user per UTC day
+const SHARE_TTL_MS = 30 * 86_400_000; // links die after 30 days
 
 function shareId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(SHARE_ID_BYTES));
@@ -118,12 +119,15 @@ export async function shareCreate(request: Request, deps: UserDeps): Promise<Res
       .map((f) => ({ key: f.k, value: f.v })),
     includeTranscript);
   const id = shareId();
+  const now = deps.now().getTime();
+  const expiresAt = now + SHARE_TTL_MS;
   await deps.env.DB.prepare(
-    "INSERT INTO shares (id, user_id, item_id, snapshot, created_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, session.userId, itemId, JSON.stringify(snap), deps.now().getTime()).run();
+    "INSERT INTO shares (id, user_id, item_id, snapshot, created_at, expires_at) " +
+    "VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, session.userId, itemId, JSON.stringify(snap), now, expiresAt).run();
   const base = ((deps.env as { SHARE_BASE_URL?: string }).SHARE_BASE_URL ?? "https://palmyapp.com")
     .replace(/\/+$/, "");
-  return Response.json({ id, url: `${base}/m/${id}` });
+  return Response.json({ id, url: `${base}/m/${id}`, expiresAt });
 }
 
 /// GET /v1/share/:id — public, rate-limited per IP. No auth: the id itself is
@@ -131,8 +135,9 @@ export async function shareCreate(request: Request, deps: UserDeps): Promise<Res
 export async function shareGet(request: Request, deps: UserDeps, id: string): Promise<Response> {
   if (!/^[A-Za-z0-9_-]{16,32}$/.test(id)) return jsonError(404, "share_not_found");
   if (await shareGetRateLimited(request, deps)) return jsonError(429, "rate_limited");
-  const row = await deps.env.DB.prepare("SELECT snapshot FROM shares WHERE id = ?")
-    .bind(id).first<{ snapshot: string }>();
+  const row = await deps.env.DB.prepare(
+    "SELECT snapshot FROM shares WHERE id = ? AND (expires_at IS NULL OR expires_at > ?)")
+    .bind(id, deps.now().getTime()).first<{ snapshot: string }>();
   if (!row) return jsonError(404, "share_not_found");
   return new Response(row.snapshot, {
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
@@ -153,8 +158,9 @@ export async function shareList(request: Request, deps: UserDeps): Promise<Respo
   const session = await requireSession(request, deps.env);
   if (session instanceof Response) return session;
   const rows = await deps.env.DB.prepare(
-    "SELECT id, item_id AS itemId, created_at AS createdAt FROM shares " +
-    "WHERE user_id = ? ORDER BY created_at DESC LIMIT 100")
-    .bind(session.userId).all<{ id: string; itemId: string; createdAt: number }>();
+    "SELECT id, item_id AS itemId, created_at AS createdAt, expires_at AS expiresAt " +
+    "FROM shares WHERE user_id = ? ORDER BY created_at DESC LIMIT 100")
+    .bind(session.userId)
+    .all<{ id: string; itemId: string; createdAt: number; expiresAt: number | null }>();
   return Response.json({ shares: rows.results ?? [] });
 }

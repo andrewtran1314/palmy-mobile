@@ -28,7 +28,7 @@ struct MeetingShareSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
                     Text("Anyone with the link can read this meeting's summary on palmyapp.com. "
-                         + "The transcript stays private unless you include it.")
+                         + "The transcript stays private unless you include it. Links expire after 30 days.")
                         .font(PalmyFont.footnote)
                         .foregroundStyle(PalmyTheme.fgMuted)
 
@@ -67,23 +67,38 @@ struct MeetingShareSheet: View {
         .task { await checkExisting() }
     }
 
+    private var expiresLabel: String? {
+        let ms = share?.expiresAt ?? existing?.expiresAt
+        guard let ms else { return nil }
+        return "Expires " + Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+            .formatted(date: .abbreviated, time: .omitted)
+    }
+
     private func linkBlock(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
-            HStack(spacing: PalmyTheme.Spacing.sm) {
-                Text(url.absoluteString)
-                    .font(PalmyFont.footnote)
-                    .foregroundStyle(PalmyTheme.fg)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Button { copy(url) } label: {
-                    Image(systemName: "doc.on.doc")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: PalmyTheme.Spacing.sm) {
+                    Text(url.absoluteString)
+                        .font(PalmyFont.footnote)
                         .foregroundStyle(PalmyTheme.fg)
-                        .frame(width: 44, height: 44)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button { copy(url) } label: {
+                        Image(systemName: "doc.on.doc")
+                            .foregroundStyle(PalmyTheme.fg)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Copy link")
                 }
-                .accessibilityLabel("Copy link")
+                if let expiresLabel {
+                    Text(expiresLabel)
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
             }
             .padding(.leading, PalmyTheme.Spacing.md)
+            .padding(.vertical, 4)
             .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
             .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
                 .strokeBorder(PalmyTheme.border, lineWidth: 1))

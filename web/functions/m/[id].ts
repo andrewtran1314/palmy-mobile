@@ -148,7 +148,7 @@ background:#faf9f7;color:#1a1814;font:16px/1.6 -apple-system,BlinkMacSystemFont,
 main{max-width:420px;padding:20px;text-align:center}h1{font-size:22px;margin:0 0 8px}
 p{color:#625d55}a{color:#1a1814}</style></head>
 <body><main><h1>This link isn't available</h1>
-<p>It may have been revoked by the owner.</p>
+<p>It may have expired or been revoked by the owner.</p>
 <p><a href="/">Go to Palmy</a></p></main></body></html>`;
 }
 

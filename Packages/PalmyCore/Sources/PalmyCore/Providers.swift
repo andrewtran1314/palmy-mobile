@@ -958,10 +958,13 @@ public struct UsageStatus: Codable, Sendable, Equatable {
 public struct MeetingShare: Codable, Sendable, Equatable {
     public var id: String
     public var url: String
+    /// Epoch ms — links die 30 days after creation.
+    public var expiresAt: Int?
 
-    public init(id: String, url: String) {
+    public init(id: String, url: String, expiresAt: Int? = nil) {
         self.id = id
         self.url = url
+        self.expiresAt = expiresAt
     }
 }
 
@@ -970,11 +973,13 @@ public struct ShareRef: Codable, Sendable, Equatable {
     public var id: String
     public var itemId: String
     public var createdAt: Int
+    public var expiresAt: Int?
 
-    public init(id: String, itemId: String, createdAt: Int) {
+    public init(id: String, itemId: String, createdAt: Int, expiresAt: Int? = nil) {
         self.id = id
         self.itemId = itemId
         self.createdAt = createdAt
+        self.expiresAt = expiresAt
     }
 }
 
