@@ -1,5 +1,13 @@
 import Foundation
 
+/// Product-wide ceilings that both the share extension and the app need —
+/// keep them in sync with the Worker's MAX_FILE_BYTES / MAX_STT_BYTES (25 MB).
+public enum Limits {
+    /// Max bytes for any single file — photos, PDFs, audio. Oversized drops
+    /// are refused at the edge, never queued for cloud upload.
+    public static let maxFileBytes = 25 * 1024 * 1024
+}
+
 /// One payload dropped into the App Group inbox by the share extension.
 public struct InboxPayload: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {

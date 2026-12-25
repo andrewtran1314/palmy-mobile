@@ -18,8 +18,9 @@ export const SESSION_TTL_MS = 365 * 24 * 3600 * 1000;
 export const SESSION_RENEW_AFTER_MS = 24 * 3600 * 1000;
 export const MAX_PUSH_RECORDS = 500;
 export const MAX_PUSH_BODY = 1024 * 1024; // 1 MB
+/// One file cap for every plan — 25 MB, matching the STT ceiling. Large
+/// uploads are refused outright (413); we don't tier the file size.
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const FREE_FILE_BYTES = 10 * 1024 * 1024;
 /// Uploads/day and the absolute request ceilings per plan tier.
 export const USER_LIMITS: Record<string, { sync: number; files: number }> = {
   free: { sync: 2000, files: 30 },
@@ -461,7 +462,7 @@ export async function filePut(request: Request, deps: UserDeps,
   const capped = await userCap(session.userId, "files", plan.tier, deps);
   if (capped) return capped;
 
-  const maxBytes = plan.tier === "pro" ? MAX_FILE_BYTES : FREE_FILE_BYTES;
+  const maxBytes = MAX_FILE_BYTES;
   const len = Number(request.headers.get("content-length") ?? 0);
   if (len > maxBytes) return jsonError(413, "file_too_large");
   const sha256 = request.headers.get("x-file-sha256") ?? null;

@@ -208,6 +208,26 @@ final class CaptureTests: XCTestCase {
         #endif
     }
 
+    /// Files over the 25 MB cap are refused at ingest — never stored, never
+    /// queued for the cloud upload that would only 413 anyway.
+    func testOversizedPDFFallsBackToRefusal() async throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".pdf")
+        // Sparse file: the header is a real PDF, the tail is just a hole.
+        let handle = try FileHandle(forWritingTo: {
+            try Self.minimalPDF(text: "x").write(to: tmp)
+            return tmp
+        }())
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try handle.truncate(atOffset: UInt64(Limits.maxFileBytes + 1))
+        try handle.close()
+        let (svc, _, _, _) = try makeStack(ocr: OCRResult(text: "x", confidence: 0.9))
+        do {
+            _ = try await svc.ingestPDF(tmp)
+            XCTFail("oversized PDF must be refused")
+        } catch CaptureService.CaptureError.fileTooLarge {}
+    }
+
     /// One session = one item: text + 2 images + 1 scanned PDF produce a
     /// single item with 4 attachments and combined rawText.
     func testCaptureBundleCreatesOneItemFromMixedInputs() async throws {

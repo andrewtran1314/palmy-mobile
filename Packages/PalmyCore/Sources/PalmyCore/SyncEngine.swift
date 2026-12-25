@@ -485,6 +485,9 @@ public actor SyncEngine {
         var firstError: Error?
         for a in pending {
             do {
+                // Over the 25 MB cloud cap — keep the local file but never
+                // upload; the Worker would refuse it anyway.
+                guard a.byteSize <= Limits.maxFileBytes else { continue }
                 let url = a.fileURL(filesDir: filesDir)
                 guard let data = try? Data(contentsOf: url) else { continue }
                 try await transport.putFile(attachmentId: a.id.uuidString, thumb: false,
@@ -534,6 +537,7 @@ public actor SyncEngine {
             default: continue
             }
             do {
+                guard a.byteSize <= Limits.maxFileBytes else { continue }
                 let url = a.fileURL(filesDir: filesDir)
                 // Local file gone → nothing to restore; it stays expired.
                 guard let data = try? Data(contentsOf: url) else { continue }

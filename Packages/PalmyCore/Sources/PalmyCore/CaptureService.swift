@@ -193,9 +193,15 @@ public struct CaptureService: Sendable {
                           pageBase: Int) async throws -> (attachments: [Attachment], text: String) {
         var rawText = ""
         var attachments: [Attachment] = []
+        // Refuse oversized files at the edge — they exceed the cloud cap.
+        if let size = (try? FileManager.default
+            .attributesOfItem(atPath: url.path)[.size] as? Int) ?? nil,
+           size > Limits.maxFileBytes {
+            throw CaptureError.fileTooLarge
+        }
         #if canImport(PDFKit)
         if let doc = PDFDocument(url: url) {
-            if let data = try? Data(contentsOf: url) {
+            if let data = try? Data(contentsOf: url), data.count <= Limits.maxFileBytes {
                 let path = try saveFile(data, itemId: itemId, pageIndex: originalIndex, ext: "pdf")
                 attachments.append(attachment(path: path, mime: "application/pdf",
                                               data: data, itemId: itemId,
@@ -239,6 +245,11 @@ public struct CaptureService: Sendable {
         }
         #endif
         return (attachments, rawText)
+    }
+
+    public enum CaptureError: Error, Sendable {
+        /// Over `Limits.maxFileBytes` (25 MB) — we refuse to process or store it.
+        case fileTooLarge
     }
 
     private func finish(item: inout Item, rawText: String, isPlainNote: Bool) async throws -> Item {

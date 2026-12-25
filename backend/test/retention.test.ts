@@ -92,15 +92,18 @@ describe("upload guards", () => {
     expect((await res.json()).error).toBe("unsupported_file_type");
   });
 
-  it("caps Free uploads at 10 MB and Pro at 25 MB", async () => {
+  it("caps every plan at 25 MB per file", async () => {
     const e = env();
     const free = await seedUser(e, "free");
     const pro = await seedUser(e, "pro", Date.now() + 86400_000);
     const h = handler(e);
-    const big = new Uint8Array(11 * 1024 * 1024); // over Free cap
+    const ok = new Uint8Array(11 * 1024 * 1024); // under the shared cap
+    ok.set(PNG);
+    const big = new Uint8Array(26 * 1024 * 1024); // over
     big.set(PNG);
-    expect((await h.fetch(put(free, "a", big))).status).toBe(413);
-    expect((await h.fetch(put(pro, "a", big))).status).toBe(200);
+    expect((await h.fetch(put(free, "a", ok))).status).toBe(200);
+    expect((await h.fetch(put(free, "b", big))).status).toBe(413);
+    expect((await h.fetch(put(pro, "a", big))).status).toBe(413);
   });
 
   it("Free users get 30 uploads/day", async () => {

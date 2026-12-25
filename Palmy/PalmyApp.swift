@@ -113,7 +113,7 @@ struct PalmyApp: App {
                         _ = try? await env.capture.capture(images: [data], source: .share)
                     }
                 case .pdf:
-                    if let data = inbox.data(for: payload) {
+                    if let data = inbox.data(for: payload), data.count <= Limits.maxFileBytes {
                         let tmp = FileManager.default.temporaryDirectory
                             .appendingPathComponent(payload.id.uuidString + ".pdf")
                         try? data.write(to: tmp)
@@ -123,7 +123,7 @@ struct PalmyApp: App {
                 case .audio:
                     // Voice Memos & friends shared straight in — becomes a
                     // meeting: pending take + batch transcription + summary.
-                    if let data = inbox.data(for: payload) {
+                    if let data = inbox.data(for: payload), data.count <= Limits.maxFileBytes {
                         let tmp = FileManager.default.temporaryDirectory
                             .appendingPathComponent("\(payload.id.uuidString)-\(payload.originalName ?? "audio.m4a")")
                         try? data.write(to: tmp)

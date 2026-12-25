@@ -863,6 +863,14 @@ public final class AppEnvironment {
                                                   presetName: AVAssetExportPresetAppleM4A)
         else { throw ProviderError.invalidResponse }
         try await exporter.export(to: dst, as: .m4a)
+        // Over the 25 MB cloud cap the transcription upload would be refused
+        // anyway — reject the import up front instead.
+        let dstSize = (try? FileManager.default
+            .attributesOfItem(atPath: dst.path)[.size] as? Int) ?? nil
+        if (dstSize ?? 0) > Limits.maxFileBytes {
+            try? FileManager.default.removeItem(at: dir)
+            throw CaptureService.CaptureError.fileTooLarge
+        }
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0 else {
             try? FileManager.default.removeItem(at: dir)
