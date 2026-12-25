@@ -476,19 +476,24 @@ struct ItemDetailView: View {
     }
 
     /// Collapsed "Full text" disclosure for the raw OCR/PDF/transcript source.
-    @State private var showFullText = false
+    /// nil = auto: expanded when the item was tidied so the clean text shows
+    /// instead of only a summary.
+    @State private var showFullText: Bool?
+    private var fullTextExpanded: Bool {
+        showFullText ?? (viewModel.fields.value("originalText") != nil)
+    }
     @ViewBuilder private func fullTextToggle(_ raw: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                withAnimation(PalmyTheme.spring) { showFullText.toggle() }
+                withAnimation(PalmyTheme.spring) { showFullText = !fullTextExpanded }
             } label: {
                 HStack(spacing: 6) {
-                    Text(showFullText
+                    Text(fullTextExpanded
                          ? String(localized: "Full text · Hide")
                          : String(localized: "Full text"))
                         .font(PalmyFont.caption)
                         .foregroundStyle(PalmyTheme.accent)
-                    Image(systemName: showFullText ? "chevron.up" : "chevron.down")
+                    Image(systemName: fullTextExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(PalmyTheme.fgMuted)
                 }
@@ -496,7 +501,7 @@ struct ItemDetailView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if showFullText {
+            if fullTextExpanded {
                 Text(raw)
                     .font(PalmyFont.footnote)
                     .foregroundStyle(PalmyTheme.fgMuted)

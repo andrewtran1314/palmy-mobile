@@ -440,6 +440,7 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
           String(body.uiLocale ?? body.locale ?? "en"))
       : Promise.resolve(null),
   ]);
+  console.log(`extract source=${String(body.source)} wantsTidy=${wantsTidy} cleaned=${cleaned?.length ?? "none"}`);
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }
