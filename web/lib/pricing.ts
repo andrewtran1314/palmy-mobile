@@ -31,8 +31,8 @@ export function referencePrices(language: Language) {
   });
   const usd = (cents: number) => format.format(cents / 100);
   const vnd = (amount: number) => `${new Intl.NumberFormat(language === "vi" ? "vi-VN" : "en-US").format(amount)} ₫`;
-  const vndMonthly = 40_000;
-  const vndYearly = 360_000;
+  const vndMonthly = 59_000;
+  const vndYearly = 499_000;
   const savings = (perMonth: number, perYear: number) => Math.max(0, Math.round((1 - perYear / (perMonth * 12)) * 100));
   const prices: Record<"US" | "VN", ReferencePrice> = {
     US: { free: language === "vi" ? "0 USD" : "$0", monthly: usd(monthly), yearly: usd(yearly), savings: savings(monthly, yearly) },
