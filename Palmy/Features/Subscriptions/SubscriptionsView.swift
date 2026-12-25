@@ -205,7 +205,6 @@ struct SubscriptionsView: View {
     private func monthChart(_ monthly: [Decimal], currency: String) -> some View {
         let maxV = monthly.max() ?? 0
         let cal = Calendar.current
-        let monthSymbols = cal.shortMonthSymbols
         let startMonth = cal.component(.month, from: env.now()) - 1
         return VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
             HStack(alignment: .bottom, spacing: 4) {
@@ -214,7 +213,7 @@ struct SubscriptionsView: View {
                         RoundedRectangle(cornerRadius: 3)
                             .fill(i == 0 ? PalmyTheme.accent : PalmyTheme.accentSoft)
                             .frame(height: max(4, 44 * barFraction(monthly[i], max: maxV)))
-                        Text(monthSymbols[(startMonth + i) % 12].prefix(1))
+                        Text("\((startMonth + i) % 12 + 1)")
                             .font(PalmyFont.caption)
                             .foregroundStyle(i == 0 ? PalmyTheme.fg : PalmyTheme.fgMuted)
                     }
