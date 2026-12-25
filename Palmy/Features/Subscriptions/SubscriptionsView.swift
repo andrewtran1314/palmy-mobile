@@ -11,6 +11,7 @@ struct SubscriptionsView: View {
 
     @State private var subs: [Subscription] = []
     @State private var editing: Subscription?
+    @State private var viewing: Subscription?
     @State private var adding = false
     @State private var showCancelled = false
 
@@ -74,12 +75,21 @@ struct SubscriptionsView: View {
         .onAppear {
             reload()
             if let focusId, let sub = subs.first(where: { $0.id == focusId }) {
-                editing = sub
+                viewing = sub
             }
         }
         .sheet(isPresented: $adding) {
             AddSubscriptionSheet(defaultCurrency: defaultCurrency,
                                  onSave: { save($0) })
+        }
+        .sheet(item: $viewing) { sub in
+            SubscriptionDetailView(sub: sub,
+                                   onEdit: { viewing = nil; editing = $0 },
+                                   onToggleStatus: { s in
+                var t = s
+                t.status = t.status == .cancelled ? .active : .cancelled
+                save(t)
+            }, onDelete: { deleteSub($0) })
         }
         .sheet(item: $editing) { sub in
             SubscriptionForm(existing: sub, defaultCurrency: defaultCurrency,
@@ -184,7 +194,7 @@ struct SubscriptionsView: View {
             trailingChip(s)
         }
         .contentShape(Rectangle())
-        .onTapGesture { editing = s }
+        .onTapGesture { viewing = s }
         .contextMenu {
             Button { editing = s } label: { Label("Edit", systemImage: "pencil") }
             if s.status == .cancelled {
@@ -290,6 +300,155 @@ struct SubscriptionsView: View {
         try? env.repo.softDeleteSubscription(id: s.id, now: env.now())
         Task { await env.rescheduleNotifications() }
         reload()
+    }
+}
+
+/// Read-only renewal view: details + countdown, Edit as its own action.
+private struct SubscriptionDetailView: View {
+    let sub: Subscription
+    let onEdit: (Subscription) -> Void
+    let onToggleStatus: (Subscription) -> Void
+    let onDelete: (Subscription) -> Void
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12).fill(PalmyTheme.accentSoft)
+                            Text(String(sub.name.prefix(1)).uppercased())
+                                .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 22))
+                                .foregroundStyle(PalmyTheme.accent)
+                        }
+                        .frame(width: 48, height: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(money).font(PalmyFont.headline).foregroundStyle(PalmyTheme.fg)
+                            Text("every \(cycleLabel)").font(PalmyFont.footnote)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                        }
+                        Spacer()
+                        countdownChip
+                    }
+                    .padding(PalmyTheme.Spacing.lg)
+                    .palmyCard()
+
+                    VStack(spacing: 0) {
+                        row("Next renewal", sub.nextRenewal.formatted(date: .abbreviated, time: .omitted))
+                        if let trial = sub.trialEndsAt {
+                            row("Trial ends", trial.formatted(date: .abbreviated, time: .omitted))
+                        }
+                        row("Reminder", "\(sub.remindDaysBefore)d before · \(String(format: "%02d:00", sub.remindHour))")
+                        if !sub.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            row("Notes", sub.notes)
+                        }
+                        row("Status", sub.status == .cancelled
+                            ? String(localized: "Cancelled") : String(localized: "Active"))
+                    }
+                    .palmyCard()
+
+                    Button {
+                        dismiss()
+                        onEdit(sub)
+                    } label: {
+                        Text("Edit")
+                            .font(PalmyFont.body.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(PalmyTheme.accent, in: Capsule())
+                            .foregroundStyle(PalmyTheme.onAccent)
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack(spacing: PalmyTheme.Spacing.md) {
+                        Button {
+                            onToggleStatus(sub)
+                            dismiss()
+                        } label: {
+                            Text(sub.status == .cancelled
+                                 ? String(localized: "Reactivate") : String(localized: "Mark cancelled"))
+                                .font(PalmyFont.footnote.weight(.medium))
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                        }
+                        .foregroundStyle(PalmyTheme.fg)
+                        .background(PalmyTheme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+
+                        Button(role: .destructive) {
+                            confirmDelete = true
+                        } label: {
+                            Text("Delete")
+                                .font(PalmyFont.footnote.weight(.medium))
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                        }
+                        .foregroundStyle(.red)
+                        .background(PalmyTheme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(PalmyTheme.Spacing.lg)
+            }
+            .background(PalmyTheme.bg)
+            .navigationTitle(sub.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { PalmyIcon(.close, size: 18) }
+                }
+            }
+            .confirmationDialog("Delete this renewal?", isPresented: $confirmDelete,
+                                titleVisibility: .visible) {
+                Button("Delete renewal", role: .destructive) {
+                    onDelete(sub)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var money: String {
+        (Decimal(string: sub.amount) ?? 0)
+            .formatted(.currency(code: sub.currency).precision(.fractionLength(0...2)))
+    }
+
+    private var cycleLabel: String {
+        let n = sub.intervalCount
+        switch sub.cycle {
+        case .week: return n > 1 ? String(localized: "\(n) weeks") : String(localized: "week")
+        case .month: return n > 1 ? String(localized: "\(n) months") : String(localized: "month")
+        case .year: return n > 1 ? String(localized: "\(n) years") : String(localized: "year")
+        case .custom: return n > 1 ? String(localized: "\(n) months") : String(localized: "month")
+        }
+    }
+
+    private var countdownChip: some View {
+        let days = Calendar.current.dateComponents([.day],
+            from: Calendar.current.startOfDay(for: env.now()),
+            to: Calendar.current.startOfDay(for: sub.nextRenewal)).day ?? 0
+        return Text(sub.status == .cancelled
+                    ? String(localized: "cancelled") : String(localized: "in \(days)d"))
+            .font(PalmyFont.footnote.weight(.semibold))
+            .foregroundStyle(sub.status != .cancelled && days <= 7
+                             ? PalmyTheme.accent : PalmyTheme.fgMuted)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(sub.status != .cancelled && days <= 7
+                        ? PalmyTheme.accentSoft : PalmyTheme.surface, in: Capsule())
+    }
+
+    private func row(_ label: LocalizedStringKey, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label).font(PalmyFont.footnote).foregroundStyle(PalmyTheme.fgMuted)
+            Spacer()
+            Text(value).font(PalmyFont.footnote.weight(.medium))
+                .foregroundStyle(PalmyTheme.fg)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.vertical, 10)
     }
 }
 

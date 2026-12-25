@@ -149,6 +149,19 @@ final class LibraryViewModel {
         UserDefaults.standard.removeObject(forKey: "palmy.recentSearches")
     }
 
+    /// Leaving the Library tab drops query + filters so returning shows the
+    /// full list, not a stale search. Select mode exits too.
+    func resetSearch() {
+        query = ""
+        selectedTags = []
+        dateFilter = .any
+        typeFilter = .any
+        semanticItems = []
+        selecting = false
+        focusSearch = false
+        visibleLimit = 100
+    }
+
     /// Groups sliced to the visible window — pagination only trims the tail.
     var visibleGroups: [(title: String, items: [Item])] {
         var remaining = visibleLimit

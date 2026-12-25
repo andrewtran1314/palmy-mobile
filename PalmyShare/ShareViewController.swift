@@ -40,13 +40,19 @@ final class ShareViewController: UIViewController {
                 try? inbox.drop(data: data, mime: "application/pdf")
             }
         } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            let item = await load(provider, type: UTType.image.identifier)
-            if let url = item as? URL, let data = try? Data(contentsOf: url) {
-                try? inbox.drop(data: data, mime: "image/\(url.pathExtension)")
-            } else if let data = item as? Data {
-                try? inbox.drop(data: data, mime: "image/png")
-            } else if let image = item as? UIImage, let data = image.pngData() {
-                try? inbox.drop(data: data, mime: "image/png")
+            // loadFileRepresentation preserves the original bytes — including
+            // EXIF GPS — where loadItem may hand back a re-encoded UIImage.
+            if let file = await loadFile(provider, type: UTType.image.identifier) {
+                try? inbox.drop(data: file.data, mime: "image/\(file.ext)")
+            } else {
+                let item = await load(provider, type: UTType.image.identifier)
+                if let url = item as? URL, let data = try? Data(contentsOf: url) {
+                    try? inbox.drop(data: data, mime: "image/\(url.pathExtension)")
+                } else if let data = item as? Data {
+                    try? inbox.drop(data: data, mime: "image/png")
+                } else if let image = item as? UIImage, let data = image.pngData() {
+                    try? inbox.drop(data: data, mime: "image/png")
+                }
             }
         } else if provider.hasItemConformingToTypeIdentifier(UTType.audio.identifier) {
             // Voice Memos & friends share an audio file; it becomes a
@@ -74,6 +80,21 @@ final class ShareViewController: UIViewController {
         await withCheckedContinuation { cont in
             provider.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
                 cont.resume(returning: item)
+            }
+        }
+    }
+
+    /// File bytes straight off the provider's temp URL — it is only valid
+    /// inside the callback, so read eagerly. nil when unsupported.
+    private func loadFile(_ provider: NSItemProvider, type: String) async -> (data: Data, ext: String)? {
+        await withCheckedContinuation { cont in
+            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                guard let url, let data = try? Data(contentsOf: url) else {
+                    cont.resume(returning: nil)
+                    return
+                }
+                let ext = url.pathExtension.isEmpty ? "jpeg" : url.pathExtension
+                cont.resume(returning: (data, ext))
             }
         }
     }

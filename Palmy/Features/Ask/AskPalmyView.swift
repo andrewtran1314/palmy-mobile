@@ -23,6 +23,9 @@ struct AskPalmyView: View {
     @State private var cancelledBySlide = false
     /// Waits out the last polish jobs before auto-sending a dictated question.
     @State private var settleTask: Task<Void, Never>?
+    /// After a send the draft empties and the button becomes a mic — touches
+    /// in this window are the user still aiming at "send", not dictation.
+    @State private var micGuardUntil: Date?
     @State private var transcriber = SpeechTranscriber()
     @State private var detailItemId: UUID?
     @State private var showAllResults: ChatMessage?
@@ -417,7 +420,8 @@ struct AskPalmyView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        guard draft.isEmpty else { return }
+                        guard draft.isEmpty,
+                              Date() >= (micGuardUntil ?? .distantPast) else { return }
                         if !listening {
                             touchDown = Date()
                             listening = true
@@ -472,6 +476,7 @@ struct AskPalmyView: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         draft = ""
+        micGuardUntil = Date().addingTimeInterval(0.5)
         settleTask?.cancel()
         settleTask = nil
         if listening {

@@ -15,7 +15,10 @@ struct RootView: View {
     @SceneStorage("palmy.tab") private var tabRaw = PalmyTab.home.rawValue
     private var tab: PalmyTab {
         get { PalmyTab(rawValue: tabRaw) ?? .home }
-        nonmutating set { tabRaw = newValue.rawValue }
+        nonmutating set {
+            tabRaw = newValue.rawValue
+            if newValue != .library { libraryVM?.resetSearch() }
+        }
     }
     @State private var pushedScreen: PushedScreen?
     @State private var drawerOpen = false
