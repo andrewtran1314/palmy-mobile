@@ -231,6 +231,23 @@ public actor AIJobQueue {
             let userKeys = Set(kept.map(\.key))
             var merged = extracted.filter { !userKeys.contains($0.key) } + kept
             let userEdited = prior.contains { $0.key == "userEdited" }
+            // Scanned-document tidy: the model's cleanedText becomes the
+            // readable body; the raw OCR moves to an `originalText` field —
+            // the same "Palmy tidied this · Show original" pattern as voice
+            // takes. .user origin keeps it across re-extractions. Skipped
+            // when the user already edited the text or a draft is stored.
+            if [ItemSource.camera, .photo, .share, .email].contains(item.source),
+               !userEdited,
+               !prior.contains(where: { $0.key == "originalText" }),
+               let cleaned = result.cleanedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !cleaned.isEmpty,
+               cleaned != item.rawText.trimmingCharacters(in: .whitespacesAndNewlines) {
+                merged.append(ExtractedField(
+                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                    deviceId: item.deviceId, itemId: item.id, key: "originalText",
+                    value: item.rawText, valueType: .text, confidence: 1, origin: .user))
+                item.rawText = cleaned
+            }
             if let vectors = result.vectors, !vectors.isEmpty {
                 try? await repo.setItemVectors(itemId: item.id, vectors: vectors,
                                                model: "bge-m3", deviceId: item.deviceId,

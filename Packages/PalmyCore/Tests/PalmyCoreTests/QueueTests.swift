@@ -164,19 +164,66 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(reminders, 0)
     }
 
-    func testCleanedTextIgnoredForScannedItem() async throws {
+    func testCleanedTextTidiesScannedItemKeepingOriginalOCR() async throws {
         let provider = StubExtractionProvider()
-        var result = stubResult(cleanedText: "tidied")
+        var result = stubResult(cleanedText: "Hóa đơn EVN\nTổng: 100.000đ")
         result.kind = .document
         provider.results = [.success(result)]
         let (queue, repo, _) = try makeQueue(provider: provider)
-        let item = makeItem() // source: .camera
+        let item = makeItem(rawText: "H0ADON   EVN\nT0ng: 100.00Od")
         try await repo.insert(item, attachments: [])
         try await queue.enqueueExtract(itemId: item.id)
 
         await queue.drain()
         let saved = try await repo.item(id: item.id)
         XCTAssertEqual(saved?.summary, "ai summary")
+        XCTAssertEqual(saved?.rawText, "Hóa đơn EVN\nTổng: 100.000đ")
+        let fields = try await repo.fields(itemId: item.id)
+        let original = fields.first { $0.key == "originalText" }
+        XCTAssertEqual(original?.value, "H0ADON   EVN\nT0ng: 100.00Od")
+        XCTAssertEqual(original?.origin, .user)
+    }
+
+    func testCleanedTextDoesNotRestampExistingOriginal() async throws {
+        let provider = StubExtractionProvider()
+        var result = stubResult(cleanedText: "tidied again")
+        result.kind = .document
+        provider.results = [.success(result)]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeItem(rawText: "already cleaned text")
+        try await repo.insert(item, attachments: [])
+        try await repo.setFields(itemId: item.id, [
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: "dev", itemId: item.id, key: "originalText",
+                           value: "the true raw ocr", valueType: .text, confidence: 1, origin: .user),
+        ])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.rawText, "already cleaned text")
+        let fields = try await repo.fields(itemId: item.id)
+        XCTAssertEqual(fields.first { $0.key == "originalText" }?.value, "the true raw ocr")
+    }
+
+    func testCleanedTextSkippedWhenUserEdited() async throws {
+        let provider = StubExtractionProvider()
+        var result = stubResult(cleanedText: "tidied")
+        result.kind = .document
+        provider.results = [.success(result)]
+        let (queue, repo, _) = try makeQueue(provider: provider)
+        let item = makeItem(rawText: "user's own wording")
+        try await repo.insert(item, attachments: [])
+        try await repo.setFields(itemId: item.id, [
+            ExtractedField(id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                           deviceId: "dev", itemId: item.id, key: "userEdited",
+                           value: "1", valueType: .text, confidence: 1, origin: .user),
+        ])
+        try await queue.enqueueExtract(itemId: item.id)
+
+        await queue.drain()
+        let saved = try await repo.item(id: item.id)
+        XCTAssertEqual(saved?.rawText, "user's own wording")
         let fields = try await repo.fields(itemId: item.id)
         XCTAssertNil(fields.first { $0.key == "originalText" })
     }

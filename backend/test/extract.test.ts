@@ -143,6 +143,40 @@ describe("POST /v1/extract", () => {
     expect("cleanedText" in json).toBe(false);
   });
 
+  it.each(["camera", "photo", "share", "email"])(
+    "keeps cleanedText for a %s scan classified as a note", async (source) => {
+      const out = {
+        ...goodExtraction, kind: "note", title: "Ghi chú tay",
+        summary: "", cleanedText: "Nội dung đã chỉnh",
+      };
+      const h = createHandler({
+        fetch: llmFetch(out) as any,
+        counter: new InMemoryUsageCounter(),
+        now,
+        env,
+      });
+      const res = await h.fetch(post("/v1/extract", { text: "ocr mess", source }));
+      expect(res.status).toBe(200);
+      const json = await res.json() as any;
+      expect(json).toMatchObject({ kind: "note", cleanedText: "Nội dung đã chỉnh" });
+    },
+  );
+
+  it("drops cleanedText for a meeting", async () => {
+    const out = { ...goodExtraction, kind: "note", cleanedText: "rewritten" };
+    const h = createHandler({
+      fetch: llmFetch(out) as any,
+      counter: new InMemoryUsageCounter(),
+      now,
+      env,
+    });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "[0:00] hi", source: "meeting", meetingDate: "2026-12-06" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect("cleanedText" in json).toBe(false);
+  });
+
   it("malformed LLM output returns 502, not a partial result", async () => {
     const bad = { kind: "not-a-kind", fields: "oops" };
     const h = createHandler({

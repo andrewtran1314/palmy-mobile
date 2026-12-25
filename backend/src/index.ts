@@ -439,16 +439,24 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
     o.title = sanitizeTitle(o.title) ?? plainNoteTitle(body.text);
     o.summary = "";
     o.fields = [];
-    delete o.cleanedText;
+    if (isPlainNoteSource(body.source) || body.source === "meeting") delete o.cleanedText;
+    else {
+      const cleaned = sanitizeCleanedText(o.cleanedText);
+      if (cleaned === null) delete o.cleanedText;
+      else o.cleanedText = cleaned;
+    }
     delete o.recurring;
   } else {
     const title = sanitizeTitle(o.title);
     if (title !== null) o.title = title;
     const summary = sanitizeSummary(o.summary);
     if (summary !== null) o.summary = summary;
-    const cleaned = sanitizeCleanedText(o.cleanedText);
-    if (cleaned === null) delete o.cleanedText;
-    else o.cleanedText = cleaned;
+    if (body.source === "meeting") delete o.cleanedText;
+    else {
+      const cleaned = sanitizeCleanedText(o.cleanedText);
+      if (cleaned === null) delete o.cleanedText;
+      else o.cleanedText = cleaned;
+    }
     if (body.source === "meeting") delete o.recurring;
     else sanitizeDocumentFields(o, body.text);
   }
