@@ -3,8 +3,32 @@
 /// a standalone read page — summary, key points, decisions, action items, and
 /// the transcript only when the sharer opted in.
 
-type Env = { PALMY_API_URL?: string };
+type Env = { PALMY_API_URL?: string; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string };
 type Context = { request: Request; env: Env; params: { id: string } };
+
+/// Session: the Pages Function holds the Worker's viewer token in an HttpOnly
+/// cookie (scoped to this share's path, 24h) and forwards it as Authorization.
+const cookieName = (id: string) => `palmy_m_${id}`;
+const readCookie = (req: Request, name: string) =>
+  new RegExp(`(?:^|;\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]*)`)
+    .exec(req.headers.get("Cookie") ?? "")?.[1] ?? "";
+
+/// Turnstile — Cloudflare's bot check on the PIN form (managed mode). When
+/// TURNSTILE_* env vars aren't set the widget/verify are skipped gracefully.
+async function turnstileOk(env: Env, request: Request, token: string): Promise<boolean> {
+  if (!env.TURNSTILE_SECRET) return true;
+  if (!token) return false;
+  const form = new FormData();
+  form.set("secret", env.TURNSTILE_SECRET);
+  form.set("response", token);
+  form.set("remoteip", request.headers.get("CF-Connecting-IP") ?? "");
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST", body: form,
+    });
+    return ((await res.json()) as { success?: boolean }).success === true;
+  } catch { return false; }
+}
 
 interface ShareSnapshot {
   v: number;
@@ -138,6 +162,55 @@ footer a { color: var(--fg); text-decoration: none; border-bottom: 1px solid var
 </html>`;
 }
 
+function pinPage(env: Env, id: string, error: "" | "pin" | "bot"): string {
+  const sitekey = env.TURNSTILE_SITE_KEY ?? "";
+  const errMsg = error === "pin" ? "Incorrect code — try again."
+    : error === "bot" ? "Verification failed — try again." : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Private meeting — Palmy</title>
+${sitekey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
+<style>
+:root{color-scheme:light dark;--bg:#faf9f7;--surface:#fff;--fg:#1a1814;--fg-muted:#625d55;
+--border:#ded9cf;--accent:#f2a900;--danger:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#121110;--surface:#1b1a18;--fg:#edeae4;
+--fg-muted:#a39e95;--border:#403d35;--accent:#ffc233;--danger:#ff6b5e}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:var(--bg);color:var(--fg);
+font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:380px;width:100%;padding:24px;text-align:center}
+img.logo{width:44px;height:48px;margin-bottom:12px}
+h1{font-size:22px;margin:0 0 6px;letter-spacing:-0.01em}
+p.sub{color:var(--fg-muted);margin:0 0 24px;font-size:14px}
+input[name=pin]{width:100%;padding:14px 16px;font-size:26px;letter-spacing:0.4em;
+text-align:center;border:1.5px solid var(--border);border-radius:12px;
+background:var(--surface);color:var(--fg);outline:none;font-variant-numeric:tabular-nums}
+input[name=pin]:focus{border-color:var(--accent)}
+input[name=pin]::placeholder{letter-spacing:0.4em;color:var(--fg-muted);opacity:.5}
+button{width:100%;margin-top:14px;padding:14px;font-size:16px;font-weight:600;
+border:0;border-radius:12px;background:var(--accent);color:#141310;cursor:pointer}
+button:hover{filter:brightness(1.05)}
+.err{color:var(--danger);font-size:14px;margin:12px 0 0;min-height:20px}
+.cf-turnstile{margin-top:16px;display:flex;justify-content:center}
+p.foot{margin-top:28px;font-size:13px;color:var(--fg-muted)}
+</style></head>
+<body><main>
+<img class="logo" src="/palmy/mascot.webp" alt="">
+<h1>This meeting is private</h1>
+<p class="sub">Enter the 6-digit code the owner gave you.</p>
+<form method="post" action="/m/${esc(id)}">
+  <input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+         autocomplete="one-time-code" placeholder="••••••" required autofocus>
+  ${sitekey ? `<div class="cf-turnstile" data-sitekey="${esc(sitekey)}" data-theme="auto"></div>` : ""}
+  <button type="submit">View meeting</button>
+  <div class="err">${esc(errMsg)}</div>
+</form>
+<p class="foot">Shared via <a href="/" style="color:var(--fg);border-bottom:1px solid var(--accent);text-decoration:none">Palmy</a></p>
+</main></body></html>`;
+}
+
 function gone(): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -152,26 +225,53 @@ p{color:#625d55}a{color:#1a1814}</style></head>
 <p><a href="/">Go to Palmy</a></p></main></body></html>`;
 }
 
-export async function onRequestGet({ env, params }: Context): Promise<Response> {
-  const id = String(params.id ?? "");
-  if (!/^[A-Za-z0-9_-]{16,32}$/.test(id)) {
-    return new Response(gone(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
-  }
-  const api = env.PALMY_API_URL ?? "https://palmy-proxy.andrew-tran131415.workers.dev";
-  let snap: ShareSnapshot | null = null;
-  try {
-    const res = await fetch(`${api}/v1/share/${id}`);
-    if (res.ok) snap = await res.json();
-  } catch { /* fall through to gone() */ }
+const html = (body: string, status: number, extra: Record<string, string> = {}) =>
+  new Response(body, {
+    status,
+    headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex",
+               "Cache-Control": "private, no-store", ...extra },
+  });
 
-  if (!snap) {
-    return new Response(gone(), { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
+export async function onRequestGet({ request, env, params }: Context): Promise<Response> {
+  const id = String(params.id ?? "");
+  if (!/^[A-Za-z0-9_-]{16,32}$/.test(id)) return html(gone(), 404);
+  const api = env.PALMY_API_URL ?? "https://palmy-proxy.andrew-tran131415.workers.dev";
+  const viewer = readCookie(request, cookieName(id));
+  try {
+    const res = await fetch(`${api}/v1/share/${id}`, {
+      headers: viewer ? { Authorization: `Bearer ${viewer}` } : {},
+    });
+    if (res.ok) return html(render((await res.json()) as ShareSnapshot), 200);
+    if (res.status === 401) return html(pinPage(env, id, ""), 401);
+    if (res.status === 429) return html(gone(), 429);
+  } catch { /* fall through to gone() */ }
+  return html(gone(), 404);
+}
+
+/// PIN submit: Turnstile first (bot gate), then Worker verify, then a scoped
+/// HttpOnly cookie keeps the viewer session for 24h.
+export async function onRequestPost({ request, env, params }: Context): Promise<Response> {
+  const id = String(params.id ?? "");
+  if (!/^[A-Za-z0-9_-]{16,32}$/.test(id)) return html(gone(), 404);
+  const api = env.PALMY_API_URL ?? "https://palmy-proxy.andrew-tran131415.workers.dev";
+  const form = await request.formData().catch(() => null);
+  if (!form) return html(pinPage(env, id, ""), 400);
+  const pin = String(form.get("pin") ?? "").trim();
+  const tsToken = String(form.get("cf-turnstile-response") ?? "");
+  if (!/^\d{6}$/.test(pin) || !(await turnstileOk(env, request, tsToken))) {
+    return html(pinPage(env, id, "bot"), 401);
   }
-  return new Response(render(snap), {
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "private, no-store",
-      "X-Robots-Tag": "noindex",
-    },
+  const res = await fetch(`${api}/v1/share/${id}/verify`, {
+    method: "POST", body: JSON.stringify({ pin }),
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) return html(pinPage(env, id, "pin"), res.status === 429 ? 429 : 401);
+  const { token, expiresAt } = (await res.json()) as { token: string; expiresAt: number };
+  const maxAge = Math.max(60, Math.floor((expiresAt - Date.now()) / 1000));
+  const cookie = `${cookieName(id)}=${token}; HttpOnly; Secure; SameSite=Lax; ` +
+    `Path=/m/${id}; Max-Age=${maxAge}`;
+  return new Response(null, {
+    status: 303,
+    headers: { Location: `/m/${id}`, "Set-Cookie": cookie },
   });
 }

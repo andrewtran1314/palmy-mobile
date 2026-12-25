@@ -1,14 +1,16 @@
 import PalmyCore
 import SwiftUI
 
-/// Share-link sheet for a meeting: create a public page (summary only by
-/// default — transcript is opt-in), copy/send the link, or revoke it.
+/// Share-link sheet for a meeting: create a public or PIN-protected page
+/// (summary only by default — transcript is opt-in), copy/send the link,
+/// or revoke it.
 struct MeetingShareSheet: View {
     let itemId: UUID
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
 
     @State private var includeTranscript = false
+    @State private var isPrivate = false
     @State private var share: MeetingShare?
     @State private var existing: ShareRef?
     @State private var checking = true
@@ -22,6 +24,8 @@ struct MeetingShareSheet: View {
         if let existing { return URL(string: "https://palmyapp.com/m/\(existing.id)") }
         return nil
     }
+
+    private var pin: String? { share?.pin ?? existing?.pin }
 
     var body: some View {
         NavigationStack {
@@ -91,6 +95,30 @@ struct MeetingShareSheet: View {
                     }
                     .accessibilityLabel("Copy link")
                 }
+                if let pin {
+                    HStack(spacing: PalmyTheme.Spacing.sm) {
+                        Text("Access code")
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Text(pin)
+                            .font(PalmyFont.callout.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(PalmyTheme.fg)
+                        Button {
+                            UIPasteboard.general.string = pin
+                            copiedToast = true
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .seconds(1.4))
+                                copiedToast = false
+                            }
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(PalmyFont.caption)
+                                .foregroundStyle(PalmyTheme.fgMuted)
+                                .frame(width: 32, height: 32)
+                        }
+                        .accessibilityLabel("Copy access code")
+                    }
+                }
                 if let expiresLabel {
                     Text(expiresLabel)
                         .font(PalmyFont.caption)
@@ -124,6 +152,28 @@ struct MeetingShareSheet: View {
 
     private var createBlock: some View {
         VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Who can open it")
+                    .font(PalmyFont.caption.weight(.semibold))
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Picker("Visibility", selection: $isPrivate) {
+                    Text("Anyone with the link").tag(false)
+                    Text("People with a code").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("meetingShareVisibility")
+                if isPrivate {
+                    Text("Viewers enter a 6-digit code once; we remember them for 24 hours.")
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(PalmyTheme.Spacing.md)
+            .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: PalmyTheme.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.card)
+                .strokeBorder(PalmyTheme.border, lineWidth: 1))
+
             Toggle(isOn: $includeTranscript) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Include transcript")
@@ -184,7 +234,8 @@ struct MeetingShareSheet: View {
         defer { creating = false }
         do {
             share = try await env.extraction.createShare(itemId: itemId,
-                                                       includeTranscript: includeTranscript)
+                                                       includeTranscript: includeTranscript,
+                                                       isPrivate: isPrivate)
         } catch {
             failed = true
         }

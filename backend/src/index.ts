@@ -33,7 +33,7 @@ import type { UsageGate } from "./usage";
 import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
 import { referralGet, referralRedeem } from "./referral";
 import { sttAsync, sttAsyncStatus } from "./sttAsync";
-import { shareCreate, shareDelete, shareGet, shareList } from "./shares";
+import { shareCreate, shareDelete, shareGet, shareList, shareVerify } from "./shares";
 
 export { UsageCounterDO };
 
@@ -81,6 +81,10 @@ export function createHandler(deps: HandlerDeps) {
       const shareMatch = path.match(/^\/v1\/share\/([A-Za-z0-9_-]{16,32})$/);
       if (shareMatch && request.method === "GET") {
         return shareGet(request, userDeps, shareMatch[1]);
+      }
+      const shareVerifyMatch = path.match(/^\/v1\/share\/([A-Za-z0-9_-]{16,32})\/verify$/);
+      if (shareVerifyMatch && request.method === "POST") {
+        return shareVerify(request, userDeps, shareVerifyMatch[1]);
       }
 
       const keyCheck = await checkClientKey(request, deps.env);

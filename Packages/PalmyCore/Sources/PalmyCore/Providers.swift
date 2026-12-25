@@ -769,11 +769,14 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
     }
 
     /// `POST /v1/share` — snapshot the meeting into a public link.
-    /// Transcript is opt-in; the default link is summary-only.
-    public func createShare(itemId: UUID, includeTranscript: Bool = false) async throws -> MeetingShare {
+    /// Transcript is opt-in; the default link is summary-only. `isPrivate`
+    /// mints a 6-digit PIN — viewers must enter it once to open the page.
+    public func createShare(itemId: UUID, includeTranscript: Bool = false,
+                            isPrivate: Bool = false) async throws -> MeetingShare {
         let data = try await requestData("/v1/share", method: "POST",
                                          body: ["itemId": itemId.uuidString.lowercased(),
-                                                "transcript": includeTranscript])
+                                                "transcript": includeTranscript,
+                                                "private": isPrivate])
         guard let dto = try? JSONDecoder().decode(MeetingShare.self, from: data) else {
             throw ProviderError.invalidResponse
         }
@@ -960,11 +963,14 @@ public struct MeetingShare: Codable, Sendable, Equatable {
     public var url: String
     /// Epoch ms — links die 30 days after creation.
     public var expiresAt: Int?
+    /// 6-digit code when the link was created as private — hand it to viewers.
+    public var pin: String?
 
-    public init(id: String, url: String, expiresAt: Int? = nil) {
+    public init(id: String, url: String, expiresAt: Int? = nil, pin: String? = nil) {
         self.id = id
         self.url = url
         self.expiresAt = expiresAt
+        self.pin = pin
     }
 }
 
@@ -974,12 +980,16 @@ public struct ShareRef: Codable, Sendable, Equatable {
     public var itemId: String
     public var createdAt: Int
     public var expiresAt: Int?
+    /// Present when the link is private — the owner needs it to hand out.
+    public var pin: String?
 
-    public init(id: String, itemId: String, createdAt: Int, expiresAt: Int? = nil) {
+    public init(id: String, itemId: String, createdAt: Int, expiresAt: Int? = nil,
+                pin: String? = nil) {
         self.id = id
         self.itemId = itemId
         self.createdAt = createdAt
         self.expiresAt = expiresAt
+        self.pin = pin
     }
 }
 
