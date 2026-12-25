@@ -18,7 +18,7 @@ struct SubscriptionsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            totalsLine
+            dashboard
             if subs.isEmpty {
                 Spacer()
                 VStack(spacing: PalmyTheme.Spacing.md) {
@@ -129,24 +129,117 @@ struct SubscriptionsView: View {
         .padding(.top, PalmyTheme.Spacing.sm)
     }
 
-    /// "≈ 1.250.000 ₫ / month · 15.000.000 ₫ / year" per currency.
-    private var totalsLine: some View {
-        let totals = SubscriptionLogic.totals(subs)
-        return Group {
-            if !totals.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(totals.enumerated()), id: \.offset) { _, t in
-                        Text("≈ \(money(t.monthly, t.currency)) \(String(localized: "/ month")) · \(money(t.yearly, t.currency)) \(String(localized: "/ year"))")
-                            .font(PalmyFont.footnote)
-                            .foregroundStyle(PalmyTheme.fgMuted)
-                            .tabular()
+    /// Spend overview card: this month / year / next 30 days, a 12-month
+    /// projection chart, and the per-category breakdown — the answer to
+    /// "how much do I pay, and what will it cost me".
+    @ViewBuilder
+    private var dashboard: some View {
+        let active = subs.filter { $0.status == .active }
+        if !active.isEmpty {
+            let currencies = SubscriptionLogic.totals(subs).map(\.currency)
+            let currency = currencies.contains(defaultCurrency)
+                ? defaultCurrency : (currencies.first ?? defaultCurrency)
+            let f = SubscriptionLogic.forecast(subs, currency: currency, now: env.now())
+
+            VStack(alignment: .leading, spacing: PalmyTheme.Spacing.lg) {
+                HStack(spacing: 0) {
+                    statCell("This month", f.thisMonth, currency)
+                    statCell("This year", f.thisYear, currency)
+                    statCell("Next 30 days", f.next30Days, currency)
+                }
+
+                monthChart(f.monthly, currency: currency)
+
+                if !f.categories.isEmpty {
+                    Divider().overlay(PalmyTheme.border)
+                    VStack(spacing: PalmyTheme.Spacing.sm) {
+                        ForEach(f.categories, id: \.category) { c in
+                            HStack(spacing: PalmyTheme.Spacing.sm) {
+                                Image(systemName: c.category.symbol)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(PalmyTheme.fgMuted)
+                                    .frame(width: 20)
+                                Text(c.category.label)
+                                    .font(PalmyFont.footnote)
+                                    .foregroundStyle(PalmyTheme.fg)
+                                Spacer()
+                                Text(money(c.monthly, currency) + String(localized: "/mo"))
+                                    .font(PalmyFont.footnote)
+                                    .foregroundStyle(PalmyTheme.fgMuted)
+                                    .tabular()
+                            }
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, PalmyTheme.Spacing.lg)
-                .padding(.top, 4)
+
+                if currencies.count > 1 {
+                    Text("+ \(currencies.count - 1) more \(currencies.count - 1 == 1 ? "currency" : "currencies") not shown")
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                }
+            }
+            .padding(PalmyTheme.Spacing.lg)
+            .palmyCard()
+            .padding(.horizontal, PalmyTheme.Spacing.lg)
+            .padding(.top, PalmyTheme.Spacing.sm)
+        }
+    }
+
+    private func statCell(_ label: LocalizedStringKey, _ amount: Decimal,
+                          _ currency: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(PalmyFont.caption)
+                .foregroundStyle(PalmyTheme.fgMuted)
+            Text(money(amount, currency))
+                .font(PalmyFont.bvp(PalmyFont.BVP.semibold, size: 17))
+                .foregroundStyle(PalmyTheme.fg)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .tabular()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Twelve rounded bars — current month in accent, the rest quiet.
+    private func monthChart(_ monthly: [Decimal], currency: String) -> some View {
+        let maxV = monthly.max() ?? 0
+        let cal = Calendar.current
+        let monthSymbols = cal.shortMonthSymbols
+        let startMonth = cal.component(.month, from: env.now()) - 1
+        return VStack(alignment: .leading, spacing: PalmyTheme.Spacing.xs) {
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(0..<12, id: \.self) { i in
+                    VStack(spacing: 3) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(i == 0 ? PalmyTheme.accent : PalmyTheme.accentSoft)
+                            .frame(height: max(4, 44 * barFraction(monthly[i], max: maxV)))
+                        Text(monthSymbols[(startMonth + i) % 12].prefix(1))
+                            .font(PalmyFont.caption)
+                            .foregroundStyle(i == 0 ? PalmyTheme.fg : PalmyTheme.fgMuted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 64, alignment: .bottom)
+            HStack {
+                Text("12-month outlook")
+                    .font(PalmyFont.caption)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                Spacer()
+                if maxV > 0 {
+                    Text("peak \(money(maxV, currency))")
+                        .font(PalmyFont.caption)
+                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .tabular()
+                }
             }
         }
+    }
+
+    private func barFraction(_ v: Decimal, max: Decimal) -> CGFloat {
+        guard max > 0 else { return 0 }
+        return CGFloat(truncating: (v / max) as NSNumber)
     }
 
     private func sectionLabel(_ title: LocalizedStringKey, accent: Bool = false) -> some View {

@@ -119,6 +119,72 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(SubscriptionLogic.parseAmount("9.99"), Decimal(string: "9.99")!)
     }
 
+    func testRetreat() {
+        // Jan 31 anchored monthly → Dec 31; weekly → 7 days back; yearly → year back.
+        var d0 = d(2026, 1, 31)
+        d0 = SubscriptionLogic.retreat(from: d0, cycle: .month, interval: 1,
+                                       anchorDay: 31, calendar: cal)
+        XCTAssertEqual(cal.dateComponents([.year, .month, .day], from: d0),
+                       DateComponents(year: 2025, month: 12, day: 31))
+        var w = d(2026, 3, 15)
+        w = SubscriptionLogic.retreat(from: w, cycle: .week, interval: 2,
+                                      anchorDay: 1, calendar: cal)
+        XCTAssertEqual(cal.dateComponents([.month, .day], from: w),
+                       DateComponents(month: 3, day: 1))
+        var y = d(2026, 2, 28)
+        y = SubscriptionLogic.retreat(from: y, cycle: .year, interval: 1,
+                                      anchorDay: 29, calendar: cal)
+        XCTAssertEqual(cal.dateComponents([.year, .month, .day], from: y),
+                       DateComponents(year: 2025, month: 2, day: 28))
+    }
+
+    func testRenewalsBetween() {
+        // Weekly sub anchored Wednesdays: occurrences inside a month.
+        let s = sub(cycle: .week, next: d(2026, 1, 7))
+        let jan = SubscriptionLogic.renewalsBetween(s, from: d(2026, 1, 1), to: d(2026, 2, 1),
+                                                    calendar: cal)
+        XCTAssertEqual(jan, [d(2026, 1, 7), d(2026, 1, 14), d(2026, 1, 21), d(2026, 1, 28)])
+
+        // Next renewal after the window → walk back and still find Jan.
+        let late = sub(cycle: .month, next: d(2026, 6, 15))
+        let janToo = SubscriptionLogic.renewalsBetween(late, from: d(2026, 1, 1), to: d(2026, 2, 1),
+                                                       calendar: cal)
+        XCTAssertEqual(janToo, [d(2026, 1, 15)])
+
+        // Cancelled sub contributes nothing.
+        XCTAssertTrue(SubscriptionLogic.renewalsBetween(
+            sub(next: d(2026, 1, 5), status: .cancelled),
+            from: d(2026, 1, 1), to: d(2027, 1, 1), calendar: cal).isEmpty)
+    }
+
+    func testForecast() {
+        let now = d(2026, 6, 10)
+        let subs = [
+            sub(next: d(2026, 6, 15), amount: "10"),                              // monthly 10
+            sub(cycle: .year, next: d(2026, 3, 1), anchorDay: 1, amount: "120"),   // 120 in Mar
+            Subscription(id: UUID(), createdAt: Date(), updatedAt: Date(), deletedAt: nil,
+                         deviceId: "d", name: "E", amount: "50", currency: "EUR",
+                         cycle: .month, intervalCount: 1, anchorDay: 1,
+                         nextRenewal: d(2026, 6, 5), status: .active),           // other currency
+            sub(next: d(2026, 6, 20), amount: "99", status: .cancelled),           // excluded
+        ]
+        let f = SubscriptionLogic.forecast(subs, currency: "USD", now: now, calendar: cal)
+        XCTAssertEqual(f.thisMonth, 10)
+        XCTAssertEqual(f.thisYear, 10 * 12 + 120)      // monthly every month + yearly once
+        XCTAssertEqual(f.next30Days, 10)               // only the Jun 15 renewal
+        XCTAssertEqual(f.monthly.count, 12)
+        XCTAssertEqual(f.monthly[0], 10)               // Jun
+        XCTAssertEqual(f.monthly[9], 10 + 120)         // Mar 2027: monthly + yearly
+    }
+
+    func testCategoryInfer() {
+        XCTAssertEqual(SubscriptionCategory.infer("Netflix"), .streaming)
+        XCTAssertEqual(SubscriptionCategory.infer("iCloud+ 200GB"), .cloud)
+        XCTAssertEqual(SubscriptionCategory.infer("Tiền mạng Viettel"), .utilities)
+        XCTAssertEqual(SubscriptionCategory.infer("ChatGPT Plus"), .software)
+        XCTAssertEqual(SubscriptionCategory.infer("Random service"), .other)
+    }
+
     func testRenewalRemindersKeepSnoozedTimeAcrossRefreshAndClearOnCancellation() throws {
         let db = try PalmyDatabase(path: nil)
         let repo = ItemRepository(db: db)
