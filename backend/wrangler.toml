@@ -30,6 +30,7 @@ crons = ["17 4 * * *"]
 LLM_PROVIDER = "deepseek"
 APP_ATTEST_MODE = "off"
 EMAIL_FROM = "Palmy <noreply@mail.palmyapp.com>"
+SHARE_BASE_URL = "https://palmyapp.com"
 GOOGLE_CLIENT_IDS = "199447497137-9dctkgvdeh8ki7ptmlaoh6336nr6eo3n.apps.googleusercontent.com,199447497137-0i4to12fb0rldm7mp7siladr6g3pn917.apps.googleusercontent.com"
 # Dev only: accepts Xcode StoreKit-config transactions in /v1/plan/verify
 # so simulator purchases verify. Turn OFF before public release.

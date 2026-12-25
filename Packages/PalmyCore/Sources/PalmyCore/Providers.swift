@@ -768,6 +768,33 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
                                   body: ["code": code])
     }
 
+    /// `POST /v1/share` — snapshot the meeting into a public link.
+    /// Transcript is opt-in; the default link is summary-only.
+    public func createShare(itemId: UUID, includeTranscript: Bool = false) async throws -> MeetingShare {
+        let data = try await requestData("/v1/share", method: "POST",
+                                         body: ["itemId": itemId.uuidString.lowercased(),
+                                                "transcript": includeTranscript])
+        guard let dto = try? JSONDecoder().decode(MeetingShare.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return dto
+    }
+
+    /// `GET /v1/shares` — the caller's live links (for revoke UI).
+    public func listShares() async throws -> [ShareRef] {
+        let data = try await requestData("/v1/shares", method: "GET", body: nil)
+        struct DTO: Decodable { let shares: [ShareRef] }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return dto.shares
+    }
+
+    /// `DELETE /v1/share/:id` — revoke a link (owner only).
+    public func deleteShare(id: String) async throws {
+        _ = try await requestData("/v1/share/\(id)", method: "DELETE", body: nil)
+    }
+
     /// `POST /v1/plan/refresh` — the Worker pulls the RevenueCat
     /// subscriber and upserts the plan. Needs a session.
     public func refreshPlan() async throws -> String {
@@ -924,6 +951,30 @@ public struct UsageStatus: Codable, Sendable, Equatable {
     public var voiceFraction: Double {
         max(Double(voice.words) / Double(max(1, voice.wordLimit)),
             Double(voice.seconds) / Double(max(1, voice.secondLimit)))
+    }
+}
+
+/// `POST /v1/share` reply — the public link the server minted.
+public struct MeetingShare: Codable, Sendable, Equatable {
+    public var id: String
+    public var url: String
+
+    public init(id: String, url: String) {
+        self.id = id
+        self.url = url
+    }
+}
+
+/// `GET /v1/shares` row — a live link, for the revoke UI.
+public struct ShareRef: Codable, Sendable, Equatable {
+    public var id: String
+    public var itemId: String
+    public var createdAt: Int
+
+    public init(id: String, itemId: String, createdAt: Int) {
+        self.id = id
+        self.itemId = itemId
+        self.createdAt = createdAt
     }
 }
 

@@ -92,6 +92,23 @@ final class MeetingDetailUITests: XCTestCase {
         }
     }
 
+    func testShareLinkSheetOffersTranscriptOptIn() throws {
+        let app = launch()
+        XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))
+        app.staticTexts["Q1 budget review"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["meetingTab-summary"].waitForExistence(timeout: 8))
+
+        app.buttons["meetingMore"].tap()
+        app.buttons["Share link…"].firstMatch.tap()
+
+        let toggle = app.switches["meetingShareTranscript"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        XCTAssertEqual(toggle.value as? String, "0") // transcript stays opt-in
+        XCTAssertTrue(app.buttons["meetingShareCreate"].isHittable)
+        shoot("meeting-share-sheet")
+        app.terminate()
+    }
+
     func testTabsNotesAndResume() throws {
         let app = launch()
         XCTAssertTrue(app.buttons["newMeeting"].waitForExistence(timeout: 15))

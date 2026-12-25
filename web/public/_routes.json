@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/", "/vi", "/vi/", "/privacy", "/privacy/", "/terms", "/terms/", "/support", "/support/", "/vi/privacy", "/vi/privacy/", "/vi/terms", "/vi/terms/", "/vi/support", "/vi/support/"],
+  "include": ["/", "/vi", "/vi/", "/privacy", "/privacy/", "/terms", "/terms/", "/support", "/support/", "/vi/privacy", "/vi/privacy/", "/vi/terms", "/vi/terms/", "/vi/support", "/vi/support/", "/m/*"],
   "exclude": []
 }

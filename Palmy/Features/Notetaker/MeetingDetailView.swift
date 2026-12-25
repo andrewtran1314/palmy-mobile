@@ -73,6 +73,7 @@ struct MeetingDetailView: View {
         let title: String
     }
     @State private var copiedToast = false
+    @State private var showShareSheet = false
     @State private var showMail = false
     @State private var emailOverride: EmailDraft?
     @State private var emailTone: EmailTone?
@@ -151,6 +152,9 @@ struct MeetingDetailView: View {
                     Button { copyTranscript() } label: {
                         Label("Copy full transcript", systemImage: "text.alignleft")
                     }
+                    Button { showShareSheet = true } label: {
+                        Label("Share link…", systemImage: "link")
+                    }
                     if let shareText { ShareLink(item: shareText) { Label("Share…", systemImage: "square.and.arrow.up") } }
                     Button { sendEmail() } label: {
                         Label("Send as email", systemImage: "envelope")
@@ -162,6 +166,7 @@ struct MeetingDetailView: View {
                         Label("Delete", systemImage: "trash")
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityIdentifier("meetingMore")
             }
         }
         .task(id: itemId) {
@@ -244,6 +249,10 @@ struct MeetingDetailView: View {
                 try env.repo.saveReminder(reminder)
                 Task { await env.rescheduleNotifications() }
             }
+        }
+        .sheet(isPresented: $showShareSheet) {
+            MeetingShareSheet(itemId: itemId)
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showMail, onDismiss: { requestedEmailTone = nil }) {
             if let draft = summaryEmail {

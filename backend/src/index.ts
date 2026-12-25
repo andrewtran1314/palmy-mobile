@@ -33,6 +33,7 @@ import type { UsageGate } from "./usage";
 import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
 import { referralGet, referralRedeem } from "./referral";
 import { sttAsync, sttAsyncStatus } from "./sttAsync";
+import { shareCreate, shareDelete, shareGet, shareList } from "./shares";
 
 export { UsageCounterDO };
 
@@ -73,6 +74,13 @@ export function createHandler(deps: HandlerDeps) {
       }
       if (path === "/privacy" && request.method === "GET") {
         return legalPage("privacy", legalLang(request), deps.env.SUPPORT_EMAIL);
+      }
+
+      // Public share fetch — the Pages Function on palmyapp.com proxies this;
+      // the unguessable id IS the capability. Create/delete/list stay authed.
+      const shareMatch = path.match(/^\/v1\/share\/([A-Za-z0-9_-]{16,32})$/);
+      if (shareMatch && request.method === "GET") {
+        return shareGet(request, userDeps, shareMatch[1]);
       }
 
       const keyCheck = await checkClientKey(request, deps.env);
@@ -120,6 +128,15 @@ export function createHandler(deps: HandlerDeps) {
       }
       if (path === "/v1/account" && request.method === "DELETE") {
         return deleteAccount(request, userDeps);
+      }
+      if (path === "/v1/share" && request.method === "POST") {
+        return shareCreate(request, userDeps);
+      }
+      if (path === "/v1/shares" && request.method === "GET") {
+        return shareList(request, userDeps);
+      }
+      if (shareMatch && request.method === "DELETE") {
+        return shareDelete(request, userDeps, shareMatch[1]);
       }
       if (path === "/v1/sync/push" && request.method === "POST") {
         return syncPush(request, userDeps);

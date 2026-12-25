@@ -84,7 +84,7 @@ async function touchSession(env: Env, tokenHash: string, expiresAt: number, nowM
     .bind(next, tokenHash).run();
 }
 
-async function requireSession(request: Request, env: Env): Promise<Session | Response> {
+export async function requireSession(request: Request, env: Env): Promise<Session | Response> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!token) return jsonError(401, "session_invalid");
   const hash = await sha256Hex(token);
