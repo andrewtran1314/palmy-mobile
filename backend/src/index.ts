@@ -12,7 +12,8 @@ import {
 import type { UsageCounter } from "./rateLimit";
 import { chatCompletion, chatCompletionStream, visionCompletion, polishSpeech, stitchSpeech, LLMError } from "./llm";
 import { legalLang, legalPage } from "./legal";
-import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, isSubscriptionParse, plainNoteTitle, sanitizeAskSuggestions, sanitizeCleanedText, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
+import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, isSubscriptionParse, plainNoteTitle, sanitizeAskSuggestions, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
+import { isScanSource, tidyScanText } from "./ocrTidy";
 import { embedTexts, itemVectors } from "./vectors";
 import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, PARSE_SUBSCRIPTION_SYSTEM, POLISH_SYSTEM, CAPTURE_POLISH_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
@@ -428,35 +429,35 @@ async function extract(request: Request, deps: HandlerDeps, gate: UsageGate | nu
   }
 
   const cap = gate?.plan.tier === "pro" ? EXTRACT_CAP.pro : EXTRACT_CAP.free;
-  const output = await extractOutput(body, deps, cap);
+  // Scanned sources get a dedicated tidy call in parallel — one prompt, one
+  // job. Extract no longer asks for cleanedText itself.
+  const wantsTidy = isScanSource(body.source);
+  const text = String(body.text).slice(0, cap);
+  const [output, cleaned] = await Promise.all([
+    extractOutput(body, deps, cap),
+    wantsTidy
+      ? tidyScanText(deps.env, deps.fetch, text,
+          String(body.uiLocale ?? body.locale ?? "en"))
+      : Promise.resolve(null),
+  ]);
   if (!isExtractionResult(output)) {
     return jsonError(502, "invalid_model_output");
   }
   const o = output as Record<string, unknown>;
   o.tags = sanitizeTags(o.tags);
+  if (cleaned === null) delete o.cleanedText;
+  else o.cleanedText = cleaned;
   if (isPlainNoteSource(body.source) || (body.source !== "meeting" && o.kind === "note")) {
     o.kind = "note";
     o.title = sanitizeTitle(o.title) ?? plainNoteTitle(body.text);
     o.summary = "";
     o.fields = [];
-    if (isPlainNoteSource(body.source) || body.source === "meeting") delete o.cleanedText;
-    else {
-      const cleaned = sanitizeCleanedText(o.cleanedText);
-      if (cleaned === null) delete o.cleanedText;
-      else o.cleanedText = cleaned;
-    }
     delete o.recurring;
   } else {
     const title = sanitizeTitle(o.title);
     if (title !== null) o.title = title;
     const summary = sanitizeSummary(o.summary);
     if (summary !== null) o.summary = summary;
-    if (body.source === "meeting") delete o.cleanedText;
-    else {
-      const cleaned = sanitizeCleanedText(o.cleanedText);
-      if (cleaned === null) delete o.cleanedText;
-      else o.cleanedText = cleaned;
-    }
     if (body.source === "meeting") delete o.recurring;
     else sanitizeDocumentFields(o, body.text);
   }

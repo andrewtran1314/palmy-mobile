@@ -14,13 +14,17 @@ const goodExtraction = {
   fields: [{ key: "amount", value: "1000", valueType: "money", confidence: 0.9 }],
 };
 
-function llmFetch(payload: unknown) {
-  return vi.fn(async () =>
-    new Response(
-      JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] }),
+/// The extract and OCR-tidy calls share one endpoint — route mock replies by
+/// the system prompt so tests can stub them independently.
+function llmFetch(payload: unknown, tidyPayload: unknown = { cleanedText: null }) {
+  return vi.fn(async (_input: unknown, init?: { body?: unknown }) => {
+    const sys = JSON.parse(String(init?.body ?? "{}"))?.messages?.[0]?.content ?? "";
+    const reply = String(sys).startsWith("You rewrite raw OCR") ? tidyPayload : payload;
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }),
       { status: 200, headers: { "content-type": "application/json" } }
-    )
-  );
+    );
+  });
 }
 
 function post(path: string, body: unknown) {
@@ -117,14 +121,13 @@ describe("POST /v1/extract", () => {
   });
 
   it("drops an oversize cleanedText without failing the request", async () => {
-    const out = { ...goodExtraction, cleanedText: "x".repeat(5000) };
     const h = createHandler({
-      fetch: llmFetch(out) as any,
+      fetch: llmFetch(goodExtraction, { cleanedText: "x".repeat(5000) }) as any,
       counter: new InMemoryUsageCounter(),
       now,
       env,
     });
-    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en" }));
+    const res = await h.fetch(post("/v1/extract", { text: "x", locale: "en", source: "camera" }));
     expect(res.status).toBe(200);
     const json = await res.json() as any;
     expect("cleanedText" in json).toBe(false);
@@ -150,7 +153,7 @@ describe("POST /v1/extract", () => {
         summary: "", cleanedText: "Nội dung đã chỉnh",
       };
       const h = createHandler({
-        fetch: llmFetch(out) as any,
+        fetch: llmFetch(out, { cleanedText: "Nội dung đã chỉnh" }) as any,
         counter: new InMemoryUsageCounter(),
         now,
         env,
@@ -161,6 +164,44 @@ describe("POST /v1/extract", () => {
       expect(json).toMatchObject({ kind: "note", cleanedText: "Nội dung đã chỉnh" });
     },
   );
+
+  it("takes cleanedText from the tidy pass, not the extract reply", async () => {
+    // The extract schema no longer asks for cleanedText — if a model emits it
+    // anyway it must not leak through; the tidy pass is the only source.
+    const h = createHandler({
+      fetch: llmFetch(
+        { ...goodExtraction, kind: "document", cleanedText: "from extract" },
+        { cleanedText: "from tidy" },
+      ) as any,
+      counter: new InMemoryUsageCounter(),
+      now,
+      env,
+    });
+    const res = await h.fetch(post("/v1/extract",
+      { text: "HÓA ĐƠN\nTổng: 1000", source: "camera" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    expect(json.cleanedText).toBe("from tidy");
+  });
+
+  it("falls back to the heuristic tidy when the model omits cleanedText", async () => {
+    const ocr = "20:07\nAn: chào chị\nW/ Đã nhận\n000\nQ\nOki chị cảm ơn";
+    const h = createHandler({
+      fetch: llmFetch({ ...goodExtraction, kind: "note" }, { cleanedText: null }) as any,
+      counter: new InMemoryUsageCounter(),
+      now,
+      env,
+    });
+    const res = await h.fetch(post("/v1/extract", { text: ocr, source: "camera" }));
+    expect(res.status).toBe(200);
+    const json = await res.json() as any;
+    // Universal-noise lines dropped; message lines kept. Language chrome
+    // like "W/ Đã nhận" survives the fallback — removing it is the model's job.
+    expect(json.cleanedText).toContain("An: chào chị");
+    expect(json.cleanedText).toContain("Oki chị cảm ơn");
+    expect(json.cleanedText).not.toContain("20:07");
+    expect(json.cleanedText).not.toMatch(/\b000\b/);
+  });
 
   it("drops cleanedText for a meeting", async () => {
     const out = { ...goodExtraction, kind: "note", cleanedText: "rewritten" };
