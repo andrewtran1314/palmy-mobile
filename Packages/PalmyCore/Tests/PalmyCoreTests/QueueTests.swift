@@ -184,7 +184,7 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(original?.origin, .user)
     }
 
-    func testCleanedTextDoesNotRestampExistingOriginal() async throws {
+    func testCleanedTextRetidiesButKeepsOriginalSnapshot() async throws {
         let provider = StubExtractionProvider()
         var result = stubResult(cleanedText: "tidied again")
         result.kind = .document
@@ -201,7 +201,8 @@ final class QueueTests: XCTestCase {
 
         await queue.drain()
         let saved = try await repo.item(id: item.id)
-        XCTAssertEqual(saved?.rawText, "already cleaned text")
+        // rawText refreshes with the better tidy; the OCR snapshot is kept.
+        XCTAssertEqual(saved?.rawText, "tidied again")
         let fields = try await repo.fields(itemId: item.id)
         XCTAssertEqual(fields.first { $0.key == "originalText" }?.value, "the true raw ocr")
     }

@@ -235,17 +235,21 @@ public actor AIJobQueue {
             // readable body; the raw OCR moves to an `originalText` field —
             // the same "Palmy tidied this · Show original" pattern as voice
             // takes. .user origin keeps it across re-extractions. Skipped
-            // when the user already edited the text or a draft is stored.
+            // when the user already edited the text. The OCR snapshot is
+            // stored once (first tidy) and never overwritten, but rawText
+            // refreshes on each re-extract so a better prompt still helps
+            // old items via "Retry reading".
             if [ItemSource.camera, .photo, .share, .email].contains(item.source),
                !userEdited,
-               !prior.contains(where: { $0.key == "originalText" }),
                let cleaned = result.cleanedText?.trimmingCharacters(in: .whitespacesAndNewlines),
                !cleaned.isEmpty,
                cleaned != item.rawText.trimmingCharacters(in: .whitespacesAndNewlines) {
-                merged.append(ExtractedField(
-                    id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
-                    deviceId: item.deviceId, itemId: item.id, key: "originalText",
-                    value: item.rawText, valueType: .text, confidence: 1, origin: .user))
+                if !prior.contains(where: { $0.key == "originalText" }) {
+                    merged.append(ExtractedField(
+                        id: UUID(), createdAt: now, updatedAt: now, deletedAt: nil,
+                        deviceId: item.deviceId, itemId: item.id, key: "originalText",
+                        value: item.rawText, valueType: .text, confidence: 1, origin: .user))
+                }
                 item.rawText = cleaned
             }
             if let vectors = result.vectors, !vectors.isEmpty {
