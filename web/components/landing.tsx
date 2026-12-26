@@ -7,7 +7,6 @@ import { FeatureDemo } from "./feature-demo";
 import { HeroVideo } from "./hero-video";
 import { PlanPricing } from "./plan-pricing";
 import { ScrollShowcase } from "./scroll-showcase";
-import { MascotBuddy } from "./mascot-buddy";
 import home from "@/assets/screenshots/home.webp";
 import homeGlobal from "@/assets/screenshots/home-global.webp";
 import capture from "@/assets/screenshots/capture.webp";
@@ -19,7 +18,6 @@ export function Landing({ language }: { language: Language }) {
   const [meeting, ...otherWorkflows] = t.workflows;
   return <Shell language={language}>
     <ScrollShowcase />
-    <MascotBuddy />
     <section className="wrap hero" aria-labelledby="hero-title">
       <div className="hero-copy">
         <h1 id="hero-title">{t.title}</h1>

@@ -559,33 +559,6 @@ main:focus { outline: none; }
   border-top: 1px solid var(--border);
 }
 .closing-mascot { width: clamp(36px, 10vw, 104px); flex: none; }
-
-/* Cursor-chasing companion — JS drives the outer transform. */
-.mascot-buddy {
-  position: fixed;
-  left: 0;
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  z-index: 4;
-  pointer-events: none;
-  transform: translate3d(calc(100vw - 84px), 0, 0);
-  will-change: transform;
-}
-.mascot-buddy-face { transition: transform .28s ease; }
-.mascot-buddy-face img {
-  display: block;
-  width: clamp(42px, 5vw, 52px);
-  height: auto;
-  animation: buddy-idle 3.6s ease-in-out infinite;
-}
-@keyframes buddy-idle {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  30% { transform: translateY(-4px) rotate(-2.5deg); }
-  55% { transform: translateY(0) rotate(0deg); }
-  75% { transform: translateY(-2px) rotate(2deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mascot-buddy-face img { animation: none; }
-}
 .site-footer { border-top: 1px solid var(--border); padding-block: 24px; color: var(--fg-muted); }
 .site-footer .wordmark { color: var(--fg); }
 .footer-grid { display: grid; gap: 8px; align-items: end; }
