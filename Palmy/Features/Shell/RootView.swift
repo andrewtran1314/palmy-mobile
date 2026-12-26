@@ -424,7 +424,12 @@ struct RootView: View {
         }
         .onChange(of: notificationDestination) { _, _ in openNotificationDestination() }
         .onChange(of: shellBlocked) { _, blocked in if !blocked { openNotificationDestination() } }
-        .onChange(of: remindersVM != nil) { _, ready in if ready { openNotificationDestination() } }
+        .onChange(of: remindersVM != nil) { _, ready in
+            if ready {
+                openNotificationDestination()
+                Task { await NotificationDelegate.shared.flushPendingAct() }
+            }
+        }
         .onChange(of: pushedScreen) { _, screen in
             if screen != .reminders { focusedReminder = nil }
             if screen != .subscriptions { focusedSubscriptionId = nil }

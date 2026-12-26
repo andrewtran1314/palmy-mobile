@@ -10,6 +10,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     weak var env: AppEnvironment?
     enum Destination: Equatable { case item(UUID), reminders(UUID), subscriptions }
     @MainActor private var pendingDestination: Destination?
+    /// A tap/action that arrived before the store activated (cold launch).
+    /// Replayed by `flushPendingAct` once the shell binds a store.
+    @MainActor private var pendingAct: (action: String, reminderId: UUID,
+                                        subId: UUID?, fireAt: Date?, category: String)?
     @MainActor var onOpen: ((Destination) -> Void)? {
         didSet {
             if let onOpen, let pendingDestination {
@@ -90,9 +94,14 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func act(_ action: String, reminderId: UUID, subId: UUID?, fireAt: Date?, category: String) async {
         // `env.repo` is an IUO: nil until the store activates — touching it
         // here (e.g. notification tap during cold launch) would trap, and
-        // `try?` cannot catch an IUO crash.
-        guard let env, let repo = env.repo,
-              let reminder = try? repo.reminder(id: reminderId),
+        // `try?` cannot catch an IUO crash. Queue the action for replay
+        // instead of dropping the deep-link entirely.
+        guard let env else { return }
+        guard let repo = env.repo else {
+            pendingAct = (action, reminderId, subId, fireAt, category)
+            return
+        }
+        guard let reminder = try? repo.reminder(id: reminderId),
               [.scheduled, .fired].contains(reminder.state) else { return }
         if let fireAt, let current = reminder.fireAt, abs(current.timeIntervalSince(fireAt)) >= 0.001 { return }
         let item = reminder.itemId.flatMap { id -> Item? in
@@ -132,6 +141,16 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         await env.rescheduleNotifications()
+    }
+
+    /// Replay an action stashed while the store was still activating.
+    /// Called by RootView once its view models are bound to a live store.
+    @MainActor
+    func flushPendingAct() async {
+        guard let pending = pendingAct else { return }
+        pendingAct = nil
+        await act(pending.action, reminderId: pending.reminderId,
+                  subId: pending.subId, fireAt: pending.fireAt, category: pending.category)
     }
 
     private func mutateReminder(_ reminder: Reminder, repo: ItemRepository,
