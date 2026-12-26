@@ -88,34 +88,41 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
 
     @MainActor
     func act(_ action: String, reminderId: UUID, subId: UUID?, fireAt: Date?, category: String) async {
-        guard let env, let reminder = try? env.repo.reminder(id: reminderId),
+        // `env.repo` is an IUO: nil until the store activates — touching it
+        // here (e.g. notification tap during cold launch) would trap, and
+        // `try?` cannot catch an IUO crash.
+        guard let env, let repo = env.repo,
+              let reminder = try? repo.reminder(id: reminderId),
               [.scheduled, .fired].contains(reminder.state) else { return }
         if let fireAt, let current = reminder.fireAt, abs(current.timeIntervalSince(fireAt)) >= 0.001 { return }
-        let item = reminder.itemId.flatMap { try? env.repo.item(id: $0) }.flatMap { $0.deletedAt == nil ? $0 : nil }
+        let item = reminder.itemId.flatMap { id -> Item? in
+            guard let i = try? repo.item(id: id), i.deletedAt == nil else { return nil }
+            return i
+        }
         let subscriptionId = subId.flatMap { reminder.anchorFieldKey == "sub:\($0.uuidString)" ? $0 : nil }
         if reminder.itemId != nil, item == nil, subscriptionId == nil { return }
         let now = env.now()
         switch action {
         case "PALMY_MARK_DONE":
             if category == "bill", reminder.anchorFieldKey == "dueDate", let item, item.kind == .bill {
-                try? env.repo.markBillPaid(id: item.id, now: now)
+                try? repo.markBillPaid(id: item.id, now: now)
             } else {
-                mutateReminder(reminder, env: env) { $0.state = .done }
+                mutateReminder(reminder, repo: repo) { $0.state = .done }
             }
         case "PALMY_SNOOZE_HOUR":
-            mutateReminder(reminder, env: env) {
+            mutateReminder(reminder, repo: repo) {
                 $0.state = .scheduled
                 $0.fireAt = now.addingTimeInterval(3600)
             }
         case "PALMY_REMIND_TOMORROW":
-            mutateReminder(reminder, env: env) {
+            mutateReminder(reminder, repo: repo) {
                 $0.state = .scheduled
                 $0.fireAt = RemindMePicks.tomorrowMorning(now: now, calendar: .current)
                 $0.timeZoneId = TimeZone.current.identifier
             }
         case "PALMY_MARK_CANCELLED":
             guard let subscriptionId else { return }
-            markSubscriptionCancelled(subscriptionId, env: env)
+            markSubscriptionCancelled(subscriptionId, repo: repo, env: env)
         case UNNotificationDefaultActionIdentifier:
             let destination: Destination = subscriptionId != nil ? .subscriptions
                 : item.map { .item($0.id) } ?? .reminders(reminder.id)
@@ -127,19 +134,19 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         await env.rescheduleNotifications()
     }
 
-    private func mutateReminder(_ reminder: Reminder, env: AppEnvironment,
+    private func mutateReminder(_ reminder: Reminder, repo: ItemRepository,
                                 _ mutate: (inout Reminder) -> Void) {
         var r = reminder
         mutate(&r)
-        try? env.repo.saveReminder(r)
+        try? repo.saveReminder(r)
     }
 
-    private func markSubscriptionCancelled(_ id: UUID, env: AppEnvironment) {
-        guard var sub = (try? env.repo.subscriptions())?
+    private func markSubscriptionCancelled(_ id: UUID, repo: ItemRepository, env: AppEnvironment) {
+        guard var sub = (try? repo.subscriptions())?
                   .first(where: { $0.id == id }) else { return }
         sub.status = .cancelled
         sub.updatedAt = env.now()
-        try? env.repo.save(sub)
-        try? env.repo.syncSubscriptionReminders(now: env.now(), deviceId: env.deviceId)
+        try? repo.save(sub)
+        try? repo.syncSubscriptionReminders(now: env.now(), deviceId: env.deviceId)
     }
 }
