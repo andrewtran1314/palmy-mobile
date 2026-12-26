@@ -488,6 +488,9 @@ struct RootView: View {
             pushedScreen = .reminders
         }
         NotiTrace.mark("open:done")
+        // The destination view presents after this — "settled" only lands
+        // if SwiftUI finishes the presentation without killing the app.
+        NotiTrace.markSettled()
     }
 
     private var gateShown: Bool {

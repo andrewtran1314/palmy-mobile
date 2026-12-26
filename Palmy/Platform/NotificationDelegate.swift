@@ -83,6 +83,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                 await MainActor.run { onMeetingInactivity(id, true) }
             } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
                 await MainActor.run { onMeetingInactivity(id, false) }
+                NotiTrace.markSettled()
+            } else {
+                NotiTrace.mark("settled")
             }
             NotiTrace.mark("recv:done")
             return
@@ -161,6 +164,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         NotiTrace.mark("act:mutated")
         await env.rescheduleNotifications()
         NotiTrace.mark("act:done")
+        // Action buttons run in the background — no UI is presented, so the
+        // path is complete here; "settled" is written immediately (a delayed
+        // task would likely die with the app suspending).
+        NotiTrace.mark("settled")
     }
 
     /// Replay an action stashed while the store was still activating.
@@ -173,6 +180,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         await act(pending.action, reminderId: pending.reminderId,
                   subId: pending.subId, fireAt: pending.fireAt, category: pending.category)
         NotiTrace.mark("flush:done")
+        NotiTrace.markSettled()
     }
 
     private func mutateReminder(_ reminder: Reminder, repo: ItemRepository,

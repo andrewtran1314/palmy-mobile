@@ -7,6 +7,7 @@ struct PalmyApp: App {
     @State private var env: AppEnvironment
 
     init() {
+        NotiTrace.bootStart()
         AppPrefs.applyAppLanguage()
         let env = AppEnvironment()
         _env = State(initialValue: env)
@@ -49,6 +50,7 @@ struct PalmyApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(
                     for: UIScene.didEnterBackgroundNotification)) { _ in
+                    NotiTrace.mark("bg")
                     env.scheduleTranscriptionTaskIfPending()
                 }
                 .onAppear {
@@ -64,6 +66,7 @@ struct PalmyApp: App {
                     try? FileManager.default.removeItem(
                         at: URL.applicationSupportDirectory
                             .appending(path: "OfflineSpeech", directoryHint: .isDirectory))
+                    NotiTrace.bootOK()
                 }
                 .onReceive(NotificationCenter.default.publisher(
                     for: .palmyIngestInbox)) { _ in
