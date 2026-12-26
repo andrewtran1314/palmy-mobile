@@ -37,7 +37,7 @@ enum LibraryDateFilter: Equatable {
 
 /// Type chip filter — grouped kinds, not navigation back to per-type sections.
 enum LibraryTypeFilter: Equatable, CaseIterable {
-    case any, bills, trips, documents, notes, photos
+    case any, bills, trips, documents, notes, meetings, photos
 
     var kinds: [ItemKind] {
         switch self {
@@ -45,7 +45,8 @@ enum LibraryTypeFilter: Equatable, CaseIterable {
         case .bills: [.bill, .receipt]
         case .trips: [.travel]
         case .documents: [.document]
-        case .notes: [.note, .meeting]
+        case .notes: [.note]
+        case .meetings: [.meeting]
         case .photos: [.photo, .other]
         }
     }
@@ -57,6 +58,7 @@ enum LibraryTypeFilter: Equatable, CaseIterable {
         case .trips: String(localized: "Trips")
         case .documents: String(localized: "Documents")
         case .notes: String(localized: "Notes")
+        case .meetings: String(localized: "Meetings")
         case .photos: String(localized: "Photos")
         }
     }
@@ -69,6 +71,7 @@ enum LibraryTypeFilter: Equatable, CaseIterable {
         case .trips: .travel
         case .documents: .docs
         case .notes: .notes
+        case .meetings: .soundwave
         case .photos: .photos
         }
     }

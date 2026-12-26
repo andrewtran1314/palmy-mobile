@@ -59,10 +59,34 @@ function metaLine(s: ShareSnapshot): string {
   return bits.map(esc).join(" · ");
 }
 
+/// Summary fields may carry the structured MeetingSummaryResult JSON
+/// ({title, sections:[{heading, paragraph, bullets}]}) rather than rendered
+/// text — expand those into headed blocks so the page never shows raw JSON.
+function renderSummary(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const j = JSON.parse(trimmed) as {
+        sections?: { heading?: string; paragraph?: string; bullets?: string[] }[];
+      };
+      if (Array.isArray(j.sections)) {
+        return j.sections.map((sec) =>
+          (sec.heading ? `<h3>${esc(sec.heading)}</h3>` : "")
+          + (sec.paragraph ? `<p>${esc(sec.paragraph)}</p>` : "")
+          + (sec.bullets?.length
+              ? `<ul>${sec.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
+              : "")
+        ).join("");
+      }
+    } catch { /* not JSON — fall back to paragraphs */ }
+  }
+  return trimmed.split(/\n{2,}/)
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+}
+
 function render(s: ShareSnapshot): string {
   const lang = s.language?.startsWith("vi") ? "vi" : "en";
-  const summary = s.summary.trim().split(/\n{2,}/)
-    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+  const summary = renderSummary(s.summary);
   const list = (items: string[]) =>
     `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`;
   const actions = s.actionItems.map((a) => {
@@ -122,6 +146,8 @@ h2 {
   font-size: 12px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--fg-muted); margin: 0 0 10px;
 }
+h3 { font-size: 16px; font-weight: 650; margin: 16px 0 6px; }
+h3:first-child { margin-top: 0; }
 p { margin: 0 0 12px; }
 ul { margin: 0; padding-left: 20px; }
 li { margin-bottom: 8px; }
