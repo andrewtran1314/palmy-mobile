@@ -11,8 +11,10 @@ struct PalmyApp: App {
         AppPrefs.applyAppLanguage()
         let env = AppEnvironment()
         _env = State(initialValue: env)
+        NotiTrace.mark("init:env")
         NotificationDelegate.shared.register()
         NotificationDelegate.shared.env = env
+        NotiTrace.mark("init:deleg")
         BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.palmy.app.refresh",
                                         using: nil) { task in
             Task {
@@ -33,6 +35,7 @@ struct PalmyApp: App {
                 task.setTaskCompleted(success: !handle.isCancelled)
             }
         }
+        NotiTrace.mark("init:done")
     }
 
     var body: some Scene {
@@ -56,11 +59,14 @@ struct PalmyApp: App {
                 .onAppear {
                     NotificationDelegate.shared.env = env
                     ingestInbox()
+                    NotiTrace.mark("setup:inbox")
                     env.reportNotiTraceIfNeeded()
                     env.configurePurchases()
+                    NotiTrace.mark("setup:rc")
                     Task { await env.startCloud() }
                     env.backfillExtracts()
                     env.advanceSubscriptions()
+                    NotiTrace.mark("setup:subs")
                     // One-time cleanup: the removed on-device Whisper model
                     // (was ~190 MB in Application Support/OfflineSpeech).
                     try? FileManager.default.removeItem(

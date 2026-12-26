@@ -23,6 +23,11 @@ enum NotiTrace {
         URL.applicationSupportDirectory.appendingPathComponent("palmy-noti-boot.log")
     }
 
+    /// Set when bootStart finds a stale "launching" — proof the previous
+    /// run died mid-boot. Must be captured in bootStart because the same
+    /// call overwrites the file with this run's own "launching".
+    private static var prevBootUnfinished = false
+
     static func mark(_ step: String) {
         var data = (try? Data(contentsOf: traceURL)) ?? Data()
         data.append(Data("\(Int(Date().timeIntervalSince1970)) \(step)\n".utf8))
@@ -40,6 +45,10 @@ enum NotiTrace {
     }
 
     static func bootStart() {
+        if let prev = try? String(contentsOf: bootURL, encoding: .utf8),
+           prev.trimmingCharacters(in: .whitespacesAndNewlines) == "launching" {
+            prevBootUnfinished = true
+        }
         try? Data("launching".utf8).write(to: bootURL, options: .atomic)
     }
 
@@ -51,8 +60,7 @@ enum NotiTrace {
     /// clean end (they're then cleared silently).
     static func pendingReport() -> String? {
         var sections: [String] = []
-        if let boot = try? String(contentsOf: bootURL, encoding: .utf8),
-           boot.trimmingCharacters(in: .whitespacesAndNewlines) == "launching" {
+        if prevBootUnfinished {
             sections.append("boot:died-during-launch")
         }
         if let data = try? Data(contentsOf: traceURL), !data.isEmpty,
