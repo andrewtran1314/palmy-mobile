@@ -18,8 +18,7 @@ into the new account's cloud.
 - Legacy single store migrates once into `accounts/_unclaimed/` (or
   `accounts/<ownerId>/` if an owner is recorded). The FIRST account to
   sign in claims `_unclaimed` (only when no other account dirs exist);
-  otherwise it stays inert and Settings offers "Import items from before
-  you signed in".
+  otherwise it stays inert.
 - Sync push refuses when store owner ≠ session user
   (`SyncError.storeOwnerMismatch`).
 - Sign-out (menu or 401 `session_invalid` or Apple revocation): stop+save

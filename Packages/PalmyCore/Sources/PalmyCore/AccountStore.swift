@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// Per-account local stores. Everything belonging to a signed-in user
 /// lives under `<base>/accounts/<userId>/` — Palmy.sqlite, files/,
@@ -7,8 +6,7 @@ import GRDB
 ///
 /// `accounts/_unclaimed/` holds pre-gate / anonymous data with no
 /// recorded owner; it is claimed by the FIRST account that signs in on
-/// this device, otherwise it stays inert and can be imported from
-/// Settings.
+/// this device, otherwise it stays inert.
 public enum AccountStore {
     public static let unclaimedId = "_unclaimed"
 
@@ -131,68 +129,5 @@ public enum AccountStore {
         }
         stampOwner(dest, userId)
         stampOwner(src, userId)
-    }
-
-    /// Settings row: merges the inert `_unclaimed` store into the active
-    /// account's db (INSERT OR IGNORE per syncable table — existing ids
-    /// win; syncMeta is NOT copied so imported rows stay dirty and push).
-    /// Copies files/ entries that don't already exist. On success the
-    /// unclaimed dir is renamed `_imported-<ts>` (never deleted).
-    /// Returns the number of item rows imported.
-    @discardableResult
-    public static func importUnclaimed(into db: PalmyDatabase,
-                                       filesDir: URL,
-                                       base: URL) throws -> Int {
-        let fm = FileManager.default
-        let src = storeDir(base: base, accountId: unclaimedId)
-        let srcDbPath = src.appendingPathComponent("Palmy.sqlite").path
-        var imported = 0
-        if fm.fileExists(atPath: srcDbPath) {
-            // Open once through PalmyDatabase so migrations bring the
-            // unclaimed schema up to the current one before attaching —
-            // then let it close (DETACH fails while another connection
-            // holds the file).
-            let tables: [String: [String]] = try {
-                let srcDb = try PalmyDatabase(path: srcDbPath)
-                return try srcDb.queue.read { d in
-                    var cols: [String: [String]] = [:]
-                    for t in SyncEngine.syncableTables {
-                        cols[t] = try Row.fetchAll(d,
-                            sql: "PRAGMA table_info(\(t))")
-                            .compactMap { $0["name"] as String? }
-                    }
-                    return cols
-                }
-            }()
-            // No wrapping transaction: SQLite refuses DETACH inside one.
-            try db.queue.writeWithoutTransaction { d in
-                try d.execute(sql: "ATTACH DATABASE ? AS src",
-                              arguments: [srcDbPath])
-                for t in SyncEngine.syncableTables {
-                    let cols = tables[t] ?? []
-                    guard !cols.isEmpty else { continue }
-                    let list = cols.map { "\"\($0)\"" }.joined(separator: ", ")
-                    try d.execute(sql: """
-                        INSERT OR IGNORE INTO main.\(t) (\(list))
-                        SELECT \(list) FROM src.\(t)
-                        """)
-                    if t == "item" { imported = d.changesCount }
-                }
-                try d.execute(sql: "DETACH DATABASE src")
-            }
-        }
-        let srcFiles = src.appendingPathComponent("files", isDirectory: true)
-        if let names = try? fm.contentsOfDirectory(atPath: srcFiles.path) {
-            try? fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
-            for name in names {
-                let to = filesDir.appendingPathComponent(name)
-                guard !fm.fileExists(atPath: to.path) else { continue }
-                try? fm.copyItem(at: srcFiles.appendingPathComponent(name), to: to)
-            }
-        }
-        let ts = Int(Date().timeIntervalSince1970)
-        try? fm.moveItem(at: src, to: base.appendingPathComponent(
-            "accounts/_imported-\(ts)", isDirectory: true))
-        return imported
     }
 }

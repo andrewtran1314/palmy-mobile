@@ -10,9 +10,6 @@ struct SettingsView: View {
     @State var viewModel: SettingsViewModel
     let onBack: () -> Void
     @Environment(AppEnvironment.self) private var env
-    /// `_unclaimed` still holds pre-sign-in items — offer the one-tap merge.
-    @State private var unclaimedImportable = false
-    @State private var importingUnclaimed = false
     @State private var confirmDelete = false
     @State private var deleting = false
     @State private var showAbout = false
@@ -106,8 +103,6 @@ struct SettingsView: View {
             await viewModel.refresh()
             let s = await UNUserNotificationCenter.current().notificationSettings()
             notifDenied = s.authorizationStatus == .denied
-            unclaimedImportable = env.cloudUser != nil
-                && AccountStore.unclaimedHasData(base: env.base)
         }
         .onAppear {
             reminderTime = Calendar.current.date(
@@ -377,21 +372,6 @@ struct SettingsView: View {
                 showLeaves = true
             }
             .accessibilityIdentifier("settingsLeaves")
-
-            if unclaimedImportable {
-                row(String(localized: "Import items from before you signed in")) {
-                    importingUnclaimed = true
-                    Task {
-                        let count = (try? AccountStore.importUnclaimed(
-                            into: env.db, filesDir: env.filesDir, base: env.base)) ?? 0
-                        unclaimedImportable = !AccountStore.unclaimedHasData(base: env.base)
-                        importingUnclaimed = false
-                        if count > 0 { env.scheduleSync(after: 0) }
-                    }
-                }
-                .disabled(importingUnclaimed)
-                .accessibilityIdentifier("settingsImportUnclaimed")
-            }
 
             Button(role: .destructive) {
                 confirmDelete = true

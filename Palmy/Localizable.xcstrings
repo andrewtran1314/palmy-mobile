@@ -3876,17 +3876,6 @@
         }
       }
     },
-    "Import items from before you signed in" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nhập các mục đã lưu trước khi đăng nhập"
-          }
-        }
-      }
-    },
     "in %lld days" : {
       "extractionState" : "stale",
       "localizations" : {
