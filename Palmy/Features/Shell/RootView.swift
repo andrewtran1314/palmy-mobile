@@ -690,6 +690,11 @@ struct RootView: View {
             || args.contains("-PalmyAskListening") {
             askRequest = AskRequest(fakeQuestion: Self.fakeAskQuestion())
         }
+        // `-PalmyAsk <question>` — open Ask and send a real question through
+        // the production pipeline (archive digest + /v1/ask).
+        if let i = args.firstIndex(of: "-PalmyAsk"), args.indices.contains(i + 1) {
+            askRequest = AskRequest(question: args[i + 1])
+        }
         if let i = args.firstIndex(of: "-PalmyOpenSection"), args.indices.contains(i + 1) {
             switch args[i + 1] {
             case "library": tab = .library

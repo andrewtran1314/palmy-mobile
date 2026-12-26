@@ -10,6 +10,8 @@ struct ChatMessage: Identifiable {
     var sources: [Item] = []
     var totalResults = 0
     var offline = false
+    /// Model-suggested next questions — rendered as tap-to-send chips.
+    var followups: [String] = []
 }
 
 enum AnswerSummary {

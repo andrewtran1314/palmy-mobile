@@ -602,6 +602,62 @@ public struct ProxyExtractionProvider: ExtractionProvider, EmbeddingProvider {
 
     private struct TextDelta: Decodable { let t: String }
 
+    /// `POST /v1/ask` — Q&A over a client-built archive digest
+    /// (items/subscriptions/reminders). 1 AI use (off-topic refusals cost
+    /// half; 402 → quotaExceeded).
+    public func askArchive(question: String, digest: ArchiveAskDigest,
+                           history: [MeetingAskTurn], language: String? = nil,
+                           uiLocale: Locale) async throws -> ArchiveAskResult {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withTimeZone]
+        iso.timeZone = .current
+        var body: [String: Any] = [
+            "question": question,
+            "items": digest.items.map { i -> [String: Any] in
+                var d: [String: Any] = ["id": i.id.uuidString, "kind": i.kind,
+                                        "title": i.title, "date": i.date]
+                if !i.fields.isEmpty { d["fields"] = i.fields }
+                if let s = i.snippet { d["snippet"] = s }
+                return d
+            },
+            "subscriptions": digest.subscriptions.map { s -> [String: Any] in
+                var d: [String: Any] = ["id": s.id.uuidString, "name": s.name,
+                                        "amount": s.amount, "currency": s.currency,
+                                        "cycle": s.cycle, "intervalCount": s.intervalCount,
+                                        "nextRenewal": s.nextRenewal, "status": s.status]
+                if let id = s.itemId { d["itemId"] = id.uuidString }
+                return d
+            },
+            "reminders": digest.reminders.map { r -> [String: Any] in
+                var d: [String: Any] = ["id": r.id.uuidString, "title": r.title,
+                                        "state": r.state]
+                if let id = r.itemId { d["itemId"] = id.uuidString }
+                if let f = r.fireAt { d["fireAt"] = f }
+                return d
+            },
+            "history": history.map { ["q": $0.q, "a": $0.a] },
+            "uiLocale": uiLocale.identifier,
+            "now": iso.string(from: Date()),
+            "timeZone": TimeZone.current.identifier,
+        ]
+        if let language, !language.isEmpty { body["language"] = language }
+        let data = try await post("/v1/ask", body: body)
+        struct DTO: Decodable {
+            let answer: String
+            let itemIds: [String]?
+            let followups: [String]?
+            let offTopic: Bool?
+        }
+        guard let dto = try? JSONDecoder().decode(DTO.self, from: data) else {
+            throw ProviderError.invalidResponse
+        }
+        return ArchiveAskResult(
+            answer: dto.answer,
+            itemIds: (dto.itemIds ?? []).compactMap(UUID.init(uuidString:)),
+            followups: dto.followups ?? [],
+            offTopic: dto.offTopic ?? false)
+    }
+
     private static func streamErrorCode(_ frame: SSEFrame) -> String {
         struct StreamError: Decodable { let code: String }
         return (try? JSONDecoder().decode(StreamError.self, from: Data(frame.data.utf8)))?.code ?? "unknown"

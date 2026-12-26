@@ -7,6 +7,9 @@ import PalmyCore
 @Observable
 final class AskViewModel {
     typealias QueryParser = (String, Date, TimeZone, [String]) async throws -> SearchQuery
+    /// `(question, digest, history) -> result` — POST /v1/ask transport,
+    /// language already bound by the caller.
+    typealias ArchiveAsker = (String, ArchiveAskDigest, [MeetingAskTurn]) async throws -> ArchiveAskResult
 
     private(set) var messages: [ChatMessage] = []
     private(set) var thinking = false
@@ -18,6 +21,9 @@ final class AskViewModel {
 
     private var quotaPrompt: QuotaPrompt = .eligible
     private let parseQuery: QueryParser
+    /// When set (production), questions go through archive Q&A; the
+    /// parse→search path below stays as the offline/error fallback.
+    private let askArchive: ArchiveAsker?
     private let isOnline: () -> Bool
     private let index: SearchIndex
     private let repo: ItemRepository
@@ -31,8 +37,10 @@ final class AskViewModel {
     init(parseQuery: @escaping QueryParser, isOnline: @escaping () -> Bool,
          index: SearchIndex, repo: ItemRepository,
          now: @escaping () -> Date = Date.init, calendar: Calendar = .current,
-         fakeQuestion: String? = nil, initialQuestion: String? = nil) {
+         fakeQuestion: String? = nil, initialQuestion: String? = nil,
+         askArchive: ArchiveAsker? = nil) {
         self.parseQuery = parseQuery
+        self.askArchive = askArchive
         self.isOnline = isOnline
         self.index = index
         self.repo = repo
@@ -65,6 +73,30 @@ final class AskViewModel {
         messages.append(ChatMessage(role: .user, text: trimmed))
         thinking = true
         defer { thinking = false }
+
+        // Online + archive asker wired → conversational Q&A over the whole
+        // archive. Any failure falls through to the search path.
+        if let askArchive, fakeQuestion == nil, isOnline() {
+            do {
+                let result = try await askArchive(trimmed, buildDigest(for: trimmed), askHistory())
+                let sources = result.itemIds.compactMap { try? repo.item(id: $0) }
+                    .filter { $0.deletedAt == nil }
+                for item in sources where fieldsByItem[item.id] == nil {
+                    fieldsByItem[item.id] = (try? repo.fields(itemId: item.id)) ?? []
+                }
+                messages.append(ChatMessage(role: .palmy, text: result.answer,
+                                            sources: sources,
+                                            totalResults: sources.count,
+                                            followups: result.followups))
+                dismissQuotaPrompt()
+                return
+            } catch {
+                if case .quotaExceeded(kind: "ai", resetsAt: _)? = error as? ProviderError,
+                   quotaPrompt == .eligible {
+                    quotaPrompt = .visible
+                }
+            }
+        }
 
         let query: SearchQuery
         let fallback: Fallback?
@@ -135,6 +167,77 @@ final class AskViewModel {
         messages.append(ChatMessage(role: .palmy, text: body,
                                     sources: results,
                                     totalResults: results.count, offline: fallback == .offline))
+    }
+
+    /// Previous user→palmy pairs for multi-turn context (last 4).
+    private func askHistory() -> [MeetingAskTurn] {
+        var turns: [MeetingAskTurn] = []
+        var pendingQ: String?
+        for m in messages.dropLast() {
+            switch m.role {
+            case .user:
+                pendingQ = m.text
+            case .palmy:
+                if let q = pendingQ {
+                    turns.append(MeetingAskTurn(q: q, a: m.text))
+                    pendingQ = nil
+                }
+            }
+        }
+        return Array(turns.suffix(4))
+    }
+
+    /// The archive digest: query-matched items merged with recent + meeting
+    /// items (fields attached), plus every live subscription and reminder.
+    /// Retrieval happens on-device; the server only reads this catalog.
+    private func buildDigest(for question: String) -> ArchiveAskDigest {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withTimeZone]
+        iso.timeZone = calendar.timeZone
+
+        var seen = Set<UUID>()
+        var items: [ArchiveAskItem] = []
+        func push(_ item: Item) {
+            guard item.deletedAt == nil, seen.insert(item.id).inserted,
+                  items.count < 32 else { return }
+            var fieldMap: [String: String] = [:]
+            for f in ((try? repo.fields(itemId: item.id)) ?? []) where f.deletedAt == nil {
+                if fieldMap[f.key] == nil { fieldMap[f.key] = String(f.value.prefix(160)) }
+            }
+            let snippet = item.summary.isEmpty
+                ? String(item.rawText.prefix(300))
+                : String(item.summary.prefix(300))
+            items.append(ArchiveAskItem(
+                id: item.id, kind: item.kind.rawValue, title: item.title,
+                date: iso.string(from: item.createdAt), fields: fieldMap,
+                snippet: snippet.isEmpty ? nil : snippet))
+        }
+        for item in ((try? index.search(SearchQuery(keywords: question))) ?? []).prefix(10) { push(item) }
+        for item in ((try? repo.meetingItems()) ?? []).prefix(8) { push(item) }
+        for item in (try? repo.recent(limit: 16)) ?? [] { push(item) }
+
+        let dayFmt = DateFormatter()
+        dayFmt.calendar = Calendar(identifier: .gregorian)
+        dayFmt.timeZone = calendar.timeZone
+        dayFmt.dateFormat = "yyyy-MM-dd"
+        let subscriptions = ((try? repo.subscriptions(includeCancelled: false)) ?? []).map {
+            ArchiveAskSubscription(
+                id: $0.id, itemId: $0.itemId, name: $0.name, amount: $0.amount,
+                currency: $0.currency, cycle: $0.cycle.rawValue,
+                intervalCount: $0.intervalCount,
+                nextRenewal: dayFmt.string(from: $0.nextRenewal),
+                status: $0.status.rawValue)
+        }
+        let live: Set<ReminderState> = [.scheduled, .fired, .suggested]
+        let reminders = ((try? repo.reminders(limit: 40)) ?? [])
+            .filter { live.contains($0.state) }
+            .map {
+                ArchiveAskReminder(id: $0.id, itemId: $0.itemId, title: $0.title,
+                                   fireAt: $0.fireAt.map { iso.string(from: $0) },
+                                   state: $0.state.rawValue)
+            }
+        return ArchiveAskDigest(items: items, subscriptions: subscriptions,
+                                reminders: reminders)
     }
 
     /// Reply when the server flags a request as off-topic.

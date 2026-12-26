@@ -8451,6 +8451,46 @@
         }
       }
     },
+    "Anything I should handle?" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có gì tôi cần xử lý không?"
+          }
+        }
+      }
+    },
+    "How much did I spend this month?" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tháng này tôi đã tiêu bao nhiêu?"
+          }
+        }
+      }
+    },
+    "Anything I should handle?" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có gì tôi cần xử lý không?"
+          }
+        }
+      }
+    },
+    "How much did I spend this month?" : {
+      "localizations" : {
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tháng này tôi đã tiêu bao nhiêu?"
+          }
+        }
+      }
+    },
     "What's due this week?" : {
       "extractionState" : "stale",
       "localizations" : {

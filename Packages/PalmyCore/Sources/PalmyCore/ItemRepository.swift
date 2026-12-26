@@ -236,6 +236,17 @@ public struct ItemRepository: Sendable {
         }
     }
 
+    /// All live reminders, soonest first — nil fireAt sorts last.
+    public func reminders(limit: Int = 48) throws -> [Reminder] {
+        try db.queue.read { d in
+            try Reminder
+                .filter(Column("deletedAt") == nil)
+                .order(Column("fireAt").ascNullsLast)
+                .limit(limit)
+                .fetchAll(d)
+        }
+    }
+
     public func saveReminder(_ r: Reminder) throws {
         try db.queue.write { d in
             var x = r

@@ -15,7 +15,7 @@ import { legalLang, legalPage } from "./legal";
 import { isExtractionResult, isPlainNoteSource, isQueryFilter, isReminder, isSubscriptionParse, plainNoteTitle, sanitizeAskSuggestions, sanitizeDocumentFields, sanitizeSummary, sanitizeTags, sanitizeTitle } from "./schema";
 import { isScanSource, tidyScanText } from "./ocrTidy";
 import { embedTexts, itemVectors } from "./vectors";
-import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, PARSE_SUBSCRIPTION_SYSTEM, POLISH_SYSTEM, CAPTURE_POLISH_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
+import { EXTRACT_SYSTEM, NOTE_TAGS_SYSTEM, MEETING_SYSTEM, MEETING_CHUNK_SYSTEM, MEETING_ASK_SYSTEM, MEETING_ASK_STREAM_SYSTEM, MEETING_REFINE_SYSTEM, PARSE_QUERY_SYSTEM, PARSE_REMINDER_SYSTEM, PARSE_SUBSCRIPTION_SYSTEM, POLISH_SYSTEM, CAPTURE_POLISH_SYSTEM, ARCHIVE_ASK_SYSTEM, meetingSummarySystem, meetingSummaryStreamSystem, formatSystem, emailRevisionSystem, SUMMARY_STYLE_KEYS, SUMMARY_TONES, SUMMARY_LENGTHS } from "./prompts";
 import { D1SyncStore } from "./syncStore";
 import type { SyncStore } from "./syncStore";
 import {
@@ -195,7 +195,7 @@ export function createHandler(deps: HandlerDeps) {
                   ? "stt"
                 : url.pathname === "/v1/meeting/summarize"
                   ? "extract"
-                  : url.pathname === "/v1/meeting/ask"
+                  : url.pathname === "/v1/meeting/ask" || url.pathname === "/v1/ask"
                     ? "extract"
                     : url.pathname === "/v1/format" || path === "/v1/meeting/refine"
                   ? "parse"
@@ -256,6 +256,9 @@ export function createHandler(deps: HandlerDeps) {
         }
         if (url.pathname === "/v1/meeting/ask") {
           return await meetingAsk(request, deps, gate);
+        }
+        if (url.pathname === "/v1/ask") {
+          return await archiveAsk(request, deps, gate);
         }
         return await ocr(request, deps);
       } catch (e) {
@@ -1242,6 +1245,131 @@ async function meetingAskStream(
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-store",
     },
+  });
+}
+
+const ARCHIVE_ASK_SECTION_CAP = 48;
+const ARCHIVE_ASK_CHARS = 14_000;
+
+interface ArchiveAskItem {
+  id: string; kind: string; title: string; date: string;
+  fields?: Record<string, string>; snippet?: string;
+}
+
+/// POST /v1/ask — Q&A over the whole archive. The client does retrieval and
+/// ships a compact digest (items/subscriptions/reminders); the model reads
+/// only that, so answers cite item ids the client can render as sources.
+async function archiveAsk(request: Request, deps: HandlerDeps,
+                          gate: UsageGate | null): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const question = typeof body.question === "string" ? body.question.trim() : "";
+  if (!question) return jsonError(400, "missing_question");
+  if (question.length > ASK_QUESTION_CAP) return jsonError(400, "question_too_long");
+
+  let budget = ARCHIVE_ASK_CHARS;
+  const items: ArchiveAskItem[] = [];
+  for (const raw of (Array.isArray(body.items) ? body.items : []) as unknown[]) {
+    if (!isObj(raw) || items.length >= ARCHIVE_ASK_SECTION_CAP || budget <= 0) break;
+    const id = typeof raw.id === "string" ? raw.id.slice(0, 40) : "";
+    const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 200) : "";
+    const date = typeof raw.date === "string" ? raw.date.slice(0, 40) : "";
+    if (!id || !date) continue;
+    const fields: Record<string, string> = {};
+    if (isObj(raw.fields)) {
+      for (const [k, v] of Object.entries(raw.fields).slice(0, 12)) {
+        if (typeof v === "string" && v) fields[k.slice(0, 40)] = v.slice(0, 160);
+      }
+    }
+    const snippet = typeof raw.snippet === "string" ? raw.snippet.trim() : "";
+    const clipped = snippet.slice(0, Math.min(400, budget));
+    budget -= clipped.length + title.length + 80;
+    items.push({
+      id, title, date,
+      kind: typeof raw.kind === "string" ? raw.kind.slice(0, 24) : "note",
+      ...(Object.keys(fields).length ? { fields } : {}),
+      ...(clipped ? { snippet: clipped } : {}),
+    });
+  }
+
+  const subscriptions = (Array.isArray(body.subscriptions) ? body.subscriptions : [])
+    .filter(isObj)
+    .map((s) => ({
+      id: typeof s.id === "string" ? s.id.slice(0, 40) : "",
+      itemId: typeof s.itemId === "string" ? s.itemId.slice(0, 40) : null,
+      name: typeof s.name === "string" ? s.name.trim().slice(0, 200) : "",
+      amount: typeof s.amount === "string" ? s.amount.slice(0, 40) : "",
+      currency: typeof s.currency === "string" ? s.currency.slice(0, 8) : "",
+      cycle: typeof s.cycle === "string" ? s.cycle.slice(0, 16) : "",
+      ...(typeof s.intervalCount === "number"
+        ? { intervalCount: Math.max(1, Math.floor(s.intervalCount)) } : {}),
+      nextRenewal: typeof s.nextRenewal === "string" ? s.nextRenewal.slice(0, 40) : "",
+      status: typeof s.status === "string" ? s.status.slice(0, 16) : "",
+    }))
+    .filter((s) => s.id && s.name)
+    .slice(0, ARCHIVE_ASK_SECTION_CAP);
+
+  const reminders = (Array.isArray(body.reminders) ? body.reminders : [])
+    .filter(isObj)
+    .map((r) => ({
+      id: typeof r.id === "string" ? r.id.slice(0, 40) : "",
+      itemId: typeof r.itemId === "string" ? r.itemId.slice(0, 40) : null,
+      title: typeof r.title === "string" ? r.title.trim().slice(0, 200) : "",
+      fireAt: typeof r.fireAt === "string" ? r.fireAt.slice(0, 40) : null,
+      state: typeof r.state === "string" ? r.state.slice(0, 16) : "",
+    }))
+    .filter((r) => r.id && r.title)
+    .slice(0, ARCHIVE_ASK_SECTION_CAP);
+
+  const history = (Array.isArray(body.history) ? body.history : [])
+    .filter(isObj)
+    .map((h) => ({
+      q: typeof h.q === "string" ? h.q.slice(0, ASK_QUESTION_CAP) : "",
+      a: typeof h.a === "string" ? h.a.slice(0, 4000) : "",
+    }))
+    .filter((h) => h.q && h.a)
+    .slice(-4);
+
+  if (gate) {
+    const over = await countAi(gate);
+    if (over) return over;
+  }
+
+  const out = await chatCompletion(deps.env, deps.fetch, [
+    { role: "system", content: ARCHIVE_ASK_SYSTEM },
+    { role: "user", content: JSON.stringify({
+        question, items, subscriptions, reminders, history,
+        language: askReplyLanguage(body),
+        uiLocale: body.uiLocale ?? "en",
+        ...(typeof body.now === "string" ? { now: body.now.slice(0, 40) } : {}),
+        ...(typeof body.timeZone === "string" ? { timeZone: body.timeZone.slice(0, 64) } : {}),
+      }) },
+  ]) as Record<string, unknown> | null;
+
+  if (!isObj(out) || typeof out.answer !== "string" || !out.answer.trim()) {
+    return jsonError(502, "invalid_model_output");
+  }
+  if (out.offTopic === true) {
+    if (gate) await chargeHalfAi(gate);
+    return Response.json({
+      answer: out.answer.trim().slice(0, 2000),
+      itemIds: [], followups: [], offTopic: true,
+    });
+  }
+
+  // Citations may only point at items the client actually sent.
+  const known = new Set(items.map((i) => i.id));
+  const itemIds = (Array.isArray(out.itemIds) ? out.itemIds : [])
+    .filter((i): i is string => typeof i === "string")
+    .filter((i) => known.has(i))
+    .slice(0, 8);
+  const followups = (Array.isArray(out.followups) ? out.followups : [])
+    .filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+    .map((f) => f.trim().slice(0, 80))
+    .slice(0, 3);
+  return Response.json({
+    answer: out.answer.trim().slice(0, 4000),
+    itemIds, followups, offTopic: false,
   });
 }
 

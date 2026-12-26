@@ -92,7 +92,14 @@ struct AskPalmyView: View {
                                       index: SearchIndex(db: env.db),
                                       repo: env.repo, now: env.now,
                                       fakeQuestion: fakeQuestion,
-                                      initialQuestion: initialQuestion)
+                                      initialQuestion: initialQuestion,
+                                      askArchive: { q, digest, history in
+                                          try await env.extraction.askArchive(
+                                              question: q, digest: digest,
+                                              history: history,
+                                              language: AppPrefs.interfaceLanguage,
+                                              uiLocale: .current)
+                                      })
                 viewModel = vm
                 if let contextMessage { vm.seedPalmyMessage(contextMessage) }
                 vm.autoSendIfRequested()
@@ -143,8 +150,8 @@ struct AskPalmyView: View {
                 .font(.system(size: 15))
                 .foregroundStyle(PalmyTheme.fgMuted)
                 .padding(.top, 6)
-            let chips = ["What's due this week?", "Coffee spending in November",
-                         "When is my flight?", "Find my passport"]
+            let chips = ["What's due this week?", "How much did I spend this month?",
+                         "Anything I should handle?", "Find my passport"]
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], spacing: 8) {
                 ForEach(chips, id: \.self) { chip in
                     Button { send(chip) } label: {
@@ -209,6 +216,27 @@ struct AskPalmyView: View {
                 Text(message.text)
                     .font(PalmyFont.body)
                     .foregroundStyle(PalmyTheme.fg)
+                if isLastOfGroup && !message.followups.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(message.followups, id: \.self) { f in
+                            Button { send(f) } label: {
+                                Text(f)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(PalmyTheme.accent)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(PalmyTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(PalmyTheme.border, lineWidth: 0.5))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
                 if !message.sources.isEmpty {
                     VStack(spacing: 6) {
                         ForEach(message.sources.prefix(3), id: \.id) { item in
