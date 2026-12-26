@@ -66,12 +66,20 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Foreground delivery: banner + list, not silent.
+    @MainActor
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
     }
 
+    /// @MainActor: a nonisolated async `didReceive` finishes on a
+    /// cooperative-pool thread, so its bridged ObjC completion handler runs
+    /// off-main — and iOS performs scene snapshot/state-restoration work on
+    /// that completion path, which asserts main-thread and kills the app
+    /// (EXC_CRASH/SIGABRT when tapping a reminder notification). Keeping the
+    /// body main-isolated puts the completion back on main.
+    @MainActor
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
