@@ -251,7 +251,7 @@ final class AuditUITests: XCTestCase {
         }
     }
 
-    func testPhotoLocationOptInAndMapsRow() throws {
+    func testPhotoLocationConsentAndMapsRow() throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 140, height: 100)).image { ctx in
             UIColor.systemTeal.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 140, height: 100))
@@ -272,9 +272,6 @@ final class AuditUITests: XCTestCase {
             app.launch()
             let toggle = app.switches["savePhotoLocation"]
             XCTAssertTrue(toggle.waitForExistence(timeout: 12))
-            XCTAssertEqual(toggle.value as? String, "0")
-            let switchOffset = toggle.frame.width > 100 ? 0.92 : 0.5
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: switchOffset, dy: 0.5)).tap()
             XCTAssertEqual(toggle.value as? String, "1")
             attachLandingScreenshot("photo-location-consent-\(style.lowercased())")
             app.buttons["sessionSave"].tap()

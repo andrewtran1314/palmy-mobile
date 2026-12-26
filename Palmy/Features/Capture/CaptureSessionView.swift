@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 import PhotosUI
 import PalmyCore
@@ -140,7 +141,12 @@ struct CaptureSessionView: View {
             Task {
                 var data: [Data] = []
                 for item in items {
-                    if let d = try? await item.loadTransferable(type: Data.self) {
+                    // loadTransferable strips GPS EXIF; the original asset
+                    // bytes keep it, and the picker grants us that asset.
+                    if let id = item.itemIdentifier,
+                       let d = await Self.originalPhotoData(localIdentifier: id) {
+                        data.append(d)
+                    } else if let d = try? await item.loadTransferable(type: Data.self) {
                         data.append(d)
                     }
                 }
@@ -162,6 +168,25 @@ struct CaptureSessionView: View {
     }
 
     private var liveTranscriber: SpeechTranscriber { transcriber }
+
+    /// Unadjusted asset bytes via PhotoKit — PhotosPicker's transferable
+    /// data has location EXIF stripped; the original file keeps it.
+    private static func originalPhotoData(localIdentifier: String) async -> Data? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier],
+                                              options: nil).firstObject else { return nil }
+        let options = PHImageRequestOptions()
+        options.version = .unadjusted
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = true
+        return await withCheckedContinuation { cont in
+            var resumed = false
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
+                guard !resumed else { return }
+                resumed = true
+                cont.resume(returning: data)
+            }
+        }
+    }
 
     // MARK: header
 
@@ -662,6 +687,7 @@ struct CaptureSessionView: View {
                 v.images = images.map(SessionVM.SessionImage.init)
                 v.addPDFs(pdfs)
             }
+            v.includePhotoLocations = v.images.contains(where: \.hasLocation)
             vm = v
             v.reparse()
         }
@@ -936,6 +962,7 @@ final class SessionVM {
 
     func addImages(_ data: [Data]) {
         images.append(contentsOf: data.map(SessionImage.init))
+        if images.contains(where: \.hasLocation) { includePhotoLocations = true }
         reparse()
     }
 
