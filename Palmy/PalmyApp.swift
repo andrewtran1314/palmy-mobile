@@ -54,6 +54,7 @@ struct PalmyApp: App {
                 .onAppear {
                     NotificationDelegate.shared.env = env
                     ingestInbox()
+                    env.reportNotiTraceIfNeeded()
                     env.configurePurchases()
                     Task { await env.startCloud() }
                     env.backfillExtracts()

@@ -33,6 +33,7 @@ import type { UsageGate } from "./usage";
 import { planRefresh, revenuecatWebhook, usageGet, usageVoice } from "./plan";
 import { referralGet, referralRedeem } from "./referral";
 import { sttAsync, sttAsyncStatus } from "./sttAsync";
+import { diagPost } from "./diag";
 import { shareCreate, shareDelete, shareGet, shareList, shareVerify } from "./shares";
 
 export { UsageCounterDO };
@@ -95,6 +96,10 @@ export function createHandler(deps: HandlerDeps) {
 
       const keyCheck = await checkClientKey(request, deps.env);
       if (keyCheck) return keyCheck;
+
+      if (path === "/v1/diag" && request.method === "POST") {
+        return diagPost(request, deps.env);
+      }
 
       // ---- account + sync + files (session auth) ----
       if (path === "/v1/auth/google" && request.method === "POST") {

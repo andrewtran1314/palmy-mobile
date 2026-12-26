@@ -111,7 +111,8 @@ public struct NotificationAdapter: Sendable {
 
     public func apply(reminders: [Reminder]) async {
         let pending = await center.pendingRequests()
-        let scheduled = Dictionary(uniqueKeysWithValues: pending.filter(\.isReminder).map { ($0.id, $0.revision) })
+        let scheduled = Dictionary(pending.filter(\.isReminder).map { ($0.id, $0.revision) },
+                                   uniquingKeysWith: { _, last in last })
         let active = reminders.filter { $0.deletedAt == nil && ($0.state == .scheduled || $0.state == .fired) }
         let limit = max(0, 64 - max(1, pending.filter { !$0.isReminder }.count))
         let plan = ReminderPlanner.plan(reminders: active, scheduledIds: [], now: now(), limit: limit)

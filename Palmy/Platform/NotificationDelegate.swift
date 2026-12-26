@@ -75,19 +75,26 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        let category = response.notification.request.content.categoryIdentifier
+        NotiTrace.mark("recv:\(response.actionIdentifier):\(category)")
         if let id = (info["meetingRecordingId"] as? String).flatMap(UUID.init(uuidString:)) {
+            NotiTrace.mark("recv:meeting")
             if response.actionIdentifier == "PALMY_KEEP_MEETING_RECORDING" {
                 await MainActor.run { onMeetingInactivity(id, true) }
             } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
                 await MainActor.run { onMeetingInactivity(id, false) }
             }
+            NotiTrace.mark("recv:done")
             return
         }
-        guard let reminderId = (info["reminderId"] as? String).flatMap(UUID.init(uuidString:)) else { return }
+        guard let reminderId = (info["reminderId"] as? String).flatMap(UUID.init(uuidString:)) else {
+            NotiTrace.mark("recv:skip:noid")
+            return
+        }
         let subId = (info["subId"] as? String).flatMap(UUID.init(uuidString:))
         await act(response.actionIdentifier, reminderId: reminderId, subId: subId,
                   fireAt: (info["fireAt"] as? Double).map(Date.init(timeIntervalSince1970:)),
-                  category: response.notification.request.content.categoryIdentifier)
+                  category: category)
     }
 
     @MainActor
@@ -96,20 +103,28 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         // here (e.g. notification tap during cold launch) would trap, and
         // `try?` cannot catch an IUO crash. Queue the action for replay
         // instead of dropping the deep-link entirely.
-        guard let env else { return }
+        NotiTrace.mark("act:begin:\(action):\(category)")
+        guard let env else { NotiTrace.mark("act:skip:noenv"); return }
         guard let repo = env.repo else {
             pendingAct = (action, reminderId, subId, fireAt, category)
+            NotiTrace.mark("act:pending:norepo")
             return
         }
         guard let reminder = try? repo.reminder(id: reminderId),
-              [.scheduled, .fired].contains(reminder.state) else { return }
-        if let fireAt, let current = reminder.fireAt, abs(current.timeIntervalSince(fireAt)) >= 0.001 { return }
+              [.scheduled, .fired].contains(reminder.state) else {
+            NotiTrace.mark("act:skip:noreminder"); return
+        }
+        if let fireAt, let current = reminder.fireAt, abs(current.timeIntervalSince(fireAt)) >= 0.001 {
+            NotiTrace.mark("act:skip:stale"); return
+        }
         let item = reminder.itemId.flatMap { id -> Item? in
             guard let i = try? repo.item(id: id), i.deletedAt == nil else { return nil }
             return i
         }
         let subscriptionId = subId.flatMap { reminder.anchorFieldKey == "sub:\($0.uuidString)" ? $0 : nil }
-        if reminder.itemId != nil, item == nil, subscriptionId == nil { return }
+        if reminder.itemId != nil, item == nil, subscriptionId == nil {
+            NotiTrace.mark("act:skip:noitem"); return
+        }
         let now = env.now()
         switch action {
         case "PALMY_MARK_DONE":
@@ -130,17 +145,22 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
                 $0.timeZoneId = TimeZone.current.identifier
             }
         case "PALMY_MARK_CANCELLED":
-            guard let subscriptionId else { return }
+            guard let subscriptionId else { NotiTrace.mark("act:skip:nosub"); return }
             markSubscriptionCancelled(subscriptionId, repo: repo, env: env)
         case UNNotificationDefaultActionIdentifier:
             let destination: Destination = subscriptionId != nil ? .subscriptions
                 : item.map { .item($0.id) } ?? .reminders(reminder.id)
+            NotiTrace.mark("act:dest:\(destination)")
             if let onOpen { onOpen(destination) } else { pendingDestination = destination }
+            NotiTrace.mark("act:done")
             return
         default:
+            NotiTrace.mark("act:skip:unknown")
             return
         }
+        NotiTrace.mark("act:mutated")
         await env.rescheduleNotifications()
+        NotiTrace.mark("act:done")
     }
 
     /// Replay an action stashed while the store was still activating.
@@ -148,9 +168,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     @MainActor
     func flushPendingAct() async {
         guard let pending = pendingAct else { return }
+        NotiTrace.mark("flush:begin")
         pendingAct = nil
         await act(pending.action, reminderId: pending.reminderId,
                   subId: pending.subId, fireAt: pending.fireAt, category: pending.category)
+        NotiTrace.mark("flush:done")
     }
 
     private func mutateReminder(_ reminder: Reminder, repo: ItemRepository,

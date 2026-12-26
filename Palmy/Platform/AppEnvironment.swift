@@ -448,10 +448,12 @@ public final class AppEnvironment {
         defer { notificationRefreshRunning = false }
         while notificationRefreshPending {
             notificationRefreshPending = false
+            NotiTrace.mark("resched:begin")
             let generation = storeGeneration
             let snapshot = await reminders()
             guard generation == storeGeneration else { notificationRefreshPending = true; continue }
             await notifications.apply(reminders: snapshot)
+            NotiTrace.mark("resched:done")
             let future = snapshot.filter { $0.state == .scheduled }.compactMap(\.fireAt).filter { $0 > now() }
             if future.count > 63, let next = future.min() {
                 let request = BGAppRefreshTaskRequest(identifier: "com.palmy.app.refresh")
@@ -460,6 +462,27 @@ public final class AppEnvironment {
             } else {
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "com.palmy.app.refresh")
             }
+        }
+    }
+
+    /// If the previous run died inside the notification-action path its
+    /// breadcrumb file never reached a terminal marker — upload it once.
+    /// The file stays on a failed upload and is retried next launch.
+    public func reportNotiTraceIfNeeded() {
+        guard let trace = NotiTrace.pendingReport() else { return }
+        var req = URLRequest(url: proxyBase.appendingPathComponent("v1/diag"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let key = clientKey, !key.isEmpty { req.setValue(key, forHTTPHeaderField: "X-Palmy-Key") }
+        if let token = Keychain.sessionToken { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        struct Payload: Encodable { let kind: String; let trace: String; let appVersion: String }
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            + "+" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+        req.httpBody = try? JSONEncoder().encode(Payload(kind: "noti-trace", trace: trace, appVersion: version))
+        Task {
+            guard let (_, res) = try? await URLSession.shared.data(for: req),
+                  (res as? HTTPURLResponse)?.statusCode == 200 else { return }
+            NotiTrace.clear()
         }
     }
 

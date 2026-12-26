@@ -428,6 +428,32 @@ struct RootView: View {
             if ready {
                 openNotificationDestination()
                 Task { await NotificationDelegate.shared.flushPendingAct() }
+                #if DEBUG
+                // `-PalmyNotiTap`: replay a notification tap against a plain
+                // reminder (no linked item) — exercises the `.reminders`
+                // deep-link that a real reminder tap produces.
+                if ProcessInfo.processInfo.arguments.contains("-PalmyNotiTap") {
+                    Task {
+                        for _ in 0..<40 where remindersVM == nil {
+                            try? await Task.sleep(nanoseconds: 100_000_000)
+                        }
+                        let now = env.now()
+                        let r = Reminder(id: UUID(), createdAt: now, updatedAt: now,
+                                         deletedAt: nil, deviceId: env.deviceId,
+                                         itemId: nil, title: "Debug reminder",
+                                         anchorFieldKey: nil, offsetSeconds: nil,
+                                         fireAt: now.addingTimeInterval(3600),
+                                         timeZoneId: TimeZone.current.identifier,
+                                         origin: .user, state: .scheduled,
+                                         notificationId: nil)
+                        try? env.repo.saveReminder(r)
+                        await NotificationDelegate.shared.act(
+                            UNNotificationDefaultActionIdentifier,
+                            reminderId: r.id, subId: nil, fireAt: r.fireAt,
+                            category: "reminder")
+                    }
+                }
+                #endif
             }
         }
         .onChange(of: pushedScreen) { _, screen in
@@ -450,6 +476,7 @@ struct RootView: View {
 
     private func openNotificationDestination() {
         guard !shellBlocked, remindersVM != nil, let notificationDestination else { return }
+        NotiTrace.mark("open:\(notificationDestination)")
         self.notificationDestination = nil
         switch notificationDestination {
         case .item(let id):
@@ -460,6 +487,7 @@ struct RootView: View {
             focusedReminder = try? env.repo.reminder(id: id)
             pushedScreen = .reminders
         }
+        NotiTrace.mark("open:done")
     }
 
     private var gateShown: Bool {

@@ -13,7 +13,7 @@ import { recomputeFileExpiry } from "./retention";
 
 /// Session when present; unlike requireSession this doesn't 401 — device
 /// subjects need the same endpoints. `null` = signed out.
-async function optionalUserId(request: Request, env: Env): Promise<string | null> {
+export async function optionalUserId(request: Request, env: Env): Promise<string | null> {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!token) return null;
   const row = await env.DB
