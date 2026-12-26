@@ -23,6 +23,11 @@ final class NotifShotTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         banner.tap()
+        // Tapping the notification lands on the action card first —
+        // Done/Snooze up front, Edit one level deeper.
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Snooze 1 hour"].exists)
+        app.buttons["Edit reminder"].tap()
         XCTAssertTrue(app.navigationBars["Edit reminder"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.textFields["Reminder"].exists)
     }

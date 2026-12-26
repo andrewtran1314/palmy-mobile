@@ -221,6 +221,9 @@ final class AuditUITests: XCTestCase {
             if !row.waitForExistence(timeout: 5) { app.swipeUp() }
             XCTAssertTrue(row.waitForExistence(timeout: 5))
             row.tap()
+            // Row tap opens the action card; Edit is one level deeper.
+            XCTAssertTrue(app.buttons["Edit reminder"].waitForExistence(timeout: 5))
+            app.buttons["Edit reminder"].tap()
             XCTAssertTrue(app.navigationBars["Edit reminder"].waitForExistence(timeout: 5))
             attachLandingScreenshot("reminder-edit-audit-\(style.lowercased())")
             app.buttons["Delete reminder"].tap()

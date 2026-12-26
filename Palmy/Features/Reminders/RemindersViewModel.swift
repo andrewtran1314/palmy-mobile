@@ -90,6 +90,24 @@ final class RemindersViewModel {
 
     var isEmpty: Bool { overdue.isEmpty && suggested.isEmpty && upcomingGroups.isEmpty && doneReminders.isEmpty }
 
+    func isOverdue(_ r: Reminder) -> Bool {
+        (r.state == .scheduled || r.state == .fired) && (fireDate(r) ?? .distantFuture) < now()
+    }
+
+    /// Short humanized due text for list rows and the action sheet.
+    /// "Overdue · 14:30", "Today · 14:30", "Tomorrow · 9:00", else "Fri, 26 Dec · 14:30".
+    func dueLabel(_ r: Reminder) -> String {
+        guard let fire = fireDate(r) else { return "" }
+        let time = fire.formatted(.dateTime.hour().minute())
+        if isOverdue(r) { return String(localized: "Overdue") + " · " + time }
+        let today = calendar.startOfDay(for: now())
+        let day = calendar.startOfDay(for: fire)
+        let diff = calendar.dateComponents([.day], from: today, to: day).day ?? 0
+        if diff == 0 { return String(localized: "Today") + " · " + time }
+        if diff == 1 { return String(localized: "Tomorrow") + " · " + time }
+        return fire.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " · " + time
+    }
+
     func dayLabel(_ day: Date) -> String {
         let today = calendar.startOfDay(for: now())
         let diff = calendar.dateComponents([.day], from: today, to: day).day ?? 0
@@ -115,11 +133,17 @@ final class RemindersViewModel {
     }
 
     func snooze(_ r: Reminder) async throws {
-        let fire = now().addingTimeInterval(3600)
+        try await snooze(r, to: now().addingTimeInterval(3600))
+    }
+
+    /// Snooze to an explicit future date (e.g. "tomorrow morning").
+    func snooze(_ r: Reminder, to date: Date) async throws {
+        guard date > now() else { return }
         try await write({ r, _ in
             guard r.state == .scheduled || r.state == .fired else { return }
             r.state = .scheduled
-            r.fireAt = fire
+            r.fireAt = date
+            r.timeZoneId = calendar.timeZone.identifier
         }, on: r)
     }
 

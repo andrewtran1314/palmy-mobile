@@ -14,6 +14,15 @@ struct RemindersView: View {
     @State private var showComposer = false
     @State private var showDone = false
     @State private var editing: Reminder?
+    /// Action-first card for a tapped notification or row — Done/Snooze
+    /// up front, edit one level deeper.
+    @State private var actionReminder: Reminder?
+    /// Edit (or open-item) requested from the action card — applied when it
+    /// finishes dismissing so the two sheets swap cleanly.
+    @State private var pendingEdit: Reminder?
+    @State private var pendingOpenItem: Item?
+    /// Rows mid "check-off" animation before they leave the list.
+    @State private var completing: Set<UUID> = []
     @State private var notificationStatus: UNAuthorizationStatus?
     @State private var saveFailed = false
 
@@ -50,7 +59,7 @@ struct RemindersView: View {
                         .padding(.top, 60)
                 } else {
                     if !viewModel.overdue.isEmpty {
-                        sectionHeader(Text("Overdue"), color: PalmyTheme.danger)
+                        sectionHeader(Text("Overdue · \(viewModel.overdue.count)"), color: PalmyTheme.danger)
                         ForEach(viewModel.overdue, id: \.id) { r in
                             reminderRow(r, actions: .overdue)
                         }
@@ -90,7 +99,7 @@ struct RemindersView: View {
             }
         }
         .background(PalmyTheme.bg)
-        .onChange(of: focusedReminder?.id, initial: true) { _, id in if id != nil { editing = focusedReminder } }
+        .onChange(of: focusedReminder?.id, initial: true) { _, id in if id != nil { actionReminder = focusedReminder } }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             notificationStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -124,6 +133,39 @@ struct RemindersView: View {
             }
         }
         #endif
+        .sheet(item: $actionReminder, onDismiss: {
+            if let r = pendingEdit { pendingEdit = nil; editing = r }
+            if let item = pendingOpenItem { pendingOpenItem = nil; onOpenItem(item) }
+        }) { r in
+            ReminderActionSheet(
+                reminder: r,
+                item: r.itemId.flatMap { viewModel.itemsById[$0] },
+                dueText: viewModel.dueLabel(r),
+                isOverdue: viewModel.isOverdue(r),
+                isSuggested: r.state == .suggested,
+                onDone: {
+                    actionReminder = nil
+                    Task { try? await viewModel.markDone(r); await env.rescheduleNotifications() }
+                },
+                onSnooze: { date in
+                    actionReminder = nil
+                    Task { try? await viewModel.snooze(r, to: date); await env.rescheduleNotifications() }
+                },
+                snoozeDate: { RemindMePicks.tomorrowMorning(now: env.now(), calendar: .current) },
+                onAccept: {
+                    actionReminder = nil
+                    Task { try? await viewModel.acceptSuggested(r); await env.rescheduleNotifications() }
+                },
+                onDismissSuggested: {
+                    actionReminder = nil
+                    Task { try? await viewModel.dismissSuggested(r) }
+                },
+                onEdit: { pendingEdit = r; actionReminder = nil },
+                onOpenItem: r.itemId.flatMap { viewModel.itemsById[$0] }.map { item in
+                    { pendingOpenItem = item; actionReminder = nil }
+                })
+            .presentationDetents([.medium])
+        }
         .sheet(item: $editing) { r in
             ReminderEditSheet(
                 reminder: r,
@@ -189,21 +231,62 @@ struct RemindersView: View {
 
     private enum RowActions { case overdue, suggested, upcoming, plain }
 
+    /// Tap-to-complete circle: fills marigold + ticks, then the row leaves
+    /// the list as the model refreshes.
+    private func complete(_ r: Reminder) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        completing.insert(r.id)
+        Task {
+            try? await viewModel.markDone(r)
+            await env.rescheduleNotifications()
+            // Keep the tick visible briefly even if the model is slow.
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            completing.remove(r.id)
+        }
+    }
+
+    private func checkButton(_ r: Reminder, overdue: Bool) -> some View {
+        let done = completing.contains(r.id)
+        return Button { if !done { complete(r) } } label: {
+            ZStack {
+                Circle()
+                    .strokeBorder(overdue ? PalmyTheme.danger.opacity(0.65) : PalmyTheme.fgMuted.opacity(0.5),
+                                  lineWidth: 1.5)
+                Circle().fill(PalmyTheme.accent).opacity(done ? 1 : 0)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(PalmyTheme.onAccent)
+                    .opacity(done ? 1 : 0)
+            }
+            .frame(width: 24, height: 24)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Done")
+        .animation(.easeOut(duration: 0.15), value: done)
+    }
+
     private func reminderRow(_ r: Reminder, actions: RowActions) -> some View {
         let item = r.itemId.flatMap { viewModel.itemsById[$0] }
-        let row = HStack(spacing: 12) {
-            PalmyIcon(item.map { AskPalmyView.iconName($0.kind) } ?? .reminders, size: 20)
-                .foregroundStyle(PalmyTheme.fgMuted)
+        let overdue = actions == .overdue
+        let row = HStack(spacing: 4) {
+            if actions == .overdue || actions == .upcoming {
+                checkButton(r, overdue: overdue)
+            } else {
+                PalmyIcon(item.map { AskPalmyView.iconName($0.kind) } ?? .reminders, size: 20)
+                    .foregroundStyle(PalmyTheme.fgMuted)
+                    .frame(width: 24)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.title)
                     .font(.system(size: 16))
                     .foregroundStyle(PalmyTheme.fg)
                     .lineLimit(2)
-                if let fire = viewModel.fireDate(r) {
-                    Text(fire.formatted(.dateTime.hour().minute())
-                         + " · " + fire.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                if !viewModel.dueLabel(r).isEmpty {
+                    Text(viewModel.dueLabel(r))
                         .font(PalmyFont.footnote)
-                        .foregroundStyle(PalmyTheme.fgMuted)
+                        .foregroundStyle(overdue ? PalmyTheme.danger : PalmyTheme.fgMuted)
                         .tabular()
                 }
             }
@@ -211,23 +294,11 @@ struct RemindersView: View {
             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(PalmyTheme.fgMuted)
         }
         return VStack(alignment: .leading, spacing: 6) {
-            Button { editing = r } label: { row.frame(minHeight: 44).contentShape(Rectangle()) }
+            Button {
+                if actions == .plain { editing = r } else { actionReminder = r }
+            } label: { row.frame(minHeight: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-            switch actions {
-            case .overdue, .upcoming:
-                HStack(spacing: 8) {
-                    miniButton("Done", fill: true) { Task {
-                        try? await viewModel.markDone(r)
-                        await env.rescheduleNotifications()
-                    }}
-                    if actions == .overdue {
-                        miniButton("Snooze 1 hour") { Task {
-                            try? await viewModel.snooze(r)
-                            await env.rescheduleNotifications()
-                        }}
-                    }
-                }
-            case .suggested:
+            if actions == .suggested {
                 HStack(spacing: 8) {
                     miniButton("Sounds good", fill: true) { Task {
                         try? await viewModel.acceptSuggested(r)
@@ -235,8 +306,6 @@ struct RemindersView: View {
                     }}
                     miniButton("Dismiss") { Task { try? await viewModel.dismissSuggested(r) } }
                 }
-            case .plain:
-                EmptyView()
             }
         }
         .padding(12)
@@ -256,6 +325,127 @@ struct RemindersView: View {
                     .strokeBorder(fill ? .clear : PalmyTheme.border, lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
                 .padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Action sheet
+
+/// Action-first card for a tapped reminder (notification or row): Done and
+/// snooze up front, edit one level deeper. Presentation: medium detent.
+struct ReminderActionSheet: View {
+    let reminder: Reminder
+    let item: Item?
+    let dueText: String
+    let isOverdue: Bool
+    let isSuggested: Bool
+    let onDone: () -> Void
+    let onSnooze: (Date) -> Void
+    /// "Tomorrow morning" target — resolved by the caller (user's reminder time).
+    let snoozeDate: () -> Date
+    let onAccept: () -> Void
+    let onDismissSuggested: () -> Void
+    let onEdit: () -> Void
+    let onOpenItem: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PalmyTheme.Spacing.md) {
+            HStack(alignment: .top, spacing: 12) {
+                PalmyIcon(item.map { AskPalmyView.iconName($0.kind) } ?? .reminders, size: 22)
+                    .foregroundStyle(isOverdue ? PalmyTheme.danger : PalmyTheme.fgMuted)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(reminder.title.isEmpty ? String(localized: "Reminder") : reminder.title)
+                        .font(PalmyFont.bvp(PalmyFont.BVP.bold, size: 20))
+                        .foregroundStyle(PalmyTheme.fg)
+                    if !dueText.isEmpty {
+                        Text(dueText)
+                            .font(PalmyFont.footnote)
+                            .foregroundStyle(isOverdue ? PalmyTheme.danger : PalmyTheme.fgMuted)
+                            .tabular()
+                    }
+                }
+            }
+            .padding(.top, PalmyTheme.Spacing.sm)
+
+            if let item, let onOpenItem {
+                Button(action: onOpenItem) {
+                    HStack(spacing: 10) {
+                        PalmyIcon(AskPalmyView.iconName(item.kind), size: 18)
+                            .foregroundStyle(PalmyTheme.fgMuted)
+                        Text(item.title)
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote).foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    .padding(12)
+                    .palmyCard()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open linked item")
+            }
+
+            if isSuggested {
+                actionButton("Sounds good", primary: true, action: onAccept)
+                actionButton("Dismiss", primary: false, action: onDismissSuggested)
+            } else {
+                actionButton("Done", primary: true, action: onDone)
+                HStack(spacing: 8) {
+                    snoozeChip("Snooze 1 hour") { onSnooze(Date().addingTimeInterval(3600)) }
+                    snoozeChip("Tomorrow morning") { onSnooze(snoozeDate()) }
+                }
+                Button(action: onEdit) {
+                    HStack {
+                        Text("Edit reminder")
+                            .font(PalmyFont.body)
+                            .foregroundStyle(PalmyTheme.fg)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote).foregroundStyle(PalmyTheme.fgMuted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, PalmyTheme.Spacing.lg)
+        .padding(.top, PalmyTheme.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PalmyTheme.surface)
+        .presentationDragIndicator(.visible)
+    }
+
+    private func actionButton(_ title: LocalizedStringKey, primary: Bool,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(PalmyFont.body.weight(.semibold))
+                .foregroundStyle(primary ? PalmyTheme.onAccent : PalmyTheme.fg)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(primary ? AnyShapeStyle(PalmyTheme.accent) : AnyShapeStyle(.clear))
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                    .strokeBorder(primary ? .clear : PalmyTheme.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func snoozeChip(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(PalmyTheme.fg)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .overlay(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control)
+                    .strokeBorder(PalmyTheme.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: PalmyTheme.Radius.control))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
